@@ -1,10 +1,18 @@
 # Changelog
 
-## Unreleased
+## 5.1.0
+
+A minor. Review publishes a composed candidate take from Create as its own comment-only job, through the new `candidate` package selector. Existing selectors, schema identifiers and acts keep their behavior.
 
 ### Added
 
 * Publish a composed candidate take as its own comment-only Review job. The candidate selector seals the receipt and take, and comments carry the option identity in the existing source binding (#1341).
+* The candidate selector admits the sealed receipt `rig-create/candidate-preview@1` and take descriptor `rig-create/candidate-take@1`. A bad receipt refuses with `JOB_CANDIDATE_RECEIPT_MISMATCH` and a bad take with `JOB_CANDIDATE_TAKE_SEAL_MISMATCH`. Older Review versions refuse the selector with `JOB_REQUEST_INVALID`, so consumers reading candidate acts pin 5.1.0 (#1341).
+
+### Changed
+
+* Job snapshots clone source files on filesystems that support it, and copy them elsewhere. Seals and refusals are unchanged (#1343).
+* The `@rig-c/parts` dev pin moves to 2.64.0.
 
 ## 5.0.0
 
