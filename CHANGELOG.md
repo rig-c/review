@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.1.1
+
+A patch with one fix.
+
+### Fixed
+
+* A job page no longer opens the inspector drawer over the main view on load when the window is too short for the docked panel. The page selects its tab as before and keeps the drawer closed, as a plain package page does (#1347).
+
 ## 5.1.0
 
 A minor. Review publishes a composed candidate take from Create as its own comment-only job, through the new `candidate` package selector. Existing selectors, schema identifiers and acts keep their behavior.
