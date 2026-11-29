@@ -1,10 +1,9 @@
-import {constants} from 'node:fs';
-import {copyFile, lstat, mkdir, realpath, writeFile} from 'node:fs/promises';
+import {lstat, mkdir, realpath, writeFile} from 'node:fs/promises';
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {jobHash} from './job-api.ts';
 import {JOB_PREVIOUS_BUILD_SCHEMA} from './job-contract.ts';
-import {assertRetainedSnapshotLayout} from './job-source.ts';
+import {assertRetainedSnapshotLayout, cloneRetainedFile} from './job-source.ts';
 import {jobPath} from './job-validation.ts';
 import {BUILD_ROOT_FILES} from './handoff.ts';
 import {checkedPath} from './interview-project.ts';
@@ -83,12 +82,7 @@ async function cloneInput(review: ReviewPackage, source: PreviousOpenSource) {
 }
 
 async function cloneClosure(from: string, to: string, files: PreviousOpenSource['files']) {
-  for (const path of files.keys()) {
-    const source=clonePath(from,path);
-    const target = join(to,path);
-    await mkdir(dirname(target),{recursive:true,mode:0o700});
-    await copyFile(source,target,constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
-  }
+  for (const path of files.keys()) await cloneRetainedFile(clonePath(from,path), join(to,path));
 }
 
 function unusedName(name: string, paths: readonly string[]) {

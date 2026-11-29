@@ -2,8 +2,8 @@ import {resolvePartsPaintingInRig} from './parts-view.ts';
 import {checkpointEvidenceFields, checkpointEvidenceMetadata, readCheckpointEvidenceBytes} from './job-checkpoint-evidence.ts';
 import {previousDraftFields} from './job-previous-draft.ts';
 import { randomUUID } from 'node:crypto';
-import { lstatSync, readdirSync, realpathSync, type Stats } from 'node:fs';
-import { mkdir, open, rm, writeFile } from 'node:fs/promises';
+import { constants, lstatSync, readdirSync, realpathSync, type Stats } from 'node:fs';
+import { copyFile, mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { PNG } from 'pngjs';
 import {
@@ -806,6 +806,17 @@ export function assertRetainedSnapshotLayout(snapshotRoot: string, files: Iterab
   if (missing !== undefined) throw refuse(missing, 'retained entry unavailable');
 }
 
+export async function cloneRetainedFile(source: string, destination: string, copy: typeof copyFile = copyFile): Promise<void> {
+  await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
+  try {
+    await copy(source, destination, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ENOTSUP' && code !== 'EOPNOTSUPP' && code !== 'EXDEV' && code !== 'ENOSYS') throw error;
+    await copy(source, destination, constants.COPYFILE_EXCL);
+  }
+}
+
 function extractReaderToken(error: unknown): string | null {
   if (!error || typeof error !== 'object') return null;
   const candidate = error as { readonly code?: unknown; readonly message?: unknown };
@@ -1516,6 +1527,7 @@ export async function prepareJobSource(options: {
   readonly partsEnumerator?: JobPartsEnumerator;
   readonly afterSnapshot?: () => void | Promise<void>;
   readonly afterDirectorySync?: (path: string) => void;
+  readonly copySnapshotFile?: typeof copyFile;
 }): Promise<JobRetainedSource>;
 export async function prepareJobSource(options: {
   readonly root: JobRootIdentity;
@@ -1535,6 +1547,7 @@ export async function prepareJobSource(options: {
   readonly partsEnumerator?: JobPartsEnumerator;
   readonly afterSnapshot?: () => void | Promise<void>;
   readonly afterDirectorySync?: (path: string) => void;
+  readonly copySnapshotFile?: typeof copyFile;
 }): Promise<JobRetainedSource>;
 export async function prepareJobSource(options: {
   readonly root: JobRootIdentity;
@@ -1546,6 +1559,7 @@ export async function prepareJobSource(options: {
   readonly partsEnumerator?: JobPartsEnumerator;
   readonly afterSnapshot?: () => void | Promise<void>;
   readonly afterDirectorySync?: (path: string) => void;
+  readonly copySnapshotFile?: typeof copyFile;
 }): Promise<JobRetainedSourceV3>;
 export async function prepareJobSource(options: {
   readonly root: JobRootIdentity;
@@ -1557,6 +1571,7 @@ export async function prepareJobSource(options: {
   readonly partsEnumerator?: JobPartsEnumerator;
   readonly afterSnapshot?: () => void | Promise<void>;
   readonly afterDirectorySync?: (path: string) => void;
+  readonly copySnapshotFile?: typeof copyFile;
 }): Promise<JobRetainedSourceV3> {
   if ('kind' in options.request.result) {
     assertJobApiSchema(options.request.schema, JOB_API_V3_SCHEMA);
@@ -1734,22 +1749,45 @@ export async function prepareJobSource(options: {
     let size = 0;
     const directories = new Set([snapshotRoot, dirname(snapshotRoot), options.stateRoot]);
     for (const [path, expected] of [...wanted].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+      const destination = join(snapshotRoot, path);
       const previousFile = previousBuildSeals?.get(path);
       const candidateFile = candidateFiles.find(({file}) => file.path === path);
-      const bytes = previousFile ? readPreviousBuildFile(review.root, previousFile) :
+      const memoryBytes = previousFile ? readPreviousBuildFile(review.root, previousFile) :
         candidateFile ? readCandidateSealedBytes(root.path, candidateFile.file, candidateFile.code) :
-        previousAssets?.get(path) ?? parts.bytes.get(path) ?? sourceBytes(root.path, path);
-      const sha256 = previousFile?.sha256 ?? jobHash(bytes);
+        previousAssets?.get(path) ?? parts.bytes.get(path);
+      let bytes: Buffer;
+      let sha256: string;
+      if (memoryBytes !== undefined) {
+        bytes = memoryBytes;
+        sha256 = previousFile?.sha256 ?? jobHash(bytes);
+      } else {
+        const source = checkedPath(root.path, jobPath(path));
+        const before = lstatSync(source);
+        if (!before.isFile() || before.size > maxFileBytes) throw new Error('File type or size exceeds interview limits');
+        await cloneRetainedFile(source, destination, options.copySnapshotFile);
+        const after = lstatSync(source);
+        if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size ||
+            before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw new JobError('JOB_SOURCE_MISMATCH');
+        const sourceHash = jobHash(readRegular(checkedPath(root.path, jobPath(path)), maxFileBytes));
+        bytes = readRegular(destination, maxFileBytes);
+        sha256 = jobHash(bytes);
+        if (sourceHash !== sha256) throw new JobError('JOB_SOURCE_MISMATCH');
+      }
       size += bytes.length;
       if (size > maxSourceBytes) {
         throw new JobError('JOB_SOURCE_UNRETAINABLE', `retained source bytes ${size} exceed the ${maxSourceBytes}-byte limit`);
       }
       if (expected && sha256 !== expected) throw new JobError(path === record?.path ? 'JOB_RECORD_MOVED' : 'JOB_SOURCE_MISMATCH');
-      const destination = join(snapshotRoot, path);
-      await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
-      const file = await open(destination, 'wx', 0o600);
-      try { await file.writeFile(bytes); await file.sync(); }
-      finally { await file.close(); }
+      if (memoryBytes !== undefined) {
+        await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
+        const file = await open(destination, 'wx', 0o600);
+        try { await file.writeFile(bytes); await file.sync(); }
+        finally { await file.close(); }
+      } else {
+        const file = await open(destination, constants.O_RDONLY | constants.O_NOFOLLOW);
+        try { await file.chmod(0o600); await file.sync(); }
+        finally { await file.close(); }
+      }
       let directory = dirname(destination);
       while (directory !== snapshotRoot) {
         directories.add(directory);
