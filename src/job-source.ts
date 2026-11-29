@@ -1728,8 +1728,10 @@ export async function prepareJobSource(options: {
       const memoryBytes = previousFile ? readPreviousBuildFile(review.root, previousFile) :
         previousAssets?.get(path) ?? parts.bytes.get(path);
       let bytes: Buffer;
+      let sha256: string;
       if (memoryBytes !== undefined) {
         bytes = memoryBytes;
+        sha256 = previousFile?.sha256 ?? jobHash(bytes);
       } else {
         const source = checkedPath(root.path, jobPath(path));
         const before = lstatSync(source);
@@ -1738,9 +1740,11 @@ export async function prepareJobSource(options: {
         const after = lstatSync(source);
         if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size ||
             before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw new JobError('JOB_SOURCE_MISMATCH');
+        const sourceHash = jobHash(readRegular(checkedPath(root.path, jobPath(path)), maxFileBytes));
         bytes = readRegular(destination, maxFileBytes);
+        sha256 = jobHash(bytes);
+        if (sourceHash !== sha256) throw new JobError('JOB_SOURCE_MISMATCH');
       }
-      const sha256 = previousFile?.sha256 ?? jobHash(bytes);
       size += bytes.length;
       if (size > maxSourceBytes) {
         throw new JobError('JOB_SOURCE_UNRETAINABLE', `retained source bytes ${size} exceed the ${maxSourceBytes}-byte limit`);

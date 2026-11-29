@@ -185,12 +185,15 @@ test('#1343 source move, clone hash drift, symlink escape and size limits still 
     expect(await readdir(join(stateRoot, 'snapshots'))).toEqual([]);
   }
 
-  // 2. Clone bytes differ from expected hash (hashing the clone, not the source):
-  //    record mismatch -> JOB_RECORD_MOVED; other expected seal mismatch -> JOB_SOURCE_MISMATCH;
-  //    unsealed asset drift -> refused when reloading/checking against live source.
+  // 2. Hash mismatch refusals:
+  //    - record moved before its clone -> JOB_RECORD_MOVED;
+  //    - declared file moved before its clone -> JOB_SOURCE_MISMATCH;
+  //    - clone bytes diverge from live O_NOFOLLOW readRegular(source) (even when expected is null) -> JOB_SOURCE_MISMATCH.
   {
     const { root, stateRoot, request } = await scratchWorkspace();
     const recordSrc = join(root, 'record.json');
+    const originalRecord = await readFile(recordSrc);
+    let mutatedRecord = false;
     await expect(
       prepareJobSource({
         root: captureJobRoot(root),
@@ -198,19 +201,21 @@ test('#1343 source move, clone hash drift, symlink escape and size limits still 
         fingerprint: 'f'.repeat(64),
         request,
         copySnapshotFile: async (src, dest, mode) => {
-          if (String(src) === recordSrc) {
-            await writeFile(dest, '{"tamperedClone":true}\n', { flag: 'wx', mode: 0o600 });
-            return;
+          if (!mutatedRecord && String(src) !== recordSrc) {
+            mutatedRecord = true;
+            await writeFile(recordSrc, '{"movedBeforeRecordClone":true}\n');
           }
           await copyFile(src, dest, mode);
         },
       }),
     ).rejects.toMatchObject({ code: 'JOB_RECORD_MOVED' });
+    await writeFile(recordSrc, originalRecord);
     expect(await readdir(join(stateRoot, 'snapshots'))).toEqual([]);
 
     const extraPath = join(root, 'declared.txt');
     await writeFile(extraPath, 'expected-content\n');
     const declaredHash = jobHash('expected-content\n');
+    await writeFile(extraPath, 'different-live-bytes\n');
     await expect(
       prepareJobSource({
         root: captureJobRoot(root),
@@ -225,13 +230,6 @@ test('#1343 source move, clone hash drift, symlink escape and size limits still 
           partIds: [],
           files: [{ path: 'declared.txt', sha256: declaredHash }],
         }),
-        copySnapshotFile: async (src, dest, mode) => {
-          if (String(src) === extraPath) {
-            await writeFile(dest, 'different-cloned-bytes\n', { flag: 'wx', mode: 0o600 });
-            return;
-          }
-          await copyFile(src, dest, mode);
-        },
       }),
     ).rejects.toMatchObject({ code: 'JOB_SOURCE_MISMATCH' });
     expect(await readdir(join(stateRoot, 'snapshots'))).toEqual([]);
@@ -248,7 +246,7 @@ test('#1343 source move, clone hash drift, symlink escape and size limits still 
           if (String(src) === rigidSrc) await writeFile(dest, 'corrupted-unsealed-clone');
         },
       }),
-    ).rejects.toMatchObject({ code: 'JOB_SOURCE_UNRETAINABLE' });
+    ).rejects.toMatchObject({ code: 'JOB_SOURCE_MISMATCH' });
     expect(await readdir(join(stateRoot, 'snapshots'))).toEqual([]);
   }
 
@@ -312,6 +310,49 @@ test('#1343 source move, clone hash drift, symlink escape and size limits still 
       }),
     ).rejects.toMatchObject({ code: 'JOB_SOURCE_MISMATCH' });
     expect(await readdir(join(stateRoot, 'snapshots'))).toEqual([]);
+
+    // Swap to outside symlink before copy and restore the exact original inode before post-copy lstat:
+    // (a) leaf rename aside -> symlink -> copy -> rename back;
+    // (b) parent-dir rename aside -> symlink -> copy -> rename back (preserves exact leaf dev/ino/size/mtimeMs/ctimeMs on APFS).
+    const leafTarget = join(root, 'out/rigid.png');
+    for (const modeName of ['leaf-restore', 'dir-restore'] as const) {
+      let postCopyExecuted = false;
+      await expect(
+        prepareJobSource({
+          root: captureJobRoot(root),
+          stateRoot,
+          fingerprint: 'f'.repeat(64),
+          request,
+          afterDirectorySync: () => {
+            postCopyExecuted = true;
+          },
+          copySnapshotFile: async (src, dest, copyMode) => {
+            if (String(src) === leafTarget) {
+              if (modeName === 'leaf-restore') {
+                await rename(leafTarget, leafTarget + '.aside');
+                await symlink(secret, leafTarget);
+                await copyFile(src, dest, copyMode);
+                await rm(leafTarget);
+                await rename(leafTarget + '.aside', leafTarget);
+              } else {
+                const outDir = join(root, 'out');
+                const asideDir = join(root, 'out.aside');
+                await rename(outDir, asideDir);
+                await mkdir(outDir);
+                await symlink(secret, leafTarget);
+                await copyFile(src, dest, copyMode);
+                await rm(outDir, { recursive: true, force: true });
+                await rename(asideDir, outDir);
+              }
+              return;
+            }
+            await copyFile(src, dest, copyMode);
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'JOB_SOURCE_MISMATCH' });
+      expect(postCopyExecuted).toBe(false);
+      expect(await readdir(join(stateRoot, 'snapshots'))).toEqual([]);
+    }
   }
 
   // 4. Oversized plain-source file (> 64 MiB maxFileBytes) refuses before copying.
