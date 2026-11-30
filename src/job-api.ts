@@ -1987,7 +1987,7 @@ export async function jobBody(request: Request, maximum = jobBodyLimit, validate
       throw new JobError('JOB_BODY_LIMIT', undefined, jobBodyLimit);
     }
     if (size > jobBodyLimit) {
-      const hasCommentImages = ['parts-verdict', 'review-verdict', 'checkpoint', 'signoff', 'reopen'].includes(value?.kind) &&
+      const hasCommentImages = ['comments', 'parts-verdict', 'review-verdict', 'checkpoint', 'signoff', 'reopen'].includes(value?.kind) &&
         /"png":"data:image\/png;base64,/.test(JSON.stringify(value?.value));
       const rigCapture = value?.kind === 'review-verdict' && value?.value?.stage === 'rig-review' && value.capture;
       if (!(maximum > jobBodyLimit && (rigCapture || hasCommentImages))) {
