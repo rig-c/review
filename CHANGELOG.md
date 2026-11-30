@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.1.2
+
+A patch with one fix.
+
+### Fixed
+
+* A comment send with pinned image comments is no longer refused `JOB_BODY_LIMIT` above 256 KiB. The comment-only act now gets the capture bound the verdict kinds already had, so a candidate or job page stores all of its comments with their crops. Plain comments keep the 256 KiB bound (#1350).
+
+### Changed
+
+* The `@rig-c/parts` dev pin moves to 2.68.0.
+
 ## 5.1.1
 
 A patch with one fix.
