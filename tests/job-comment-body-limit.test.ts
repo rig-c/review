@@ -6,9 +6,9 @@ import {jobFixture, syntheticJobParts, growJobRigFixture} from './helpers/job-ap
 import {rigStillInput} from './helpers/job-rig-still.ts';
 import {syntheticPinnedFeedback} from './helpers/job-pinned-comments.ts';
 import {jobHash, parseCommentOnlyAct, createJobHostPorts, jobBodyLimit} from '../src/job-api.ts';
-import {jobRawActMediaType} from '../src/job-contract.ts';
+import {jobCaptureBodyLimit, jobRawActMediaType} from '../src/job-contract.ts';
 import {jobCropReferences, JobStore} from '../src/job-store.ts';
-import {feedbackContextComments, feedbackItemComments} from '../src/stage-comment.ts';
+import {feedbackContextComments, feedbackItemComments, region, unprojectMark, type StageComment} from '../src/stage-comment.ts';
 import {partsIssueComments} from '../src/feedback-export.ts';
 import {jobCommand} from '../src/job-cli.ts';
 import {jobWindowEvents} from '../web/job-session.ts';
@@ -18,7 +18,7 @@ import {preparePartsComment} from '../src/parts-comment-crops.ts';
 import {JobSession} from '../src/job-session.ts';
 import {createJobFront} from '../src/job-front.ts';
 import {PNG} from 'pngjs';
-import {encodeBookmark} from '../web/inspection-persistence.ts';
+import {encodeBookmark, parseBookmark} from '../web/inspection-persistence.ts';
 
 useTemporaryReviewState();
 for (const unavailable of [false, true]) test(`#790 close then consume reaches the act and closure with crop ${unavailable ? 'unavailable' : 'retained'}`, async () => {
@@ -66,22 +66,67 @@ for (const unavailable of [false, true]) test(`#790 close then consume reaches t
   } finally {front.stop(); await f.close();}
 });
 
-for (const count of [1, 3, 6, 12]) test(`#790 finalized ${count}-pin rig comments preserve exact full acts through every consumer`, async () => {
+// Candidate-labelled sizing uses the existing synthetic rig fixture and its 1920 × 1080
+// painting as a take raster proxy. Sample it at DPR 2 without rendering a browser frame.
+function takeSizedPinnedFeedback(source: Parameters<typeof syntheticPinnedFeedback>[0], take: Buffer, count: number) {
+  const ratio = 2, padding = 24, markSize = 48;
+  const raster = PNG.sync.read(take);
+  const viewport = {width: raster.width / ratio, height: raster.height / ratio};
+  return syntheticPinnedFeedback(source, count).map((row, i) => {
+    const mark = (row.context as unknown as {comment: StageComment}).comment;
+    const reference = mark.viewport === 'reference';
+    mark.camera = reference
+      ? {space: 'image', center: {x: raster.width / 2, y: raster.height / 2}, zoom: 1 / ratio, viewport,
+        visible: {x: 0, y: 0, width: raster.width, height: raster.height}}
+      : {space: 'world', center: {x: 0, y: 0}, zoom: 1, viewport,
+        visible: {x: -viewport.width / 2, y: -viewport.height / 2, ...viewport}};
+    const x = 64 + i % 4 * 160, y = 64 + Math.floor(i / 4) * 144;
+    mark.screen = {x, y, width: markSize, height: markSize};
+    mark.world = region(unprojectMark(mark.screen, mark.camera), unprojectMark({x: x + markSize, y: y + markSize}, mark.camera));
+    mark.referenceId = reference ? 'original-painting' : null;
+    mark.referenceHash = reference ? jobHash(take) : null;
+    const bookmark = parseBookmark(mark.bookmark);
+    bookmark.view.activeCamera = reference ? 'reference' : 'rig';
+    bookmark.view.cameras[bookmark.view.activeCamera] = mark.camera;
+    bookmark.selection.reference = mark.referenceId;
+    mark.bookmark = bookmark;
+
+    const size = (markSize + 2 * padding) * ratio;
+    const crop = new PNG({width: size, height: size});
+    const left = (x - padding) * ratio, top = (y - padding) * ratio;
+    for (let row = 0; row < size; row++) {
+      const start = ((top + row) * raster.width + left) * 4;
+      raster.data.copy(crop.data, row * size * 4, start, start + size * 4);
+    }
+    const png = PNG.sync.write(crop), sha256 = jobHash(png);
+    mark.crop = {path: `comment-crops/${sha256}.png`, sha256, png: 'data:image/png;base64,' + png.toString('base64'),
+      width: crop.width, height: crop.height};
+    return row;
+  });
+}
+
+for (const count of [1, 3, 6, 12]) test(`#1350 candidate-labelled DPR 2 ${count}-pin comments preserve exact full acts through every consumer`, async () => {
   const f = await jobFixture({scratchParent: process.env.TMPDIR});
+  const front = createJobFront({origin: f.origin, ports: f.ports, resource: async () => ''});
   try {
+    const takeWidth = 1920, takeHeight = 1080;
+    const {bytes: take, slots} = await growJobRigFixture(f, takeWidth, takeHeight);
     const publication = await f.publish(), page = await f.display(publication);
     if (!publication.source.model) throw new Error('synthetic model missing');
-    const feedback = syntheticPinnedFeedback({...publication.source, model: publication.source.model}, count);
+    const feedback = takeSizedPinnedFeedback({...publication.source, model: publication.source.model}, take, count);
     const payload = {...page, expectedGeneration: f.session.status().generation, submissionId: 'comment-pins',
       kind: 'comments' as const, value: {comments: feedbackContextComments(feedback)}};
-    const oversized = Buffer.byteLength(JSON.stringify(payload)) > jobBodyLimit;
-    expect(oversized).toBe(count > 1);
-    // The authenticated port keeps the ordinary comment body limit. Import the larger synthetic rows
-    // through the in-process seam to exercise persisted delivery without relaxing admission.
-    const saved = await f.ports.commitUIAct(f.session.jobId, f.uiRequest(payload));
-    if (oversized) expect(saved).toMatchObject({ok: false, error: {code: 'JOB_BODY_LIMIT'}});
-    else if (!saved.ok) throw new Error(saved.error.code + ': ' + saved.error.message);
-    const stored = saved.ok ? saved.value : await f.session.commitUIAct(payload);
+    const requestBytes = Buffer.byteLength(JSON.stringify(payload));
+    expect(requestBytes > jobBodyLimit).toBe(count > 1);
+    expect(requestBytes).toBeLessThanOrEqual(jobCaptureBodyLimit);
+    const response = (await front.fetch(f.uiRequest(payload)))!;
+    const saved = await response.json();
+    console.log('COMMENT_ADMISSION_1350 ' + JSON.stringify({fixture: 'candidate-labelled', takePixels: [takeWidth, takeHeight],
+      takePngBytes: take.length, slots, dpr: 2, cropPixels: [192, 192], count, requestBytes,
+      status: response.status, code: saved.error?.code ?? null}));
+    expect(response.status).toBe(200);
+    expect(saved.ok).toBe(true);
+    const stored = saved.value;
     const act = parseCommentOnlyAct(stored), raw = JSON.stringify(stored), hash = jobHash(raw);
     expect(act.value.comments.map(({context, ...comment}) => {
       expect(context).not.toHaveProperty('subject');
@@ -109,17 +154,23 @@ for (const count of [1, 3, 6, 12]) test(`#790 finalized ${count}-pin rig comment
     expect(jobHash(await (await f.ports.handleJobApi(rawRequest)).text())).toBe(hash);
     const state = f.session.attestation().stateDir;
     const db = new Database(join(state, 'jobs.sqlite'), {readonly: true});
+    let storedEventBytes: number;
     try {
-      expect(db.query('SELECT count(*) AS n FROM job_comment_crops').get()).toEqual({n: 1});
+      expect(db.query('SELECT count(*) AS n FROM job_comment_crops').get()).toEqual({n: count});
       const document = db.query<{document: string}, []>('SELECT document FROM jobs').get()!.document;
       expect(document).not.toContain('data:image/png;base64,');
       expect(document).toContain('job-crop:');
+      const storedEvent = JSON.parse(document).events.find((entry: {type: string}) => entry.type === 'act');
+      expect(storedEvent).toMatchObject({cursor: event.cursor, act: {actId: act.actId}});
+      const { _jobCommentCrops: references, ...referencedEvent } = JSON.parse(jobCropReferences(event));
+      expect(references).toHaveLength(count);
+      expect(storedEvent).toEqual(referencedEvent);
+      storedEventBytes = Buffer.byteLength(JSON.stringify(storedEvent));
     } finally {db.close();}
     const stream = jobCropReferences(event) + '\n';
     const crop = (feedback[0]!.context as unknown as {comment: {crop: {png: string; sha256: string}}}).comment.crop;
     const access = {jobId: f.session.jobId, base: f.origin + '/jobs/' + f.session.jobId, capability: f.credentials.ui, route: (path: string) => f.origin + `/jobs/${f.session.jobId}/` + path,
       headers: () => new Headers({'X-Review-Capability': f.credentials.ui})};
-    const front = createJobFront({origin: f.origin, ports: f.ports, resource: async () => ''});
     const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
       if (String(url).endsWith('/events')) return new Response(stream);
       return front.fetch(new Request(url, init));
@@ -137,8 +188,9 @@ for (const count of [1, 3, 6, 12]) test(`#790 finalized ${count}-pin rig comment
         {headers: access.headers()}));
       expect(unknown!.status).toBe(409);
     }
-    front.stop();
-    expect(await f.session.commitUIAct(payload)).toEqual(stored);
+    const replay = (await front.fetch(f.uiRequest(payload)))!;
+    expect(replay.status).toBe(200);
+    expect((await replay.json()).value).toEqual(stored);
     const chunks: Uint8Array[] = [];
     await jobCommand(['fetch-act', f.origin + '/jobs/' + f.session.jobId, '--act', act.actId], {
       consumerCapability: f.session.writerGrant().fetchCapability,
@@ -150,16 +202,17 @@ for (const count of [1, 3, 6, 12]) test(`#790 finalized ${count}-pin rig comment
       reviewer: {id: 'declared-owner', role: 'owner'}});
     try {expect(jobHash(reopened.readActExport(act.actId, false))).toBe(hash);}
     finally {reopened.dispose();}
-    console.log(JSON.stringify({count, requestBytes: Buffer.byteLength(JSON.stringify(payload)),
-      actBytes: Buffer.byteLength(raw), eventBytes: Buffer.byteLength(JSON.stringify(event)),
+    console.log('COMMENT_STORAGE_1350 ' + JSON.stringify({count, requestBytes, storedEventBytes,
+      actBytes: Buffer.byteLength(raw), hydratedEventBytes: Buffer.byteLength(JSON.stringify(event)),
       nextResponseBytes: Buffer.byteLength(nextText), nextCLIBytes: Buffer.byteLength(nextOutput[0]!),
       rawCLIBytes: Buffer.concat(chunks).length, browserEventBytes: Buffer.byteLength(stream), inlineCropChars: crop.png.length,
-      hash, portResult: saved.ok ? 'ok' : saved.error.code, readers: ['fetch-act', 'export', 'next', 'raw', 'cli', 'browser-hydrated']}));
-  } finally {await f.close();}
-});
+      hash, readers: ['fetch-act', 'export', 'next', 'raw', 'cli', 'browser-hydrated']}));
+  } finally {front.stop(); await f.close();}
+}, 20_000);
 
 for (const count of [1, 6, 12]) test(`#790 ${count} pointed Parts comments respect the request limit and round-trip through readers`, async () => {
   const f = await jobFixture({scratchParent: process.env.TMPDIR});
+  const front = createJobFront({origin: f.origin, ports: f.ports, resource: async () => ''});
   try {
     const parts = await syntheticJobParts(f, {project: true, painting: true});
     await writeFile(join(f.root, 'out/parts.json'), JSON.stringify({rig_size: [30, 20], parts: [
@@ -183,12 +236,16 @@ for (const count of [1, 6, 12]) test(`#790 ${count} pointed Parts comments respe
     const issues = Array.from({length: count}, (_, i) => ({...structuredClone(prepared), id: 'assembled-' + i}));
     const payload = {...page, expectedGeneration: f.session.status().generation, submissionId: 'parts-pins',
       kind: 'comments' as const, value: {comments: partsIssueComments(issues)}};
-    const oversized = Buffer.byteLength(JSON.stringify(payload)) > jobBodyLimit;
-    expect(oversized).toBe(count > 1);
-    const saved = await f.ports.commitUIAct(f.session.jobId, f.uiRequest(payload));
-    if (oversized) expect(saved).toMatchObject({ok: false, error: {code: 'JOB_BODY_LIMIT'}});
-    else if (!saved.ok) throw new Error(saved.error.code + ': ' + saved.error.message);
-    const act = parseCommentOnlyAct(saved.ok ? saved.value : await f.session.commitUIAct(payload));
+    const requestBytes = Buffer.byteLength(JSON.stringify(payload));
+    expect(requestBytes > jobBodyLimit).toBe(count > 1);
+    expect(requestBytes).toBeLessThanOrEqual(jobCaptureBodyLimit);
+    const response = (await front.fetch(f.uiRequest(payload)))!;
+    const saved = await response.json();
+    console.log('PARTS_COMMENT_ADMISSION_1350 ' + JSON.stringify({count, requestBytes, status: response.status,
+      code: saved.error?.code ?? null}));
+    expect(response.status).toBe(200);
+    expect(saved.ok).toBe(true);
+    const act = parseCommentOnlyAct(saved.value);
     const raw = JSON.stringify(act), hash = jobHash(raw);
     expect(act.value.comments).toEqual(payload.value.comments);
     expect(jobHash(f.session.readActExport(act.actId, false))).toBe(hash);
@@ -213,12 +270,52 @@ for (const count of [1, 6, 12]) test(`#790 ${count} pointed Parts comments respe
       writeBytes(bytes) {chunks.push(bytes.slice()); return bytes.length;},
     });
     expect(jobHash(Buffer.concat(chunks))).toBe(hash);
-    console.log(JSON.stringify({kind: act.kind, count, requestBytes: Buffer.byteLength(JSON.stringify(payload)),
+    const db = new Database(join(f.state, 'jobs.sqlite'), {readonly: true});
+    try {expect(db.query('SELECT count(*) AS n FROM job_comment_crops').get()).toEqual({n: 1});}
+    finally {db.close();}
+    console.log(JSON.stringify({kind: act.kind, count, requestBytes,
       actBytes: Buffer.byteLength(raw), eventBytes: Buffer.byteLength(JSON.stringify(event)),
       nextResponseBytes: Buffer.byteLength(nextText), nextCLIBytes: Buffer.byteLength(nextOutput[0]!),
       rawCLIBytes: Buffer.concat(chunks).length, browserEventBytes: Buffer.byteLength(jobCropReferences(event)),
-      hash, portResult: saved.ok ? 'ok' : saved.error.code}));
-  } finally {await f.close();}
+      hash}));
+  } finally {front.stop(); await f.close();}
+});
+
+for (const {label, limit, pins} of [
+  {label: 'general comments at the ordinary limit', limit: jobBodyLimit, pins: 0},
+  {label: 'pinned comments at the capture limit', limit: jobCaptureBodyLimit, pins: 12},
+]) test(`#1350 one byte over ${label} returns 413 without persisting an act or crops`, async () => {
+  const f = await jobFixture({scratchParent: process.env.TMPDIR});
+  const refusals: unknown[] = [];
+  const front = createJobFront({origin: f.origin, ports: f.ports, resource: async () => '',
+    onRefusal: refusal => {refusals.push(refusal);}});
+  const db = new Database(join(f.state, 'jobs.sqlite'), {readonly: true});
+  try {
+    const publication = await f.publish(), page = await f.display(publication);
+    const comments = pins ? feedbackContextComments(syntheticPinnedFeedback({...publication.source, model: publication.source.model!}, pins))
+      : [{text: 'A general comment without a crop'}];
+    const payload = {...page, expectedGeneration: f.session.status().generation, submissionId: 'over-limit',
+      kind: 'comments', value: {comments}};
+    const json = JSON.stringify(payload);
+    expect(Buffer.byteLength(json)).toBeLessThan(limit);
+    // JSON whitespace makes the transport limit exact while preserving valid comments and PNGs.
+    const body = json + ' '.repeat(limit + 1 - Buffer.byteLength(json));
+    const requestBytes = Buffer.byteLength(body);
+    const job = db.query<{document: string}, []>('SELECT document FROM jobs');
+    const crops = db.query('SELECT count(*) AS n FROM job_comment_crops');
+    const before = job.get()!.document;
+    expect(JSON.parse(before).acts).toEqual({});
+    const request = new Request(f.uiRequest(payload), {body});
+    const response = (await front.fetch(request))!;
+    const result = await response.json();
+    expect(response.status).toBe(413);
+    expect(result).toMatchObject({ok: false, error: {code: 'JOB_BODY_LIMIT'}});
+    expect(refusals).toEqual([{code: 'JOB_BODY_LIMIT', route: '/jobs/:jobId/ui/acts', bytes: requestBytes, limit}]);
+    expect(job.get()!.document).toBe(before);
+    expect(crops.get()).toEqual({n: 0});
+    console.log('COMMENT_REFUSAL_1350 ' + JSON.stringify({pins, requestBytes, limit, status: response.status,
+      code: result.error.code, persistedActs: 0, persistedCrops: 0}));
+  } finally {db.close(); front.stop(); await f.close();}
 });
 
 test('#790 a large legacy direction request with image feedback reaches the disabled-kind verdict gate', async () => {
