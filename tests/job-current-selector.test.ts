@@ -11,9 +11,11 @@ import {
   JOB_API_V3_SCHEMA,
   JOB_COMMENT_ONLY_ACT_SCHEMA,
   JOB_ERROR_CODES,
+  JOB_PREVIOUS_BUILD_SCHEMA,
   JOB_PREVIOUS_DRAFT_SCHEMA,
   type JobMeshEditValue,
   type JobPublication,
+  type JobPublishedChestLandmark,
   type JobPublishRequest,
   type JobSelector,
 } from '../src/job-contract.ts';
@@ -247,20 +249,19 @@ test('Bar E (#1267 §3, §8): output checks refuse JOB_CURRENT_OUTPUT_MISMATCH, 
     expect(await dirMissingRes.json()).toMatchObject({ok: false, error: {code: 'JOB_CURRENT_OUTPUT_MISMATCH'}});
 
     // Non-null plan and numbered-only declarations on current -> JOB_SOURCE_MISMATCH
-    const badContexts: Record<string, unknown>[] = [
-      {plan: {steps: [{id: 'step-1', hash: '1'.repeat(64)}]}},
-      {previousDraft: {schema: JOB_PREVIOUS_DRAFT_SCHEMA, draft: {id: 'd1', revision: '2'.repeat(64)},
-        composites: {current: {path: 'a.png', sha256: '3'.repeat(64)}, previous: {path: 'b.png', sha256: '4'.repeat(64)}}}},
-      {previousBuild: {schema: 'rig-review-previous-build/1', label: 'v1', currentLabel: 'v2',
+    const badContexts = {
+      plan: {steps: [{id: 'step-1', hash: '1'.repeat(64)}]},
+      previousDraft: {schema: JOB_PREVIOUS_DRAFT_SCHEMA, draft: {id: 'd1', revision: '2'.repeat(64)},
+        composites: {current: {path: 'a.png', sha256: '3'.repeat(64)}, previous: {path: 'b.png', sha256: '4'.repeat(64)}}},
+      previousBuild: {schema: JOB_PREVIOUS_BUILD_SCHEMA, label: 'v1', currentLabel: 'v2',
         model: {path: 'skeleton.model.json', sha256: '1'.repeat(64)}, atlas: {path: 'skeleton.atlas', sha256: '2'.repeat(64)},
-        pages: [], clipMap: {}}},
-      {answeredDirectionFeedback: []},
-      {chestLandmarks: []},
-      {checkpointEvidence: []},
-    ];
-    for (const [idx, extra] of badContexts.entries()) {
-      f.setContext({selector: rigSelector, plan: null, parts: null, subjects: [], partIds: [], files: [], ...extra} as never);
-      const res = await f.call(await f.publishRequest(`bar-e-decl-${idx}`));
+        pages: [], clipMap: {}},
+      answeredDirectionFeedback: [],
+      checkpointEvidence: [],
+    };
+    for (const [field, value] of Object.entries(badContexts)) {
+      f.setContext({selector: rigSelector, plan: null, parts: null, subjects: [], partIds: [], files: [], [field]: value});
+      const res = await f.call(await f.publishRequest(`bar-e-decl-${field}`));
       expect(res.status).toBe(409);
       expect(await res.json()).toMatchObject({ok: false, error: {code: 'JOB_SOURCE_MISMATCH'}});
     }
@@ -336,6 +337,44 @@ test('Bar E (#1267 §3, §8): output checks refuse JOB_CURRENT_OUTPUT_MISMATCH, 
     const meta = await metaRes.json() as {capabilities: {preRig: boolean; playback: boolean}};
     expect(meta.capabilities.preRig).toBe(true);
     expect(meta.capabilities.playback).toBe(false);
+  }
+});
+
+test('#1344 otherwise valid current parts and direction publications refuse a chest landmark declaration', async () => {
+  const bust: JobPublishedChestLandmark['bust'] = {apex_r: [16, 20], apex_l: [56, 20], alpha: 0.22};
+  const attachment = model.skins.find(({name}) => name === 'default')!.attachments.mesh.mesh;
+  const configBytes = JSON.stringify({meshes: {mesh: {contour: {bust}}}});
+  const config = {path: 'producer-config.json', sha256: api.jobHash(configBytes)};
+  const seed: JobPublishedChestLandmark = {
+    skin: 'default', slot: 'mesh', attachment: 'mesh', basis: 'setup', bust,
+    source: {hash: api.jobHash(attachmentHashText(attachment)), configHash: config.sha256,
+      frame: {width: model.stage.width, height: model.stage.height}},
+  };
+
+  for (const output of ['parts', 'direction'] as const) {
+    const {f, recordHash} = await createCurrentFixture();
+    const selector = {kind: 'current', output, record: recordHash} as const;
+    const parts = output === 'parts' ? await preparePartsOnlyPackage(f) : null;
+    if (output === 'direction') {
+      // Keep the mesh used by the seed; direction@4's take binds to the package model.
+      await cp(join(createFixtureDir, 'direction.json'), join(f.root, 'out/direction.json'));
+      const manifestPath = join(f.root, 'out/review.json');
+      const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+      manifest.direction = 'direction.json';
+      await writeFile(manifestPath, JSON.stringify(manifest));
+    }
+    await writeFile(join(f.root, config.path), configBytes);
+    f.setContext({selector, plan: null, parts, subjects: [], partIds: parts ? ['base'] : [], files: [config]});
+    const publication = await f.publish();
+    const head = f.session.status();
+    expect(publication.source.selector).toEqual(selector);
+    expect(publication).not.toHaveProperty('chestLandmarks');
+
+    f.setContext({...f.getContext(), chestLandmarks: [seed]});
+    const response = await f.call(await f.publishRequest(`1344-chest-on-${output}`));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ok: false, error: {code: 'JOB_SOURCE_MISMATCH'}});
+    expect(f.session.status()).toEqual(head);
   }
 });
 

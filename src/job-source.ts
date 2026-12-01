@@ -254,6 +254,10 @@ export function readJobEditMesh(model: ReturnType<typeof readJobEditModel>, edit
   return read.mesh;
 }
 
+function supportsPublishedChestLandmarks(selector: JobSelector | null): boolean {
+  return selector?.kind === 'rig' || (selector?.kind === 'current' && selector.output === 'rig');
+}
+
 function assertPublishedChestLandmarks(root: string, modelFile: JobFileIdentity | null, configFiles: readonly JobFileIdentity[],
   seeds: readonly JobPublishedChestLandmark[]): void {
   const code = 'JOB_SOURCE_MISMATCH';
@@ -1648,7 +1652,8 @@ export async function prepareJobSource(options: {
   if (requestDigest(context.selector) !== requestDigest(request.result.selector)) throw new JobError('JOB_SOURCE_MISMATCH');
   if (context.selector?.kind === 'current' && (context.plan !== null ||
       Object.hasOwn(context, 'previousDraft') || Object.hasOwn(context, 'previousBuild') ||
-      Object.hasOwn(context, 'answeredDirectionFeedback') || Object.hasOwn(context, 'chestLandmarks') ||
+      Object.hasOwn(context, 'answeredDirectionFeedback') ||
+      (context.selector.output !== 'rig' && Object.hasOwn(context, 'chestLandmarks')) ||
       Object.hasOwn(context, 'checkpointEvidence'))) {
     throw new JobError('JOB_SOURCE_MISMATCH');
   }
@@ -1664,8 +1669,8 @@ export async function prepareJobSource(options: {
   const declared = publishedIdentities(context);
   const previous = previousDraftFields(context, context.selector, declared);
   const evidence = checkpointEvidenceFields(context, context.plan, context.subjects, declared);
+  if ('chestLandmarks' in context && !supportsPublishedChestLandmarks(context.selector)) throw new JobError('JOB_SOURCE_MISMATCH');
   const chestLandmarks = 'chestLandmarks' in context ? parsePublishedChestLandmarks(context.chestLandmarks) : undefined;
-  if (chestLandmarks && context.selector?.kind !== 'rig') throw new JobError('JOB_SOURCE_MISMATCH');
   const chest = chestLandmarks ? {chestLandmarks} : {};
   const commit = commitFields(context);
   checkpointEvidenceMetadata(root.path, evidence.checkpointEvidence);
@@ -1927,7 +1932,7 @@ export function assertStoredCheckpointEvidence(retained: JobRetainedSourceV3): v
   const hasPreviousBuild = Object.hasOwn(retained, 'previousBuild');
   if (!hasEvidence && !hasPreviousDraft && !hasChest && !hasPreviousBuild && !('checkpointEvidencePackageHash' in retained)) return;
   if (!(hasEvidence || hasPreviousDraft || hasChest || hasPreviousBuild) || !retained.record || (hasPreviousDraft && !source.parts) ||
-      (hasChest && (source.selector?.kind !== 'rig' || !source.model))) {
+      (hasChest && (!supportsPublishedChestLandmarks(source.selector) || !source.model))) {
     throw new JobError('JOB_SOURCE_MISMATCH');
   }
   const evidence = checkpointEvidenceFields(source, source.plan, retained.subjects, retained.seals);
@@ -1943,7 +1948,10 @@ export function assertStoredCheckpointEvidence(retained: JobRetainedSourceV3): v
         (source.selector.kind === 'post' && !source.direction)) throw new JobError('JOB_SOURCE_MISMATCH');
     jobPreviousBuildFiles(build.previousBuild, retained.snapshotRoot, dirname(retained.manifestPath), retained.seals);
   }
-  const expected = packageSourceDigest(packageSourceHash, retained.record, source, retained.seals, {...evidence, ...previous, ...chest, ...build});
+  const commit = hasChest && source.selector?.kind === 'current' && source.selector.output === 'rig'
+    ? commitFields(source, 'JOB_SOURCE_MISMATCH') : {};
+  const expected = packageSourceDigest(packageSourceHash, retained.record, source, retained.seals,
+    {...evidence, ...previous, ...chest, ...build, ...commit});
   if (expected !== source.sourceHash ||
       requestDigest(evidence.checkpointEvidence ?? null) !== requestDigest(source.checkpointEvidence ?? null) ||
       requestDigest(previous.previousDraft ?? null) !== requestDigest(source.previousDraft ?? null)) {

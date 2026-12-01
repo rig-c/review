@@ -639,6 +639,13 @@ their schema identifiers. Older Review versions refuse `current` selectors with
 `JOB_REQUEST_INVALID`, so Create pins the Review release that ships this arm
 before publishing `current` outputs.
 
+Starting in Review 5.2.0, `current` with `output: "rig"` accepts
+`JobPublishedContext.chestLandmarks` through the same parser and retained-file
+checks as `rig`. The resulting act@10 chest carrier uses the existing
+`source.model` binding. `current` parts and direction publications still refuse
+the field with `JOB_SOURCE_MISMATCH`. Create pins 5.2.0 or later before sending
+the declaration on a current rig. See [Review #1344](https://github.com/rig-c/review/issues/1344).
+
 Numbered selectors (`draft`, `rig`, `post`) keep their parsing, screens, asks,
 verdicts, act shapes `@2`–`@10`, replay, stored bytes and send-time
 `JOB_RECORD_MOVED` check unchanged. On a `current` publication, `rig-review/act@10` send
