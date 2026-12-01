@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {PNG} from 'pngjs';
 import {writePartsPackage} from './helpers/parts-package.ts';
-import {buildVerdict,loadPartsView,readVerdict,readPartsVerdictJson,verdictSource,exportPartsVerdict,partsViewJson,type PartsViewPackage} from '../src/parts-view.ts';
+import {buildVerdict,loadPartsView,readVerdict,readPartsVerdictExport,verdictSource,exportPartsVerdict,partsViewJson,type PartsViewPackage} from '../src/parts-view.ts';
 import {preparePartsComment,validateStoredPartsComment} from '../src/parts-comment-crops.ts';
 import {resolvedCropPath,storePngCrop,validatePngCrop,validatePngCropMetadata} from '../src/comment-crops.ts';
 import {parsePartsComment,parsePartsIssue,assertPartsIssueBinding,snapImageRegion} from '../src/parts-comment.ts';
@@ -35,7 +35,7 @@ test('#646 literal Parts/4 normal reader retains original saved-file hash and ne
   // Metadata-only control: exercises the actual file reader/exporter, with no image/render claim.
   const pkg={mode:'parts',items:[],flags:[],files:[{abs:join(root,'parts.json'),bytes:file.bytes,sha256:file.sha256}],flagFiles:[],verdictPath,imagePaths:[]} as unknown as PartsViewPackage;
   expect((await readVerdict(pkg)).verdict!.schema).toBe('rig-review-parts-verdict/4');
-  expect(JSON.parse(await readPartsVerdictJson(pkg)).savedFileSha256).toBe(literal.sha256);
+  expect(JSON.parse((await readPartsVerdictExport(pkg,'json'))!).savedFileSha256).toBe(literal.sha256);
   expect(await readFile(verdictPath,'utf8')).toBe(literal.raw);
   expect(await readFile(join(root,'parts.json'),'utf8')).toBe('{}');
  } finally {await rm(root,{recursive:true,force:true});}
@@ -82,11 +82,11 @@ test('parts issues (/2): item and assembled multi-part records round-trip in ver
  await writeFile(pkg.verdictPath,JSON.stringify({schema:'rig-review-parts-verdict/2',mode:'parts',tool:saved.tool,source:saved.source,status:'changes-requested',parts:{...cleanParts,back_defect:{outcome:'flagged',note:'bare flagged note'},front:{outcome:'flagged',note:'second bare note'}},comments:[legacyComment],updatedAt:saved.updatedAt}));
  const legacyRead=await readVerdict(pkg);expect(legacyRead.verdict).toBeNull();expect(legacyRead.legacy).toEqual({schema:'rig-review-parts-verdict/2',status:'changes-requested',readOnly:true,code:'PARTS_VERDICT_LEGACY_FORMAT',flaggedCount:1,flaggedParts:[{name:'front',note:'second bare note'}],issues:[one]});
  expect(partsViewJson(pkg,legacyRead)).toMatchObject({verdict:null,legacyVerdict:legacyRead.legacy});
- const legacyJson=JSON.parse(await readPartsVerdictJson(pkg));
+ const legacyJson=JSON.parse((await readPartsVerdictExport(pkg,'json'))!);
  expect(legacyJson).toMatchObject({schema:'rig-review-parts-verdict/2',status:'changes-requested',parts:{front:{outcome:'flagged',note:'second bare note'}}});
  const pendingParts=Object.fromEntries(pkg.items.map(i=>[i.name,{outcome:'pending',note:''}]));
  await writeFile(pkg.verdictPath,JSON.stringify({schema:'rig-review-parts-verdict/1',mode:'parts',tool:saved.tool,source:saved.source,status:'pending',parts:pendingParts,updatedAt:saved.updatedAt}));
- expect(JSON.parse(await readPartsVerdictJson(pkg))).toMatchObject({schema:'rig-review-parts-verdict/1',status:'pending'});
+ expect(JSON.parse((await readPartsVerdictExport(pkg,'json'))!)).toMatchObject({schema:'rig-review-parts-verdict/1',status:'pending'});
  }finally{await rm(root,{recursive:true,force:true});}
 });
 test('parts closed codec refuses empty, fractional, OOB, stale, tampered viewport/native crops, duplicate parts, and rig schema remains closed',async()=>{
@@ -146,7 +146,7 @@ test('native evidence accepts distinct PNG encoding with identical RGBA; read ne
  const saved=(await readVerdict(pkg)).verdict!;expect(saved.issues[0]!.nativeCrop).toEqual(nativeCrop);expect(saved.status).toBe('changes-requested');
  const before=await readFile(pkg.verdictPath),missing=resolvedCropPath(one.crop.path);await rm(missing);server=await startPartsServer(pkg,{port:0,exitOnClose:false});const origin=`http://127.0.0.1:${server.port}`,res=await fetch(origin+'/api/parts'),body=await res.json();expect(res.status).toBe(400);expect(body.error).toContain('COMMENT_CROP_STATE_UNAVAILABLE');expect(body.error).not.toContain(root);
  await expect(readVerdict(pkg)).rejects.toThrow('COMMENT_CROP_STATE_UNAVAILABLE');
- await expect(readPartsVerdictJson(pkg)).rejects.toThrow('COMMENT_CROP_STATE_UNAVAILABLE');
+ await expect(readPartsVerdictExport(pkg,'json')).rejects.toThrow('COMMENT_CROP_STATE_UNAVAILABLE');
  await expect(readFile(missing)).rejects.toThrow();expect(await readFile(pkg.verdictPath)).toEqual(before);
  }finally{server?.stop(true);await rm(root,{recursive:true,force:true});}
 });

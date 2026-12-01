@@ -12,7 +12,7 @@ import {
   type JobCheckpointEvidence, type JobDisplayAcknowledgment, type JobErrorCode, type JobFetchActRequest, type JobFileIdentity,
   type JobHostPorts, type JobHumanAuthority, type JobInterviewDiagnostic, type JobInterviewDiagnostics, type JobProgressRequestV3,
   type JobInterviewJson, type JobInterviewRecord, type JobPlanIdentity, type JobPublicationMode,
-  type JobAct, type JobMeshEdit, type JobMeshEditsAct, type JobMeshEditValue,
+  type JobMeshEdit, type JobMeshEditsAct, type JobMeshEditValue,
   type JobChestLandmarkEdit, type JobChestLandmarksAct, type JobChestLandmarkValue, type JobPublishedChestLandmark,
   type JobPublishRequest, type JobResult, type JobSelector, type JobSha256, type JobSourceBinding, type JobSubject,
   type OptionContext, type OptionSource, type PlanContext, type PlanSource, type ProjectRecord,
@@ -409,10 +409,6 @@ function parseJobProgress(item: Record<string, unknown>): Omit<JobProgressReques
   const n = jobInteger(step.n, 1000), i = jobInteger(step.i, n);
   if (i < 1) throw new JobError('JOB_REQUEST_INVALID');
   return { seq, phase, ...(text !== undefined ? { text } : {}), step: { i, n } };
-}
-
-export function parseJobRequestV3(value: unknown): AgentRequestV3 | FetchActRequestV3 {
-  return parseJobRequest(value, JOB_API_V3_SCHEMA);
 }
 
 const maxRecordFiles = 4096;
@@ -1832,25 +1828,6 @@ export function parseChestLandmarkEdits(raw: unknown): readonly JobChestLandmark
     if (jobSha(sha256) !== requestDigest(value)) throw new JobError('JOB_ACT_INVALID');
     return {edit, row: structuredClone(item) as unknown as JobChestLandmarkEdit};
   });
-}
-
-/** Write @7 when a comment carries context, otherwise keep the @6 envelope. */
-export function commentsActForEmission(act: JobCommentsAct | JobContextCommentsAct): JobCommentsAct | JobContextCommentsAct {
-  const value = act.value as {comments: readonly JobContextComment[]};
-  const schema = value.comments.some(comment => Object.hasOwn(comment, 'context')) ? JOB_COMMENT_CONTEXT_ACT_SCHEMA : JOB_COMMENTS_ACT_SCHEMA;
-  const next = {...act, schema};
-  return schema === JOB_COMMENTS_ACT_SCHEMA ? parseCommentsAct(next) : parseContextCommentsAct(next);
-}
-
-/** Write @8 for a rig verdict carrying mesh evidence. */
-export function meshEditsActForEmission(act: JobCommentsAct | (Extract<JobCommentsAct, {kind: 'review-verdict'}> & {
-  readonly value: {readonly meshEdits: readonly JobMeshEdit[]};
-})): JobCommentsAct | Extract<JobAct, {schema: typeof JOB_MESH_EDITS_ACT_SCHEMA}> {
-  if (!Object.hasOwn(act.value, 'meshEdits')) {
-    parseCommentsAct(act);
-    return act;
-  }
-  return parseMeshEditsAct({...act, schema: JOB_MESH_EDITS_ACT_SCHEMA}) as Extract<JobAct, {schema: typeof JOB_MESH_EDITS_ACT_SCHEMA}>;
 }
 
 type CommentsWireAct = JobCommentsAct | JobContextCommentsAct | JobMeshEditsAct | JobChestLandmarksAct;

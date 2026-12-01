@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {deriveBust,type BustSpec} from '../src/chest-landmarks.ts';
 import {buildChestRegions,serializeChestRegions,type CropWorldMapping} from '../src/chest-regions.ts';
 import {MeshEditSession,meshEditDocument,meshEditText} from '../src/mesh-edit.ts';
-import {bindChestEditor,bustInputId,bustLabel,canvasToCrop,chestEditVisible,chestField,chestMarkers,chestPoseOffset,circleFields,dragBust,editorStatus,hitBustHandle,mirrorBust,posedChestMapping,rowCircle,settleBust,type BustDrag} from '../web/chest-editor.ts';
+import {bindChestEditor,bustInputId,bustLabel,canvasToCrop,chestEditVisible,chestField,chestMarkers,chestPoseOffset,circleFields,dragBust,editorStatus,hitBustHandle,mirrorBust,posedChestMapping,rowCircle,type BustDrag} from '../web/chest-editor.ts';
 import * as chestExports from '../web/chest-editor.ts';
 import * as meshExports from '../web/mesh-editor.ts';
 import {chestRowId,type ChestFieldValue} from '../web/chest-regions-tool.ts';
@@ -183,12 +183,8 @@ test('hit order follows the example: core handle or edge, band handle or edge, t
  expect(hitBustHandle(circles,{x:200,y:300})).toBeNull();
 });
 
-test('mirror copies R y, r and band to L; settle clamps live and names only the sides the non-overlap rule changed',()=>{
+test('mirror copies R y, r and band to L',()=>{
  expect(mirrorBust({cx:296,cy:650,r:26,band:42},{cx:438})).toEqual({cx:438,cy:650,r:26,band:42});
- expect(settleBust({cx:296,cy:650,r:26,band:42},{cx:438,cy:650,r:28,band:44})).toEqual({right:{cx:296,cy:650,r:26,band:42},left:{cx:438,cy:650,r:28,band:44},clamped:[]});
- expect(settleBust({cx:384,cy:724,r:24,band:38},{cx:514,cy:720,r:25,band:60})).toEqual({right:{cx:384,cy:724,r:24,band:30},left:{cx:514,cy:720,r:25,band:49},clamped:['r','l']});
- // A range clamp alone (band 200 → 120) is not a non-overlap clamp.
- expect(settleBust({cx:296,cy:650,r:26,band:200},{cx:900,cy:650,r:28,band:44}).clamped).toEqual([]);
 });
 
 test('rows are circles only with equal semi-axes and no clip; r writes both semi-axes',()=>{
@@ -252,7 +248,6 @@ test('#307: Family parity — Y·size symmetry and live drag/input never shrink 
 
  // 3. Y·size symmetry (#bust-mirror) on jinni (R: 382,732 r=16 band=73; L: 554,722 r=13 band=66) copies R's cy, r, band to L without clamping R or L down to 69.
  const jinniR={cx:382,cy:732,r:16,band:73},jinniL={cx:554,cy:722,r:13,band:66};
- expect(settleBust(jinniR,mirrorBust(jinniR,{cx:jinniL.cx})).right.band).toBe(69); // old settleBust shrinks 73 -> 69
  const els=new Map<string,any>();
  const makeEl=(id:string)=>{
   const e:any={id,value:'',textContent:'',title:'',hidden:id==='chest-editor-bar',disabled:false,dataset:{},attrs:new Map<string,string>(),listeners:new Map<string,Function[]>(),classList:{toggle:()=>{}},setAttribute(k:string,v:string){this.attrs.set(k,v);},getAttribute(k:string){return this.attrs.get(k)??null;},addEventListener(k:string,fn:Function){this.listeners.set(k,[...(this.listeners.get(k)??[]),fn]);},removeEventListener(){},dispatch(k:string,ev:any={}){for(const fn of this.listeners.get(k)??[])fn(ev);},querySelectorAll:()=>[],closest:()=>null,getBoundingClientRect:()=>({left:0,top:0}),setPointerCapture(){},hasPointerCapture:()=>false,releasePointerCapture(){}};

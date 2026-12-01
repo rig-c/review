@@ -8,7 +8,7 @@ import {spawn, type ChildProcessWithoutNullStreams} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {resolve, join} from 'node:path';
 import {LOCAL_COMMENTS_ROUTE, partsCommentsPath} from '../src/local-comments.ts';
-import {loadPartsView, readVerdict, readPartsVerdictJson, exportPartsVerdict, verdictSource} from '../src/parts-view.ts';
+import {loadPartsView, readVerdict, exportPartsVerdict, verdictSource} from '../src/parts-view.ts';
 import {startPartsServer} from '../src/parts-server.ts';
 import {writePartsPackage} from './helpers/parts-package.ts';
 import {seedPartsVerdictFixture} from './helpers/parts-verdict-fixture.ts';
@@ -230,7 +230,6 @@ test('#1233 parts CLI sends attributed local comments without a standalone verdi
 
 test('#568 missing, corrupt, invalid-date, stale files and stale flags keep existing CLI failure behavior', async () => {
   const pkg = await fixture();
-  await expect(readPartsVerdictJson(pkg)).rejects.toThrow('PARTS_VERDICT_UNAVAILABLE: no saved verdict to read');
   const correction = await cli([pkg.root, '--format', 'json', '--correction', 'item-1', '--parts-file', 'evidence/parts.json']);
   expect({exit: correction.exit, stdout: correction.stdout}).toEqual({exit: 1, stdout: ''});
   expect(correction.stderr).toContain('PARTS_VERDICT_UNAVAILABLE: no saved current verdict to project');

@@ -2,7 +2,7 @@
 import type {PosedFrame} from '@rig-c/play';
 import type {ControlNumericCamera} from './control.ts';
 import {formatFixed} from './frame-clock.ts';
-import type {JobActValues, JobComment, JobCommentAnchor, JobCommentContext, JobCommentFeedbackAnchor, JobContextComment} from './job-contract.ts';
+import type {JobComment, JobCommentAnchor, JobCommentContext, JobCommentFeedbackAnchor, JobContextComment} from './job-contract.ts';
 import type {Feedback} from './session.ts';
 import type {CompareFeedback} from './compare-session.ts';
 export interface MarkPoint {x:number;y:number}
@@ -85,10 +85,6 @@ export function feedbackContextComments(items: readonly Feedback[], subject?: No
       ...(selection.part ? {part: selection.part} : {}), region: mark.world, camera: mark.camera,
       ...(mark.frame ? {frame: mark.frame} : {})}};
   });
-}
-/** Mapping comes from the decoded plan/ask, never from an inferred checkpoint ID. */
-export function checkpointNoteComments(value: Pick<JobActValues['checkpoint'], 'checkpointId' | 'planStepId'> & {note: string}): JobComment[] {
-  return [{text: value.note, anchor: {checkpointId: value.checkpointId, planStepId: value.planStepId}}];
 }
 export const commentModes=['setup','animate','compare'] as const;
 export type CommentMode=typeof commentModes[number];

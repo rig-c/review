@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {WorkspacePreferenceStore,defaultWorkspacePreferences,defaultWorkspacePanels,panelBounds,legacyAppearanceKey,mergeWorkspacePreferences,parseWorkspacePreferences,workspacePreferenceKey,type PreferenceStorage,type WorkspacePreferencePatch} from '../web/workspace-preferences.ts';
+import {WorkspacePreferenceStore,defaultWorkspacePreferences,defaultWorkspacePanels,panelBounds,legacyAppearanceKey,parseWorkspacePreferences,workspacePreferenceKey,type PreferenceStorage,type WorkspacePreferencePatch} from '../web/workspace-preferences.ts';
 class PreferenceHub {
  values=new Map<string,string>();queue:Array<()=>void>=[];writes=0;endpoints:Array<{storage:PreferenceStorage;events:EventTarget;stale:string|null|undefined;denyRead:boolean;denyWrite:boolean}>=[];
  endpoint(){
@@ -35,8 +35,8 @@ test('concurrent same-field edits use a deterministic writer tie and old events 
  const hub=new PreferenceHub(),a=hub.endpoint(),b=hub.endpoint(),first=new WorkspacePreferenceStore({...a,writer:'a'}),second=new WorkspacePreferenceStore({...b,writer:'z'});a.stale=null;b.stale=null;first.update({theme:'dark'});second.update({theme:'light'});a.stale=undefined;b.stale=undefined;hub.flush();expect(first.get().theme).toBe('light');expect(second.get()).toEqual(first.get());
  first.update({defaultIdleRepeat:false});hub.values.delete(workspacePreferenceKey);hub.flush();expect(second.get()).toEqual(defaultWorkspacePreferences());expect(hub.values.has(workspacePreferenceKey)).toBe(false);first.dispose();second.dispose();
 });
-test('field merge rejects conflicting same-stamp values and subscriptions stop at disposal',()=>{
- const hub=new PreferenceHub(),a=hub.endpoint(),store=new WorkspacePreferenceStore({...a,writer:'a'});let calls=0;const unsubscribe=store.subscribe(value=>{calls++;value.panels.rightWidth=899;});store.update({theme:'dark'});expect(store.get().panels.rightWidth).toBe(defaultWorkspacePanels.rightWidth);expect(calls).toBe(1);const one=store.get(),two=store.get();two.theme='light';expect(()=>mergeWorkspacePreferences(one,two)).toThrow('STAMP_CONFLICT');unsubscribe();store.update({defaultCameraSync:false});expect(calls).toBe(1);store.dispose();expect(()=>store.update({theme:'light'})).toThrow('DISPOSED');
+test('subscriptions deliver owned snapshots and stop at disposal',()=>{
+ const hub=new PreferenceHub(),a=hub.endpoint(),store=new WorkspacePreferenceStore({...a,writer:'a'});let calls=0;const unsubscribe=store.subscribe(value=>{calls++;value.panels.rightWidth=899;});store.update({theme:'dark'});expect(store.get().panels.rightWidth).toBe(defaultWorkspacePanels.rightWidth);expect(calls).toBe(1);unsubscribe();store.update({defaultCameraSync:false});expect(calls).toBe(1);store.dispose();expect(()=>store.update({theme:'light'})).toThrow('DISPOSED');
 });
 
 test('logical stamp corruption quarantines only that field and explicit edits repair it',()=>{

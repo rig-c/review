@@ -22,14 +22,9 @@ export const labelledControl=(
 );
 export type ThemePreference = 'system' | 'dark' | 'light';
 import {t,setSourceText} from './i18n.ts';
-import type {PairLayout} from '../src/comparison-eligibility.ts';
 
 export interface ViewPoint { x:number; y:number }
 export function stageOrientation(width:number,height:number):'horizontal'|'vertical' {return width>=height?'horizontal':'vertical';}
-export function panCenter(center:ViewPoint,dx:number,dy:number,scale:number,space:'world'|'image'):ViewPoint {
- if(![center.x,center.y,dx,dy,scale].every(Number.isFinite)||scale<=0)throw new Error('Pan requires finite coordinates and a positive scale');
- return {x:center.x-dx/scale,y:center.y+(space==='world'?dy:-dy)/scale};
-}
 export function idleAvailable(names:readonly string[],selected:string):boolean {return selected==='idle'&&names.includes('idle');}
 export function initialIdleAnimation(names:readonly string[],fallback:string|null,explicit:boolean):string|null {return !explicit&&names.includes('idle')?'idle':fallback;}
 /** An automatic idle-at-start checkpoint is preview context, not a manual hold. */
@@ -122,15 +117,6 @@ export interface ViewSwitchConfig {
  disabled?:boolean;
  onChange?:(id:string)=>void;
 }
-/** One group from layout eligibility: the effective mode is pressed and named (else the requested one); each refused mode carries its existing reason. */
-export function eligibilityViewSwitch<L extends string>(state:{requested:L;effective:L|null;reasons:Partial<Record<L,string>>},modes:readonly (readonly [L,string])[],onChange?:(id:L)=>void):ViewSwitchConfig {
- return {currentMode:state.effective??state.requested,...onChange?{onChange:onChange as (id:string)=>void}:{},groups:[{modes:modes.map(([id,labelKey])=>{
-  const reason=state.reasons[id];
-  return {id,labelKey,pressed:id===state.effective,...reason===undefined?{}:{disabledReason:reason}};
- })}]};
-}
-/** Compare's View switch: Side by side · Reference · A · B, labelled with existing catalog keys. */
-export const compareViewModes:readonly (readonly [PairLayout,string])[]=Object.freeze([['compare','Side by side'],['reference','Reference'],['a','Build A'],['b','Build B']]);
 /** The existing rig menu's single definition; layout ids and visible labels remain unchanged. */
 export function inspectionViewSwitch(onChange?:((id:string)=>void),partsSetup=false,previousBuild=false):ViewSwitchConfig {
  return {currentMode:'compare',onChange,groups:[{modes:[

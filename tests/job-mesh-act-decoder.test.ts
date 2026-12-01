@@ -1,7 +1,7 @@
 import {expect, test} from 'bun:test';
 import {canonicalJson} from '../src/canonical-json.ts';
 import {
-  jobBody, jobBodyLimit, jobHash, meshEditDigest, meshEditsActForEmission, parseCommentsAct,
+  jobBody, jobBodyLimit, jobHash, meshEditDigest, parseCommentsAct,
   parseContextCommentsAct, parseMeshEdits, parseMeshEditsAct, requestDigest,
 } from '../src/job-api.ts';
 import {
@@ -152,14 +152,6 @@ test('#952 rejects malformed mesh envelopes and tampered digests', () => {
   for (const packet of [null, [], [null], [{edit}], [{...entry, schema: 'extra'}], [{...entry, sha256: attachmentHash}]]) {
     expect(() => parseMeshEdits(packet)).toThrow('JOB_ACT_INVALID');
   }
-});
-
-test('#977 mesh emission writes @8 and preserves mesh-free @6 bytes', () => {
-  const meshFree = parseCommentsAct(rigAct(JOB_COMMENTS_ACT_SCHEMA, {}));
-  if (meshFree.kind !== 'review-verdict') throw new Error('Expected a review verdict fixture');
-  const withEdits = {...meshFree, value: {...meshFree.value, meshEdits: [entry]}};
-  expect(JSON.stringify(meshEditsActForEmission(withEdits))).toBe(JSON.stringify(rigAct(JOB_MESH_EDITS_ACT_SCHEMA)));
-  expect(JSON.stringify(meshEditsActForEmission(meshFree))).toBe(JSON.stringify(meshFree));
 });
 
 function bodyRequest(payload: unknown, byteLength: number): Request {

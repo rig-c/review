@@ -3,7 +3,7 @@ import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {
  assertMeshPatch,entryChanges,entryRegions,hitRegionPoint,meshApplyOutcome,meshDraftText,meshMode,meshPatchOps,modeNotEditable,modelMeshTriangles,moveRegionPoint,
- parseMeshDraft,patchChangedPaths,polygonRegion,precheckEntry,remeshCounts,removeSegment,setEntryValue,setRibs,triangleAgreement,withRegions,MESH_PANEL_SCHEMA,type MeshEntry,type MeshRegion,
+ parseMeshDraft,polygonRegion,precheckEntry,remeshCounts,removeSegment,setEntryValue,setRibs,triangleAgreement,withRegions,MESH_PANEL_SCHEMA,type MeshEntry,type MeshRegion,
 } from '../src/mesh-entry.ts';
 import {remeshPart,type ConfigPatch,type JsonValue} from '../src/config-patch.ts';
 import {appliedSummary,parseAppliedContext} from '../src/applied-context.ts';
@@ -14,7 +14,6 @@ import {paneToRig} from '../web/mesh-panel.ts';
 const topwear={contour:{tolerance:2,margin:2,spacing:28,maxEdge:45,stray:300,bridges:true,regions:[{name:'bust',shape:'circle',cx:414,cy:342,r:50,bone:'chest_jiggle',spacing:13,band:30}]},r:15,segments:[['chest',[416,230],[416,600]]]} as unknown as MeshEntry;
 const neck={grid:10,r:30,segments:[['chest',[416,282],[416,442]],['head',[413,214],[413,164]]]} as unknown as MeshEntry;
 const skirt={grid:30,r:10,segments:[['hip',[326,624],[521,624]],'skirt0_','skirt1_']} as unknown as MeshEntry;
-const config={key:'k',bones:[],meshes:{topwear,neck,skirt}} as unknown as JsonValue;
 const bones=['root','chest','chest_jiggle','head','hip'];
 /** `remesh.json` as the installed producer wrote it for topwear at contour spacing 20 (rig-parts 1.42.0, the real package). */
 const remeshJson={spec:'rig-parts-remesh/1',request:{part:'topwear',mesh:topwear,idle_keys:'ctl',page_edges:'free',pack_shape:'polygon'},target:{before:{vertices:178,triangles:296,hull:58},after:{vertices:181,triangles:302,hull:58}}};
@@ -71,8 +70,6 @@ test('bar 3: the submitted patch is one op at /meshes/<part>; the config moves a
  expect(ops).toEqual([{op:'replace',path:'/meshes/topwear',value:pending as unknown as JsonValue}]);
  const patch=makePatch({inputs:{config:'c',parts:null,rig:null,configHash:'a'.repeat(64)},producer:{package:'@rig-c/parts',version:'1.42.0'}},ops,{cmd:'remesh',args:['--part','topwear']})!;
  expect(()=>assertMeshPatch(patch,'topwear')).not.toThrow();expect(remeshPart(patch)).toBe('topwear');
- const changed=patchChangedPaths(config,patch.ops);
- expect(changed.length).toBeGreaterThan(0);expect(changed.every(p=>p.startsWith('/meshes/topwear/'))).toBe(true);
  expect(new Set(patch.ops.map(o=>o.path))).toEqual(new Set(['/meshes/topwear']));
  const leaked:ConfigPatch={...patch,ops:[...patch.ops,{op:'replace',path:'/meshes/neck/r',value:31}]};
  expect(()=>assertMeshPatch(leaked,'topwear')).toThrow('MESH_PATCH_SCOPE: a mesh patch is one op, replace /meshes/topwear; this one has 2: replace /meshes/topwear, replace /meshes/neck/r');

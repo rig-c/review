@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { loadModel, RigPlayer, type ModelAssets } from '@rig-c/play';
-import { commonDomain, compareSeekStep, feedbackTrace, inspectionFrame, seekAfterReference, seekSynchronizedPair, type CompareTrace, type ReferenceSample, requireCommonTime } from '../src/compare-playhead.ts';
+import { commonDomain, compareSeekStep, feedbackTrace, inspectionFrame, seekSynchronizedPair, type CompareTrace, requireCommonTime } from '../src/compare-playhead.ts';
 import { ComparePresentation } from '../src/compare-presentation.ts';
 import { ReferenceSelectionUnavailable, inspectionReferenceFrame, referenceFrameAtTime, referenceSeekPosition } from '../src/reference-frames.ts';
 import { RendererBadge } from '../web/renderer-status.ts';
@@ -99,24 +99,9 @@ describe('reference-locked compare playhead', () => {
     } finally { a.dispose(); b.dispose(); assetsA.dispose(); assetsB.dispose(); }
   });
 
-  test('both real players wait for reference seek completion and use decoded mediaTime, not requested time', async () => {
-    const assets = await fixture(), a = player(assets), b = player(assets);
-    let finish!: (sample: ReferenceSample) => void;
-    try {
-      const reference = new Promise<ReferenceSample>(resolve => { finish = resolve; });
-      const pending = seekAfterReference(.05, () => reference, a, b, commonDomain(2.4, 2, 2));
-      await Promise.resolve(); expect(a.time).toBe(0); expect(b.time).toBe(0);
-      finish({ time: .037, source: 'video-frame' });
-      const trace = await pending; expect(trace.reference).toBe(.037); expect(trace.a).toBeCloseTo(.037, 12); expect(trace.b).toBe(trace.a); expect(trace.source).toBe('video-frame');
-      console.log('compare after-seeked decoded-time trace:', JSON.stringify(trace));
-    } finally { a.dispose(); b.dispose(); assets.dispose(); }
-  });
-
-  test('reference rejection and a real player seek refusal produce no successful pair', async () => {
+  test('a real player seek refusal produces no successful pair', async () => {
     const assets = await fixture(), a = player(assets), b = player(assets);
     try {
-      await expect(seekAfterReference(.2, () => Promise.reject(new Error('video seek failed')), a, b, commonDomain(2, 2, 2))).rejects.toThrow('video seek failed');
-      expect(a.time).toBe(0); expect(b.time).toBe(0);
       b.play('inspect', { track: 1, loop: false });
       expect(b.composed).toBe(true);
       expect(() => seekSynchronizedPair({ time: .2, source: 'video-frame' }, a, b, commonDomain(2, 2, 2))).toThrow('seek');

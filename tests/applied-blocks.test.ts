@@ -1,5 +1,6 @@
 import {expect,test} from 'bun:test';
-import {appliedBlockOps,itemApplied,opKey,recordBlock} from '../src/applied-blocks.ts';
+import {itemApplied,opKey,recordBlock} from '../src/applied-blocks.ts';
+import {appliedBlockOps} from './helpers/applied-blocks.ts';
 import {recipeFromFields,recipeOps,fieldText,RECIPE_FIELDS} from '../src/cloth-recipe.ts';
 import {CONFIG_PATCH_SCHEMA,type PatchOp} from '../src/config-patch.ts';
 import {cutOps,cutsSource,setVertex} from '../src/cut-edits.ts';

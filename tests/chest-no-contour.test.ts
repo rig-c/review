@@ -126,8 +126,6 @@ test('#345 both pages draw the chest overlay only while the toggle is on',async(
   const caller=source.indexOf('function chestCircles()');
   expect(caller).toBeGreaterThan(-1);
   expect(source.slice(caller,caller+260)).toMatch(/return readChestCircles\(activeChestMapping\(\),\s*chestEditor,\s*chestField\);/);
-  // The valid-designation fallback (drawn with the toggle off) is gone.
-  expect(source).not.toContain('chestOverlayCircles(');
  }
 });
 

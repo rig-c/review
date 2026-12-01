@@ -949,12 +949,6 @@ export async function readPartsVerdictForCli(
   return saved.verdict ?? saved.legacyRecord;
 }
 
-/** Standalone CLI retrieval metadata and content come from one validated saved-file buffer. */
-export async function readPartsVerdictJson(pkg: PartsViewPackage): Promise<string> {
-  const result = await readPartsVerdictExport(pkg, 'json');
-  return result ?? refuse('PARTS_VERDICT_UNAVAILABLE', 'no saved verdict to read');
-}
-
 /** CLI exports can still show local comments in the absence of a saved verdict. */
 export async function readPartsVerdictExport(pkg: PartsViewPackage, format: 'json' | 'issue'): Promise<string | null> {
   const saved = await readVerdictSnapshot(pkg, true);

@@ -6,12 +6,12 @@ import { join, relative } from 'node:path';
 import { evaluateBoneLocals, readAnimationInspection } from '../src/animation-inspection.ts';
 import {
   animationOpsText,
-  applyAnimationOps,
   draftTrackToInspectionTrack,
   MAX_ANIMATION_OPS,
   overlayDraftOnInspection,
   type AnimationSourceOp,
 } from '../src/animation-ops.ts';
+import { applyAnimationOps } from './helpers/animation-inspection.ts';
 import { animationPreviewAdjust } from '../web/preview.ts';
 import {
   APPLIED_ANIMATION_SCHEMA,

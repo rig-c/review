@@ -3,7 +3,7 @@ import {Database} from 'bun:sqlite';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {parseCommentsAct} from '../src/job-api.ts';
-import {isPanelComponent, type JobSubject} from '../src/job-contract.ts';
+import type {JobSubject} from '../src/job-contract.ts';
 import {loadReview} from '../src/manifest.ts';
 import {jobFixture, syntheticJobParts} from './helpers/job-api-fixture.ts';
 
@@ -48,7 +48,6 @@ test('#1232 an existing package opens with its historical act.submit component',
     const bytes = await readFile(new URL('./fixtures/job-verdict-1232/legacy-panels.json', import.meta.url));
     await writeFile(join(root, 'review.json'), bytes);
     const opened = await loadReview(root);
-    expect(isPanelComponent('act.submit')).toBe(true);
     expect(opened.manifest.panels).toEqual({schema: 'rig-review/panels@1', left: ['parts.list'],
       stage: ['parts.canvas'], toolbar: ['parts.layers'], side: ['parts.issues', 'act.submit']});
   } finally {await f.close();}

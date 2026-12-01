@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { parseReport, reportFields } from '../src/report.ts';
 import { loadReview } from '../src/manifest.ts';
 import { startServer } from '../src/server.ts';
-import { eventSelection, eventSeekTime, eventTimingLabel, eventCoordinates, reportCounts, reportDraftForMarker } from '../web/report-view.ts';
+import { eventSelection, eventSeekTime, eventTimingLabel, eventCoordinates, reportCounts } from '../web/report-view.ts';
 
 // Synthetic values deliberately use irregular/offset timing; these are not copied assets.
 function allFields(){return {
@@ -80,9 +80,6 @@ test('marker view model preserves missing coordinates, discrete time gaps and ac
  const uncovered=event('uncovered');expect(eventSelection(uncovered).frames).toBeNull();expect(eventSelection(uncovered).exactTimes).toEqual([0.1,0.3,4.8]);expect(eventSeekTime(uncovered,2)).toBe(4.8);expect(eventSeekTime(uncovered,3)).toBeNull();expect(eventCoordinates(uncovered)).toContain('3 discrete times');
  const multi={...event('switches'),targets:[{kind:'slot' as const,name:'first'},{kind:'slot' as const,name:'second'}]};expect(eventSelection(multi).target).toBeNull();expect(eventSelection(multi,1).target).toEqual({kind:'slot',name:'second'});expect(eventSelection(multi,9).target).toBeNull();
  const counts=reportCounts(parseReport({spec:'rig-pose-report/1',flips:[],landings:[{bone:'hip',frame:3}]})!);expect(counts.events).toBe(1);expect(counts.empty).toEqual(['flips']);expect(counts.missing).toContain('raised');expect(counts.missing).not.toContain('flips');
-});
-test('selecting a different marker clears stale feedback text without overwriting the same marker draft',()=>{
- const draft={category:'quality',summary:'Prior marker note'};expect(reportDraftForMarker('a','b',draft)).toEqual({category:'',summary:''});expect(reportDraftForMarker(null,'a',draft)).toEqual({category:'',summary:''});expect(reportDraftForMarker('a','a',draft)).toEqual(draft);expect(draft).toEqual({category:'quality',summary:'Prior marker note'});expect(reportDraftForMarker('a','a',draft)).not.toBe(draft);
 });
 
 const dirs:string[]=[];afterEach(async()=>{for(const root of dirs.splice(0))await rm(root,{recursive:true,force:true});});

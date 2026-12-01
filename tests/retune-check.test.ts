@@ -7,7 +7,7 @@ import {loadReview} from '../src/manifest.ts';
 import {startServer} from '../src/server.ts';
 import {CONFIG_PATCH_SCHEMA,type ConfigPatch} from '../src/config-patch.ts';
 import {parseAppliedContext} from '../src/applied-context.ts';
-import {carriedCheck,carriedCheckSummary,revisionBinding,RETUNE_CHECK_SINCE,retuneCheckSummary} from '../src/retune-check.ts';
+import {carriedCheck,carriedCheckSummary,revisionBinding,RETUNE_CHECK_SINCE} from '../src/retune-check.ts';
 import {patchAppliedRecord,patchOutcomeLine,type PatchJobView} from '../web/rebuild-client.ts';
 
 /**
@@ -131,7 +131,7 @@ test('#139 bar 3: a retune.json from another revision, or a revision file altere
 });
 
 test('#139: the carried side maps by the one rule — upper-case blocks are bars, gate from status.gate, exit from pass',()=>{
- const s=retuneCheckSummary({pass:true,line:'check: PASS; 2 of 2 bar(s) measured',status:{gate:'FAIL',loop:'SKIP',seam:'PASS',BLINK_NO_HOLE:'PASS'}});
+ const s=carriedCheckSummary({pass:true,line:'check: PASS; 2 of 2 bar(s) measured',status:{gate:'FAIL',loop:'SKIP',seam:'PASS',BLINK_NO_HOLE:'PASS'}},'retune');
  expect(s).toEqual({schema:'rig-review-check-summary/1',pass:true,exitCode:0,line:'check: PASS; 2 of 2 bar(s) measured',bars:{BLINK_NO_HOLE:'PASS'},gate:false,source:'retune'});
 });
 

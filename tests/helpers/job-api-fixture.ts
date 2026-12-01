@@ -2,8 +2,12 @@ import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/pr
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { JOB_API_SCHEMA, type JobAgentRequest, type JobPartsEnumerator, type JobPartsFileReference, type JobPublication, type JobPublicationV3 } from '../../src/job-contract.ts';
-import { createJobHostPorts, jobHash } from '../../src/job-api.ts';
+import { JOB_API_SCHEMA, JOB_API_V3_SCHEMA, type AgentRequestV3, type FetchActRequestV3, type JobAgentRequest, type JobPartsEnumerator, type JobPartsFileReference, type JobPublication, type JobPublicationV3 } from '../../src/job-contract.ts';
+import { createJobHostPorts, jobHash, parseJobRequest } from '../../src/job-api.ts';
+
+export function parseJobRequestV3(value: unknown): AgentRequestV3 | FetchActRequestV3 {
+  return parseJobRequest(value, JOB_API_V3_SCHEMA);
+}
 import { JobSession } from '../../src/job-session.ts';
 import type { JobPublishedContext } from '../../src/job-source.ts';
 import {PNG} from 'pngjs';

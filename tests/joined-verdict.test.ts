@@ -7,7 +7,7 @@ import {dirname,join,resolve} from 'node:path';
 import {parseOpenInputs} from '../src/cli.ts';
 import {frontRoute} from '../src/front.ts';
 import {digest} from '../src/interview-project.ts';
-import {locateInstalledParts} from '../src/handoff.ts';
+import {locateInstalledParts} from './helpers/installed-parts.ts';
 import {loadOpenPackage} from '../src/open.ts';
 import { loadPartsView, readVerdict, exportPartsVerdict } from '../src/parts-view.ts';
 import {draftProducerInputs,draftRebuildOption} from '../src/rebuild.ts';

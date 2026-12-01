@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { realpath, stat, lstat, writeFile } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, parse, sep, type posix } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, type posix } from 'node:path';
 import { destinationDirectory } from './destination-directory.ts';
 import { safeFile, type ReviewPackage } from './manifest.ts';
 import {assertReviewUnchanged,selectedReference,safeSelectedReference,packageSourceHash} from './reference.ts';
@@ -50,10 +50,6 @@ export function stripJson(result:StripExport):string{return JSON.stringify({plan
 /** Pure boundary rules also exercise Windows paths on a non-Windows verifier. */
 export function stripPathIsInside(root:string,target:string,paths:Pick<typeof posix,'relative'|'isAbsolute'|'sep'>={relative,isAbsolute,sep}):boolean{
   const rel=paths.relative(root,target);return rel===''||(!rel.startsWith('..'+paths.sep)&&rel!=='..'&&!paths.isAbsolute(rel));
-}
-export function stripParentPaths(target:string,paths:Pick<typeof posix,'relative'|'parse'|'dirname'|'resolve'|'sep'>={relative,parse,dirname,resolve,sep}):string[]{
-  const base=paths.parse(target).root,parts=paths.relative(base,paths.dirname(target)).split(paths.sep).filter(Boolean),parents:string[]=[];let cursor=base;
-  for(const part of parts){cursor=paths.resolve(cursor,part);parents.push(cursor);}return parents;
 }
 /** Resolve the parent, preserving the output filename for the existence check and exclusive write. */
 export async function validateStripOutput(output:string,roots:string[]):Promise<string>{

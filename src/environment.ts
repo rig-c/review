@@ -152,7 +152,6 @@ const PHYSICS_FIELDS=['wind','gravity','inertia','strength','damping','mix'] as 
 type PhysicsField=typeof PHYSICS_FIELDS[number];
 interface PhysicsConstraintRow {name:string;bone:string|null;declaredIn:string|null;values:Partial<Record<PhysicsField,number>>}
 export type PhysicsConstraints={available:true;rows:PhysicsConstraintRow[]}|{available:false;reason:string};
-export const CONSTRAINT_MIX_READONLY='CONSTRAINT_MIX_READONLY: @rig-c/play exposes no per-constraint mix';
 
 /** Lists the document's `constraints` entries of kind `physics` in their order; nothing is computed or defaulted. */
 export function physicsConstraints(document:unknown):PhysicsConstraints {
@@ -180,11 +179,6 @@ export async function loadModelDocument(url:string,sha256:string,fetcher:typeof 
  if(hash!==sha256)return {ok:false,reason:'model bytes differ from reviewed SHA-256'};
  try{return {ok:true,document:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))};}
  catch(error){return {ok:false,reason:error instanceof Error?error.message:String(error)};}
-}
-/** Reads the reviewed model bytes (hash-checked against the reviewed identity) and lists its physics constraints. */
-export async function loadPhysicsConstraints(url:string,sha256:string,fetcher:typeof fetch=fetch):Promise<PhysicsConstraints> {
- const loaded=await loadModelDocument(url,sha256,fetcher);
- return loaded.ok?physicsConstraints(loaded.document):{available:false,reason:`PHYSICS_CONSTRAINTS_UNAVAILABLE: ${loaded.reason}`};
 }
 
 /** What a feedback record keeps of the environment it was written under. */

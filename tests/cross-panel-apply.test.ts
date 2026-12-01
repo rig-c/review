@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import {
-  APPLIED_PATCH_PANELS,
   APPLIED_REGIONS_SCHEMA,
   describeAppliedRecord,
   dropNoticeForPanel,
@@ -16,6 +15,7 @@ import {
   type RebuildHandoffContext,
   type RebuildPanelKind,
 } from '../src/applied-blocks.ts';
+import { APPLIED_PATCH_PANELS } from './helpers/applied-blocks.ts';
 import {
   APPLIED_ANIMATION_SCHEMA,
   APPLIED_DELTA_SCHEMA,

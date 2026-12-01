@@ -397,7 +397,8 @@ test('#301 Bar 3 & Bar 4: real conflict refuses submit, exposes download/recover
 });
 
 test('#301 Bar 5: single and compare conflict banners and recovery buttons translate cleanly in English and Korean and round-trip without untranslated strings',async()=>{
- const {tr,classifyKoreanDomString}=await import('../web/i18n.ts');
+ const {tr}=await import('../web/i18n.ts');
+ const {classifyKoreanDomString}=await import('./helpers/i18n-test-helpers.ts');
  const {enCatalog}=await import('../web/catalog-en.ts');
  const {koCatalog}=await import('../web/catalog-ko.ts');
  const lines=[

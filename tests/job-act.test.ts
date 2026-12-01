@@ -16,11 +16,11 @@ import {Database} from 'bun:sqlite';
 import {jobSnapshotHash} from '../src/job-source.ts';
 import {loadPartsView} from '../src/parts-view.ts';
 import {preparePartsComment,validateStoredPartsComment} from '../src/parts-comment-crops.ts';
-import {commentPartsIssues, parsePartsIssue} from '../src/parts-comment.ts';
+import {commentPartsIssues, parsePartsIssue, partsIssueComments} from '../src/parts-comment.ts';
 import {createJobHostPorts, jobHash, parseCommentOnlyAct} from '../src/job-api.ts';
 import {PNG} from 'pngjs';
 import {parseCommentsAct, parseContextCommentsAct, projectComments, parseRecordAct, type JobComment} from '../src/job-host.ts';
-import {legacyFeedbackComments, partsIssueComments} from '../src/feedback-export.ts';
+import {legacyFeedbackComments} from '../src/feedback-export.ts';
 import legacyComments from './fixtures/comments-contract-legacy.json';
 
 // Deliberately untyped fixture permits planted malformed packets at the public decoder.

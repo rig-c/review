@@ -64,8 +64,3 @@ export function chestOverlayPolygons(evaluation:ChestEvaluation,mapping:CropWorl
  if(!mapping.available)return [];
  return shownRegions(evaluation).flatMap((region,row)=>region.shape==='polygon'?[{name:region.name,row,points:region.points.map(([x,y])=>mapping.toWorld(x,y))}]:[]);
 }
-/** Circle regions of a valid designation (or one only the generator refused): world centre, core r and band (crop px = world px under the mapping). */
-export function chestOverlayCircles(evaluation:ChestEvaluation,mapping:CropWorldMapping):{name:string;row:number;center:{x:number;y:number};r:number;band:number}[] {
- if(!mapping.available)return [];
- return shownRegions(evaluation).flatMap((region,row)=>region.shape==='circle'?[{name:region.name,row,center:mapping.toWorld(region.cx,region.cy),r:region.r,band:region.band}]:[]);
-}

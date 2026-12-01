@@ -23,8 +23,6 @@ export const SCHEDULE_FPS = 12;
 const MAX_SCHEDULE_STEPS = 600;
 /** The first `@rig-c/parts` release whose `check` reads `--environment` (its CHANGELOG: 1.48.0, parts#538). */
 export const CHECK_ENVIRONMENT_SINCE = '1.48.0';
-/** The runtime's world before the first step (rig-c `src/environment.ts`). */
-const RUNTIME_WORLD = { wind: [1, 0] as [number, number], gravity: [0, 1] as [number, number] };
 
 interface EnvironmentStep { t: number; wind?: [number, number]; gravity?: [number, number] }
 export interface EnvironmentSchedule { spec: typeof ENVIRONMENT_SPEC; steps: EnvironmentStep[] }
@@ -112,16 +110,6 @@ export function environmentFrame(t: number, fps: number): number {
   while (i > 0 && (i - 1) / fps >= t) i--;
   while (i / fps < t) i++;
   return i;
-}
-/**
- * The world as rigc reads the schedule at time `t` on the `fps` grid: the physics step that ends on frame
- * `environmentFrame(t)` runs under every step that lands on that frame or before (the runtime's world before the first).
- */
-export function scheduleWorldAt(s: EnvironmentSchedule, t: number, fps = SCHEDULE_FPS): { wind: [number, number]; gravity: [number, number] } {
-  const frame = environmentFrame(t, fps);
-  let wind = RUNTIME_WORLD.wind, gravity = RUNTIME_WORLD.gravity;
-  for (const step of s.steps) { if (environmentFrame(step.t, fps) > frame) break; if (step.wind) wind = step.wind; if (step.gravity) gravity = step.gravity; }
-  return { wind, gravity };
 }
 
 /** One line: form, steps, the hash's first 16 hex (as check's `environment:` line prints it), the tolerance. */

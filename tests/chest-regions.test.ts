@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {buildChestRegions,chestRegionsBinding,cropWorldMapping,ellipsePolygon,ChestRegionError,serializeChestRegions,type ChestRegionsInput} from '../src/chest-regions.ts';
-import {chestInputIds,chestOverlayCircles,chestOverlayPolygons,chestRowId,evaluateChestForm,type ChestFieldValue} from '../web/chest-regions-tool.ts';
+import {chestInputIds,chestOverlayPolygons,chestRowId,evaluateChestForm,type ChestFieldValue} from '../web/chest-regions-tool.ts';
 import {seedFields} from '../web/rebuild-client.ts';
 
 /** Public generator example files (parts-examples `family/*\/chest-regions.json`), copied unchanged under neutral names. */
@@ -202,7 +202,6 @@ test('#318 Bar 1: a contour with no maxEdge, stray or bridges evaluates, draws t
  for(const id of ['chest-max-edge','chest-stray','chest-bridges'])expect(values[id]).toBeUndefined();
  const mapped=unseededMapping(),result=evaluateChestForm(id=>values[id],mapped,['root','boob_r','boob_l']);
  expect(result.ok?null:result.error).toBeNull();
- expect(chestOverlayCircles(result,mapped).map(c=>c.name)).toEqual(['bust_r']);
  expect(chestOverlayPolygons(result,mapped).map(p=>[p.name,p.points.length])).toEqual([['bust_l',32]]);
  // Absent stays absent: no edge cap, island figure or `bridges: false` (which the producer refuses) is invented.
  const exported=result.ok?JSON.parse(result.text)['meshes.topwear'].contour:null;
@@ -247,12 +246,10 @@ test('#323 Bar 1: a seeded, untouched form draws the non-edit overlay with the g
   expect(values['chest-generator']).toBeUndefined();
   const result=evaluateChestForm(id=>values[id],mapped,bones);
   expect(result.ok?null:result.error).toBe('CHEST_REGIONS_GENERATOR_MISSING');
-  expect(chestOverlayCircles(result,mapped).map(c=>[c.name,c.row,c.r,c.band])).toEqual([['bust_r',0,38,28]]);
   expect(chestOverlayPolygons(result,mapped).map(p=>[p.name,p.row,p.points.length])).toEqual([['bust_l',1,32]]);
   // The overlay with the generator empty is the one a declared generator draws: same regions, same world points.
   const declared:Record<string,ChestFieldValue>={...values,'chest-generator':{value:'public generator'}},full=evaluateChestForm(id=>declared[id],mapped,bones);
   expect(full.ok).toBe(true);
-  expect(chestOverlayCircles(result,mapped)).toEqual(chestOverlayCircles(full,mapped));
   expect(chestOverlayPolygons(result,mapped)).toEqual(chestOverlayPolygons(full,mapped));
  }
 });
@@ -263,12 +260,12 @@ test('#323 Bar 2: with the generator empty export still refuses by name, and onl
  for(const generator of [undefined,{value:''},{value:'   '}]){
   const read=(id:string)=>id==='chest-generator'?generator:values[id],result=evaluateChestForm(read,mapped,null);
   expect(result).toMatchObject({ok:false,error:'CHEST_REGIONS_GENERATOR_MISSING'});
-  expect(chestOverlayCircles(result,mapped).length+chestOverlayPolygons(result,mapped).length).toBe(2);
+  expect(chestOverlayPolygons(result,mapped).length).toBe(1);
  }
  // Every other rule still holds the overlay back: an unknown bone, overlapping regions, a refused contour figure.
  const blocked=(patch:Record<string,ChestFieldValue>,bones:readonly string[]|null=null)=>{
   const read=(id:string)=>patch[id]??values[id],result=evaluateChestForm(read,mapped,bones);
-  return [result.ok?null:result.error,chestOverlayCircles(result,mapped).length+chestOverlayPolygons(result,mapped).length];
+  return [result.ok?null:result.error,chestOverlayPolygons(result,mapped).length];
  };
  expect(blocked({},['root','chest'])).toEqual(['CHEST_REGIONS_GENERATOR_MISSING',0]);
  expect(blocked({[chestRowId(1,'cx')]:{value:'330'}})).toEqual(['CHEST_REGIONS_GENERATOR_MISSING',0]);
@@ -276,5 +273,5 @@ test('#323 Bar 2: with the generator empty export still refuses by name, and onl
  // No model mapping, no overlay, as before.
  const absent=cropWorldMapping(null,null),crop={'chest-crop-w':{value:'800'},'chest-crop-h':{value:'2284'}};
  const off=evaluateChestForm(id=>(crop as Record<string,ChestFieldValue>)[id]??values[id],absent,null);
- expect(chestOverlayCircles(off,absent)).toEqual([]);expect(chestOverlayPolygons(off,absent)).toEqual([]);
+ expect(chestOverlayPolygons(off,absent)).toEqual([]);
 });

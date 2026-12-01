@@ -3,7 +3,8 @@ import {expect,test} from 'bun:test';
 import {createViewportController,createViewportState,type ViewportProvider} from '../web/viewport-controller.ts';
 import {projectMark,unprojectMark} from '../src/stage-comment.ts';
 import {viewportPairMarkup,expandViewportPair,viewportPairPlaceholder} from '../web/viewport-pair.ts';
-import {createPartsViewport,createPartsViewportProvider} from '../web/parts-viewport-provider.ts';
+import {createPartsViewportProvider} from '../web/parts-viewport-provider.ts';
+import {createPartsViewport} from './helpers/parts-viewport.ts';
 import {createRigViewportProvider,type RigViewportHost} from '../web/rig-viewport-provider.ts';
 function host(){
  const nodes=new Map<string,any>();for(const target of ['rig','reference']){nodes.set(target+'-viewport',{clientWidth:640,clientHeight:480,addEventListener(){},removeEventListener(){}});nodes.set(target+'-pane',{hidden:false});}

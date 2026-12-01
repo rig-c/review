@@ -106,13 +106,6 @@ export function findInstalledParts(starts: readonly string[] = [process.cwd()]):
   try { return realpathSync(dirname(manifest)); } catch { return dirname(manifest); }
 }
 
-/** Resolve the nearest installed `@rig-c/parts` package directory, or refuse by name when absent. */
-export function locateInstalledParts(starts: readonly string[] = [process.cwd()]): string {
-  const found = findInstalledParts(starts);
-  if (!found) throw new HandoffError('HANDOFF_INPUT_INVALID', 'config', MODELING_PRODUCER_NOT_INSTALLED);
-  return found;
-}
-
 function classifyConfigReference(at: string): ConfigReferenceKind | null {
   if (at === 'requirements') return 'requirements';
   if (at === 'motion.animations_from' || at === 'generation.control.skeleton' || /^assemble\.occluders\[\d+\]\.image$/.test(at) || /^assemble\.edited_parts\.receipts\[\d+\]\.file$/.test(at)) return 'file';

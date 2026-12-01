@@ -1,8 +1,12 @@
 import { parseUISubmission } from '../../src/job-act.ts';
 import { isRecordSource, parseCommentsAct, parseRecordAct, parseRecordSource, requestDigest } from '../../src/job-api.ts';
-import { JOB_COMMENTS_ACT_SCHEMA, JOB_RECORD_ACT_SCHEMA, type JobCommentsAct, type JobPendingAsk, type PendingAskV3, type RecordAct } from '../../src/job-contract.ts';
-import { checkpointNoteComments } from '../../src/feedback-export.ts';
+import { JOB_COMMENTS_ACT_SCHEMA, JOB_RECORD_ACT_SCHEMA, type JobActValues, type JobComment, type JobCommentsAct, type JobPendingAsk, type PendingAskV3, type RecordAct } from '../../src/job-contract.ts';
 import type { JobSession } from '../../src/job-session.ts';
+
+/** Mapping comes from the decoded plan/ask, never from an inferred checkpoint ID. */
+export function checkpointNoteComments(value: Pick<JobActValues['checkpoint'], 'checkpointId' | 'planStepId'> & { note: string }): JobComment[] {
+  return [{ text: value.note, anchor: { checkpointId: value.checkpointId, planStepId: value.planStepId } }];
+}
 
 export type HistoricalPackageCheckpointAct = Extract<JobCommentsAct, { kind: 'checkpoint' }>;
 export type HistoricalRecordCheckpointAct = Extract<RecordAct, { kind: 'checkpoint' }>;

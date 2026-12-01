@@ -44,8 +44,3 @@ export function reportCounts(report: ReportSeeds) {
 }
 
 export function targetLabel(target: ReportTarget): string { return `${target.kind}:${target.name}`; }
-
-/** A new finding needs its own human judgment; sub-selections keep that draft. */
-export function reportDraftForMarker(previousId: string | null, nextId: string, draft: { category: string; summary: string }) {
-  return previousId === nextId ? { ...draft } : { category: '', summary: '' };
-}

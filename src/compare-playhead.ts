@@ -46,10 +46,3 @@ export function drawSynchronizedPair(a:InspectionPlayer,b:InspectionPlayer):void
 export function seekSynchronizedPair(sample: ReferenceSample,a:InspectionPlayer,b:InspectionPlayer,domain:CompareDomain):CompareTrace {
  const trace=prepareSynchronizedPair(sample,a,b,domain);drawSynchronizedPair(a,b);return trace;
 }
-
-/** The browser adapter resolves only after the reference seek has completed. */
-export async function seekAfterReference(requested: number, seekReference: (time: number) => Promise<ReferenceSample>, a: InspectionPlayer, b: InspectionPlayer, domain: CompareDomain): Promise<CompareTrace> {
-  requireCommonTime(requested, domain);
-  const presented = await seekReference(requested);
-  return seekSynchronizedPair(presented, a, b, domain);
-}
