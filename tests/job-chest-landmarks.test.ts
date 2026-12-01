@@ -4,7 +4,10 @@ import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {dirname, join} from 'node:path';
 import {canonicalJson} from '../src/canonical-json.ts';
 import * as api from '../src/job-api.ts';
-import type {JobChestLandmarkValue, JobMeshEditValue, JobNextValue, JobRigReviewAct, JobSelector} from '../src/job-contract.ts';
+import {
+  JOB_COMMENT_ONLY_ACT_SCHEMA,
+  type JobChestLandmarkValue, type JobCommentCarrier, type JobMeshEditValue, type JobNextValue, type JobRigReviewAct, type JobSelector,
+} from '../src/job-contract.ts';
 import {assertStoredCheckpointEvidence, captureJobRoot, prepareJobRecordSource} from '../src/job-source.ts';
 import {attachmentHashText} from '../src/mesh-edit.ts';
 import legacy from './fixtures/comments-contract-legacy.json';
@@ -292,12 +295,15 @@ test('#1344 current rig publishes a non-default config seed, pins it for display
       }},
     });
     const page = await f.display(publication);
-    const chest = {kind: 'chest-landmarks', file, chestLandmarks: [bind({...edit, bust: {...edit.bust, alpha: 0.25}})]};
+    const chest: JobCommentCarrier = {
+      kind: 'chest-landmarks', file, chestLandmarks: [bind({...edit, bust: {...edit.bust, alpha: 0.25}})],
+    };
     const value = {comments: [{text: '  꼭짓점 조정\n'}], carriers: [chest]};
     const saved = await f.ports.commitUIAct(f.session.jobId, f.uiRequest({
       ...page, expectedGeneration: f.session.status().generation, submissionId: 'chest-1344', kind: 'comments', value,
     }));
     if (!saved.ok) throw new Error(saved.error.code);
+    if (saved.value.schema !== JOB_COMMENT_ONLY_ACT_SCHEMA) throw new Error(`Unexpected act schema: ${saved.value.schema}`);
 
     const response = await f.call({...f.base(), verb: 'next', after: null, waitMs: 0});
     expect(response.status).toBe(200);
