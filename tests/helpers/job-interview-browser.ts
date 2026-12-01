@@ -13,12 +13,12 @@ type Fixture = Awaited<ReturnType<typeof scriptedJobWindowFixture>>;
 const sceneFixtureDir = fileURLToPath(new URL('../fixtures/scene-interview-551', import.meta.url));
 const LEGACY_CUTOFF_MS = Date.parse('2026-11-08T00:00:00Z');
 
-export const EXACT_STALE_ANSWER_WORDS = 'Historical stale answer\n한글 원문';
-export const EXACT_COVERS_ONLY_WORDS = 'Covers-only pending answer\n대기 원문';
-export const EXACT_SUBMITTED_NOTE_WORDS = '  legacy warning pick\n원문 유지';
-export const STALE_ANSWER_AT = '2026-11-06T01:01:00.000Z';
-export const STALE_DECISION_AT = '2026-11-06T01:02:00.000Z';
-export const COVERS_ONLY_ANSWER_AT = new Date(LEGACY_CUTOFF_MS - 8_000).toISOString();
+const EXACT_STALE_ANSWER_WORDS = 'Historical stale answer\n한글 원문';
+const EXACT_COVERS_ONLY_WORDS = 'Covers-only pending answer\n대기 원문';
+const EXACT_SUBMITTED_NOTE_WORDS = '  legacy warning pick\n원문 유지';
+const STALE_ANSWER_AT = '2026-11-06T01:01:00.000Z';
+const STALE_DECISION_AT = '2026-11-06T01:02:00.000Z';
+const COVERS_ONLY_ANSWER_AT = new Date(LEGACY_CUTOFF_MS - 8_000).toISOString();
 
 async function extractVerifiedArchive(name: 'writer-current' | 'writer-history'): Promise<string> {
   const provenance = JSON.parse(await readFile(join(sceneFixtureDir, 'provenance.json'), 'utf8')) as {
@@ -43,7 +43,7 @@ async function extractVerifiedArchive(name: 'writer-current' | 'writer-history')
  * or establish official Create writer acceptance. Every project/option mutation below is an explicit
  * SYNTHETIC CONTROL (`SYNTHETIC_CONTROL_OVER_WRITER_ARCHIVE`); `REAL_USER_SCENE_PENDING` remains open.
  */
-export async function interviewDiagnosticsBrowserProbe(
+async function interviewDiagnosticsBrowserProbe(
   fixture: Fixture,
   _output: string,
   _language: 'en' | 'ko',

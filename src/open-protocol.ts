@@ -17,7 +17,8 @@ export function staleOpenStatus(identity:OpenIdentity, refusal?:{error:string;de
   ...(refusal??{error:'Inputs changed; open a new review binding'})},{status:409,headers:{'Cache-Control':'no-store'}});
 }
 /** Header names shared by the worker, the managed front and the page. */
-export const capabilityHeader='X-Review-Capability',openNonceHeader='X-Review-Open-Nonce',openKeyHeader='X-Review-Open-Key';
+export const capabilityHeader='X-Review-Capability',openNonceHeader='X-Review-Open-Nonce';
+const openKeyHeader='X-Review-Open-Key';
 export const capabilityPattern=/^[a-f0-9]{64}$/;
 export function sameSecret(actual:string|null,expected:string):boolean{const a=Buffer.from(actual??''),b=Buffer.from(expected);return a.length===b.length&&timingSafeEqual(a,b);}
 /** Every non-GET request needs this instance's page capability, compared in constant time before any

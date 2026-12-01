@@ -24,7 +24,7 @@ export interface RigHostScreen {
   progress?(value: JobProgressV3 | null):void;
   recordForms?(forms:readonly HTMLFormElement[]):void;
 }
-export interface CheckpointPairPicture {
+interface CheckpointPairPicture {
   readonly id:string;
   readonly path:string;
   readonly sha256:string;

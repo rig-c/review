@@ -20,7 +20,7 @@ import { parsePointer, type PatchOp } from './config-patch.ts';
 export const APPLIED_REGIONS_SCHEMA = 'rig-review-applied/1';
 
 export type AppliedBlock = 'cuts' | 'cloth';
-export const APPLIED_BLOCKS: readonly AppliedBlock[] = ['cuts', 'cloth'];
+const APPLIED_BLOCKS: readonly AppliedBlock[] = ['cuts', 'cloth'];
 
 export type AppliedPatchPanel = 'cuts' | 'cloth' | 'physics' | 'bones' | 'idle' | 'rig-fields';
 export const APPLIED_PATCH_PANELS: readonly AppliedPatchPanel[] = [
@@ -91,7 +91,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 export const opKey = (o: PatchOp): string => JSON.stringify([o.op, o.path, o.value ?? null, o.name ?? null]);
 
 /** Which patch panel a single `ConfigPatch` operation belongs to, or null when the pointer is outside every known panel. */
-export function patchOpPanel(recordOp: unknown, op: PatchOp): AppliedPatchPanel | 'mesh' | null {
+function patchOpPanel(recordOp: unknown, op: PatchOp): AppliedPatchPanel | 'mesh' | null {
   if (!isObject(op) || typeof op.path !== 'string') return null;
   let tokens: string[];
   try {

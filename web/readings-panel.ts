@@ -5,7 +5,7 @@
  * tick a button that seeks to its frame's time. The server runs `rigc render`; this draws what came back.
  */
 import {panelNode as node,panelMake as make} from './view-controls.ts';
-import {readingTicks,ticksOnClip,TICK_EDGE,worstLine,READINGS_SCHEMA,type ReadingsContext,type ReadingBuild,type ReadingRequest,type ReadingResult,type ReadingTick} from '../src/readings.ts';
+import {readingTicks,ticksOnClip,worstLine,READINGS_SCHEMA,type ReadingsContext,type ReadingBuild,type ReadingRequest,type ReadingResult,type ReadingTick} from '../src/readings.ts';
 import {scrubBox} from './scrub-box.ts';
 
 export interface ReadingsJobView {id:string;status:'running'|'done'|'failed';error:string|null;request:{animation:string;readings:ReadingRequest[];environment:import('../src/readings.ts').ReadingsRequest['environment']};environment:{requested:boolean;flag:boolean;passed:boolean};compiler:{package:string;version:string};runs:{build:ReadingBuild;id:string;modelHash:string;results:ReadingResult[]}[]}
@@ -46,7 +46,6 @@ export interface ReadingsPanelDeps {run:()=>void;seek:(animation:string,frame:nu
 
 /** The range input's thumb travels inside the track by about its own width; ticks sit under the thumb's centre. */
 const THUMB=14;
-export const EDGE=TICK_EDGE;
 
 export function bindReadingsPanel(deps:ReadingsPanelDeps):ReadingsPanel {
  const folds=node<HTMLInputElement>('readings-folds'),overlaps=node<HTMLInputElement>('readings-overlaps');

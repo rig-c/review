@@ -2,7 +2,7 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {PNG} from 'pngjs';
-export const stage1Config={key:'stage1-structure',assemble:{rig_scale:1,plan:[['torso','full','topwear']]},bones:[{name:'chest',parent:'root',at:[120,180],tip:[120,60]}],meshes:{torso:{contour:{tolerance:1,margin:2,spacing:16,maxEdge:30,stray:0,bridges:true,regions:[{name:'right',shape:'circle',cx:90,cy:105,r:18,bone:'chest',spacing:8,band:8},{name:'left',shape:'circle',cx:150,cy:105,r:18,bone:'chest',spacing:8,band:8}]},r:16,segments:[['chest',[120,180],[120,60]]]}},regions:{},motion:{duration:1,tracks:[{bone:'chest',prop:'translatey',amp:8,period:1,phase:0}]}};
+const stage1Config={key:'stage1-structure',assemble:{rig_scale:1,plan:[['torso','full','topwear']]},bones:[{name:'chest',parent:'root',at:[120,180],tip:[120,60]}],meshes:{torso:{contour:{tolerance:1,margin:2,spacing:16,maxEdge:30,stray:0,bridges:true,regions:[{name:'right',shape:'circle',cx:90,cy:105,r:18,bone:'chest',spacing:8,band:8},{name:'left',shape:'circle',cx:150,cy:105,r:18,bone:'chest',spacing:8,band:8}]},r:16,segments:[['chest',[120,180],[120,60]]]}},regions:{},motion:{duration:1,tracks:[{bone:'chest',prop:'translatey',amp:8,period:1,phase:0}]}};
 export async function writeStage1LivePackage(root:string){
  await mkdir(join(root,'out/parts'),{recursive:true});
  const image=new PNG({width:160,height:160});for(let i=0;i<160*160;i++){image.data[i*4]=80;image.data[i*4+1]=140;image.data[i*4+2]=210;image.data[i*4+3]=255;}

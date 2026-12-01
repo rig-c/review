@@ -11,8 +11,8 @@ import {panelNode as node,panelMake as make} from './view-controls.ts';
 import {arcBound,dragRow,readingPair,fieldsApplyEnabled,fieldsDraftEdits,fieldsDraftText,INHERIT_MODES,rigFieldOps,rigFieldsSource,seedStill,setInherit,setRegion,setStill,setStop,setTurn,stillParts,stopArcs,turnDial,TURN_DIAL_RANGE,TURN_PREVIEW_LABEL,type FieldEdit,type RigFieldsSource,type RigPoint,type StillEntry} from '../src/rig-fields.ts';
 import type {JsonValue,PatchOp} from '../src/config-patch.ts';
 
-export type DialAdjust=((bones:{bone(name:string):{x:number}})=>void)|null;
-export interface PaneBox {left:number;right:number;top:number;bottom:number}
+type DialAdjust=((bones:{bone(name:string):{x:number}})=>void)|null;
+interface PaneBox {left:number;right:number;top:number;bottom:number}
 export interface RigFieldsDeps {
  apply:(ops:PatchOp[])=>Promise<void>;
  reset:()=>Promise<void>;

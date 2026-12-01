@@ -14,7 +14,7 @@ import type {RetargetJobView,RetargetStatusView,RebuildRefusal} from './rebuild-
 type Chain={name:string;bones:string[];joints:string[];bend?:string;[key:string]:unknown};
 export type PoseMap={spec:typeof POSE_MAP_SCHEMA;chains:Chain[];translate?:{bone:string;joint:string;scale?:{pose:[string,string];rig:[string,string]}};[key:string]:unknown};
 /** The body-18 chains a front-facing figure maps (README, "The map"), no bone picked: the editor's start without a map file. */
-export function templateMap():PoseMap {
+function templateMap():PoseMap {
  return {spec:POSE_MAP_SCHEMA,chains:[
   {name:'trunk',bones:[''],joints:['mid_hip','neck'],aim:['neck']},
   {name:'arm_r',bones:['',''],joints:['r_shoulder','r_elbow','r_wrist'],bend:'free'},
@@ -24,7 +24,7 @@ export function templateMap():PoseMap {
  ],translate:{bone:'',joint:'mid_hip',scale:{pose:['mid_hip','neck'],rig:['','']}}};
 }
 /** A bone not yet picked, refused before anything is sent; whether a picked bone is the rig's is the producer's to say. */
-export function mapPrecheck(map:PoseMap):string|null {
+function mapPrecheck(map:PoseMap):string|null {
  if(!map.chains.length)return 'RETARGET_MAP_INCOMPLETE: no chain is included';
  for(const c of map.chains){const i=c.bones.findIndex(b=>!b);if(i>=0)return `RETARGET_MAP_INCOMPLETE: chain "${c.name}" bone ${i+1} (${c.joints[i]} → ${c.joints[i+1]??'?'}) is not picked`;}
  if(map.translate&&!map.translate.bone)return 'RETARGET_MAP_INCOMPLETE: the translated bone is not picked';
@@ -32,7 +32,7 @@ export function mapPrecheck(map:PoseMap):string|null {
  return null;
 }
 /** A document read from a file or the JSON field: a `rig-pose-map/1` with chains, else the line saying why not. */
-export function readMap(text:string):{map:PoseMap}|{error:string} {
+function readMap(text:string):{map:PoseMap}|{error:string} {
  let value:unknown;try{value=JSON.parse(text);}catch(error){return {error:`RETARGET_MAP_INVALID: ${error instanceof Error?error.message:String(error)}`};}
  const v=value as PoseMap;
  if(!v||typeof v!=='object'||v.spec!==POSE_MAP_SCHEMA||!Array.isArray(v.chains)||!v.chains.every(c=>c&&typeof c.name==='string'&&Array.isArray(c.bones)&&Array.isArray(c.joints)))return {error:`RETARGET_MAP_INVALID: expected a ${POSE_MAP_SCHEMA} document with chains of {name, bones, joints}`};

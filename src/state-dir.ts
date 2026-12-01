@@ -8,7 +8,7 @@
 import { isAbsolute, relative, sep } from 'node:path';
 import { destinationDirectory, DestinationDirectoryError } from './destination-directory.ts';
 
-export type StateRootKind = 'build root' | 'package' | 'handoff root';
+type StateRootKind = 'build root' | 'package' | 'handoff root';
 export interface StateRoot { kind: StateRootKind; path: string }
 /** The fields of a loaded package that name supplied folders. */
 export interface StateRootsSource { root: string; buildRoot?: string; handoff?: { root: string } | null }
@@ -36,7 +36,7 @@ export function stateDirInside(stateDir: string, roots: readonly StateRoot[]): S
 }
 
 /** The refusal text after the code: which supplied folder holds the state directory. */
-export const stateInsideMessage = (root: StateRoot) => `the review state directory is inside the inspected ${root.kind}; set RIG_REVIEW_STATE_DIR outside it`;
+const stateInsideMessage = (root: StateRoot) => `the review state directory is inside the inspected ${root.kind}; set RIG_REVIEW_STATE_DIR outside it`;
 
 /** Use the caller's refusal type for invalid state paths and paths inside supplied folders. */
 export function assertStateOutside(stateDir: string, p: StateRootsSource, make: (message: string, code?: typeof invalidCode) => Error): void {

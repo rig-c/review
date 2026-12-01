@@ -4,14 +4,14 @@
 import type {ControlPartIdentity} from '../src/control.ts';
 import type {PartEntry,PartThumbnailSource} from './part-selection.ts';
 
-export interface PageRegion {page:string;name:string;x:number;y:number;width:number;height:number;degrees:number}
+interface PageRegion {page:string;name:string;x:number;y:number;width:number;height:number;degrees:number}
 export interface PageRegionTable {pages:Map<string,{width:number;height:number}>;regions:Map<string,PageRegion[]>;absent:string|null}
 /** The source rectangle on the page, as page UVs (the page spanning [0, 1]) and as page pixels derived from them. */
 export interface ThumbnailCrop {kind:'crop';key:string;page:string;region:string;u0:number;v0:number;u1:number;v1:number;sx:number;sy:number;sw:number;sh:number}
-export interface ThumbnailIcon {kind:'icon';key:string;reason:string}
+interface ThumbnailIcon {kind:'icon';key:string;reason:string}
 export type ThumbnailPlan=ThumbnailCrop|ThumbnailIcon;
 /** CSS box edge; the canvas backing store is twice that. */
-export const thumbnailBox=24,thumbnailScale=2;
+const thumbnailBox=24,thumbnailScale=2;
 
 const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
 const finite=(v:unknown,min:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min;

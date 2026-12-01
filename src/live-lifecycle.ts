@@ -42,14 +42,14 @@ export const DEFAULT_UNOPENED_TIMEOUT_MS = 30 * 60 * 1_000;
 const SLEEP_JUMP_THRESHOLD_MS = 2_000;
 const KEEPALIVE_INTERVAL_MS = 5_000;
 
-export type LiveExitReason = 'last-window-closed' | 'unopened-timeout';
+type LiveExitReason = 'last-window-closed' | 'unopened-timeout';
 
 export interface LiveExitInfo {
   reason: LiveExitReason;
   line: string;
 }
 
-export interface LiveSocketData {
+interface LiveSocketData {
   key?: string;
   release?: () => void;
 }
@@ -89,7 +89,7 @@ function isIgnoredActivityPath(pathname: string): boolean {
   return pathname === LIVE_PATH;
 }
 
-export function formatExitLine(label: string, reason: LiveExitReason, graceMs: number, unopenedTimeoutMs: number): string {
+function formatExitLine(label: string, reason: LiveExitReason, graceMs: number, unopenedTimeoutMs: number): string {
   if (reason === 'last-window-closed') {
     return `${label}: exiting — last review window closed (0 live connections for ${graceMs}ms).`;
   }

@@ -10,7 +10,7 @@ export interface PartsViewRect {
   height: number;
 }
 
-export interface PartsViewRegionSource {
+interface PartsViewRegionSource {
   name: string;
   x: number;
   y: number;
@@ -18,7 +18,7 @@ export interface PartsViewRegionSource {
   h: number;
 }
 
-export interface PartsViewRegionFrame {
+interface PartsViewRegionFrame {
   name: string;
   source: { x: number; y: number; w: number; h: number };
   boxRect: PartsViewRect;
@@ -86,7 +86,7 @@ export interface PartsViewShotState {
   atlasFrame?: PartsViewAtlasFrame;
 }
 
-export const partsViewShotStateExpression = `(() => {
+const partsViewShotStateExpression = `(() => {
   const required = id => {
     const node = document.getElementById(id);
     if (!node) throw new Error('PARTS_SHOT_CONTROL_MISSING: #' + id);
@@ -563,7 +563,7 @@ export async function clickPartsViewControl(page: InputCdpSession, selector: str
   await page.mouse('mouseReleased', point.x, point.y);
 }
 
-export async function selectPartsViewPage(page: InputCdpSession): Promise<void> {
+async function selectPartsViewPage(page: InputCdpSession): Promise<void> {
   await clickPartsViewControl(page, '[data-pv-view="page"]');
   for (let i = 0; i < 200; i++) {
     if (await page.evaluate<boolean>(`!!document.querySelector('.pv-box[data-region]')`)) return;

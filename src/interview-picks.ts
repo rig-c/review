@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { checkedPath, invalid, jsonObject, object, readRegular, type InterviewQuestion, type SetRef } from './interview-project.ts';
 
-export const picksLimit = 256 * 1024;
+const picksLimit = 256 * 1024;
 interface Pick {ask: string; option_id: string; other_text?: string}
 export interface Picks {schema: 'rig-review/interview-picks@1'; set: SetRef; picks: Pick[]; note?: string; by: 'user'; at: string}
 

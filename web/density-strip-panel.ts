@@ -54,7 +54,7 @@ interface DensityStripJobs {
 }
 const densityErrorText=(error:unknown)=>error instanceof Error?error.message:String(error);
 
-export function densityStripPatches(status:RebuildStatusView|null,part:string|null,entry:MeshEntry|null,
+function densityStripPatches(status:RebuildStatusView|null,part:string|null,entry:MeshEntry|null,
  precheck:()=>string[],values:number[]):{part:string;patches:ConfigPatch[]}|{error:string} {
  if(!status||!part||!entry)return {error:status?.reason??'MESH_PANEL_NO_PART: select a mesh part'};
  const problems=precheck();

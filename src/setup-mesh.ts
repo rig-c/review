@@ -28,7 +28,7 @@ export interface SetupMeshCodes {
 
 /** One stored influence of one vertex: the bone, the vertex in that bone's space and the weight, as stored. */
 export interface WeightInfluence {bone:string;x:number;y:number;weight:number}
-export interface SetupMeshRead {
+interface SetupMeshRead {
  slot:string;skin:string;attachment:string;
  /** Where the vertices were read: the attachment itself, or a linked mesh's source. */
  source:{skin:string;slot:string;attachment:string};

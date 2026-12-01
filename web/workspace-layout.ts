@@ -20,17 +20,17 @@ export function workspaceStageStackMinimum(chromeHeight:number,stageInsets:numbe
  return Math.min(fixed+directionHeight,fixed/(1-directionMaxFraction));
 }
 export interface SeparatorRange {min:number;max:number;value:number;enabled:boolean}
-export type WorkspaceColumnKey=Exclude<WorkspacePanel,'inspectorHeight'>;
+type WorkspaceColumnKey=Exclude<WorkspacePanel,'inspectorHeight'>;
 /** Which saved width each side column uses; null means the page has no column on that side.
  * The compare page keeps sources left and parts right; the single review page shows the parts
  * explorer (its saved `rightWidth`) on the left and Communication on the right when needed. */
 export interface WorkspaceColumns {left:WorkspaceColumnKey|null;right:WorkspaceColumnKey|null}
 export const defaultWorkspaceColumns:Readonly<WorkspaceColumns>=Object.freeze({left:'leftWidth',right:'rightWidth'});
-export type WorkspacePanelMode='panel'|'drawer'|'absent';
+type WorkspacePanelMode='panel'|'drawer'|'absent';
 /** Sizes and modes are keyed by saved panel, not by side; `absent` panels have width 0 and no separator. */
 export interface EffectiveWorkspaceLayout {leftWidth:number;rightWidth:number;communicationWidth:number;inspectorHeight:number;stageWidth:number;stageHeight:number;leftMode:WorkspacePanelMode;rightMode:WorkspacePanelMode;communicationMode:WorkspacePanelMode;inspectorMode:'panel'|'drawer';stageMinimumSatisfied:boolean;separators:Record<WorkspacePanel,SeparatorRange>}
 const clamp=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,value));
-export function parseWorkspaceColumns(value:WorkspaceColumns):WorkspaceColumns {
+function parseWorkspaceColumns(value:WorkspaceColumns):WorkspaceColumns {
  const ok=(v:unknown)=>v===null||v==='leftWidth'||v==='rightWidth'||v==='communicationWidth';
  if(!value||!ok(value.left)||!ok(value.right)||value.left!==null&&value.left===value.right)throw new Error(`WORKSPACE_COLUMNS: left ${String(value?.left)} / right ${String(value?.right)}; required distinct leftWidth, rightWidth, communicationWidth or null`);
  return {left:value.left,right:value.right};

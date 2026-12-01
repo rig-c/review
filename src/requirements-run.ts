@@ -51,7 +51,7 @@ export interface RequirementsOptions {
   /** The session's latest built scratch build and the rig spec directory its producer op wrote. */
   latest: () => { id: string; spec: string } | null;
 }
-export const requirementsRoot = (stateDir: string, sourceHash: string) => join(stateDir, 'requirements', sourceHash);
+const requirementsRoot = (stateDir: string, sourceHash: string) => join(stateDir, 'requirements', sourceHash);
 
 /** The mesh attachments each slot holds in any skin (short form, or the long form's `attachments`). */
 function meshesOf(rig: Record<string, unknown>): Record<string, string[]> {
@@ -73,7 +73,7 @@ function drivesOf(c: Record<string, unknown>): string[] {
   return [...(to.has('rotate') ? ['rotate'] : []), ...(to.has('x') || to.has('y') ? ['translate'] : [])];
 }
 /** What a rig spec directory offers the panel; names only. */
-export async function rigCatalog(rigDir: string): Promise<Omit<RequirementsCatalog, 'status' | 'reason' | 'scratch'>> {
+async function rigCatalog(rigDir: string): Promise<Omit<RequirementsCatalog, 'status' | 'reason' | 'scratch'>> {
   const read = async (name: string): Promise<Record<string, unknown>> => { try { const v = JSON.parse(await readFile(join(rigDir, name), 'utf8')); return isRecord(v) ? v : {}; } catch { return {}; } };
   const rig = await read('rig.json'), motion = await read('motion.json');
   const names = (list: unknown) => (Array.isArray(list) ? list : []).filter(isRecord).map(x => x.name).filter((n): n is string => typeof n === 'string');

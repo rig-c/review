@@ -10,7 +10,7 @@
 import type {PatchOp} from './config-patch.ts';
 
 export type RigPoint=[number,number];
-export type AnchorKind='at'|'point'|'tip';
+type AnchorKind='at'|'point'|'tip';
 /** One config `bones` entry as read: its index, its name (`name`, or `chain` for a chain) and its stated points. */
 export interface ConfigBone {index:number;name:string;chain:boolean;parent:string|null;at:RigPoint|null;points:RigPoint[];tip:RigPoint|null}
 /** One draggable anchor: where it sits in the config, which bone it belongs to and the value the config holds. */
@@ -52,7 +52,7 @@ export function boneAnchors(bones:readonly ConfigBone[]):BoneAnchor[] {
 /** Decimal places a value is written with (382.7 → 1, 416 → 0). */
 const places=(v:number)=>{const s=String(v),dot=s.indexOf('.');return dot<0||/e/i.test(s)?0:s.length-dot-1;};
 /** A pointer delta in rig px snapped to whole px (never -0). */
-export const snapDelta=(d:number)=>{const r=Math.round(d);return r===0?0:r;};
+const snapDelta=(d:number)=>{const r=Math.round(d);return r===0?0:r;};
 /**
  * A drag from `start` to `now` (both rig px) moves `from` by the delta snapped to whole px, written with the decimals
  * `from` already has: an integer stays an integer, 382.7 + 7 is 389.7.
@@ -75,7 +75,7 @@ export const anchorAt=(anchor:BoneAnchor,edits:ReadonlyMap<string,BoneEdit>):Rig
 /** The pending edits as config patch ops: `replace` at the anchor's pointer, naming the entry (bone resolved by name, index recorded). */
 export const boneOps=(edits:ReadonlyMap<string,BoneEdit>):PatchOp[]=>[...edits.values()].map(e=>({op:'replace',path:e.path,value:[...e.value],name:e.name}));
 
-export const BONES_DRAFT_SCHEMA='rig-review-bones-draft/1';
+const BONES_DRAFT_SCHEMA='rig-review-bones-draft/1';
 export const draftText=(edits:ReadonlyMap<string,BoneEdit>)=>JSON.stringify({schema:BONES_DRAFT_SCHEMA,edits:[...edits.values()]});
 /** Edits back from a draft, kept only where the anchor still resolves (same pointer, same name, same config value). */
 export function draftEdits(text:string,anchors:readonly BoneAnchor[]):Map<string,BoneEdit> {

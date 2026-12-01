@@ -121,7 +121,7 @@ function displayedRig(ctx:CanvasRenderingContext2D,capture:ViewportCapture,frame
  }return true;
 }
 /** Shared off-screen rendering for inspection crops and fixed job evidence. */
-export function paintPosedViewport(ctx:CanvasRenderingContext2D,posed:PosedFrame,assets:ModelAssets,
+function paintPosedViewport(ctx:CanvasRenderingContext2D,posed:PosedFrame,assets:ModelAssets,
  camera:ControlNumericCamera,backend:CanvasBackend):void {
  if(backend==='canvas2d'&&posed.order.some(row=>row.tint.slice(0,3).some(c=>c!==1)||row.dark?.some(c=>c!==0)))throw new Error('COMMENT_CAPTURE_UNAVAILABLE: Canvas2D cannot reproduce active RGB/dark tint');
  const root=document.createElement('div'),renderer=new CanvasRenderer(root,assets.pageImages);

@@ -15,15 +15,13 @@ import { applyConfigPatch, jsonDiff, parsePointer, pointerToken, type ConfigPatc
 
 export const MESH_PANEL_SCHEMA = 'rig-review-mesh-entry/1';
 /** The 1/256 px grid every region number sits on (parts `GRID`). */
-export const MESH_GRID = 256;
+const MESH_GRID = 256;
 export type MeshMode = 'grid' | 'contour' | 'auto' | 'influence';
-export const MESH_MODES: readonly MeshMode[] = ['grid', 'contour', 'auto', 'influence'];
-/** The modes this panel edits: the two whose fields remesh documents and the panel draws. */
-export const EDITABLE_MODES: readonly MeshMode[] = ['grid', 'contour'];
+const MESH_MODES: readonly MeshMode[] = ['grid', 'contour', 'auto', 'influence'];
 /** Every key the loader accepts on `meshes.<part>` (parts `checkMeshes`), in its order. */
-export const ENTRY_KEYS = ['grid', 'r', 'segments', 'contour', 'auto', 'exponent', 'rule', 'ribs', 'influences', 'stray', 'influence'] as const;
+const ENTRY_KEYS = ['grid', 'r', 'segments', 'contour', 'auto', 'exponent', 'rule', 'ribs', 'influences', 'stray', 'influence'] as const;
 /** `contour`'s keys, in the loader's order. */
-export const CONTOUR_KEYS = ['tolerance', 'margin', 'spacing', 'maxEdge', 'budget', 'stray', 'bridges', 'regions', 'bust'] as const;
+const CONTOUR_KEYS = ['tolerance', 'margin', 'spacing', 'maxEdge', 'budget', 'stray', 'bridges', 'regions', 'bust'] as const;
 
 export type Point = [number, number];
 export type Segment = string | [string, Point, Point];
@@ -58,7 +56,7 @@ export interface MeshParam {
   min: number; max: number; step: number; optional: boolean; integer: boolean; rule: string;
 }
 /** AUTHORING §3, `meshes.<part>` and `meshes.<part>.contour`: what each field is, as the producer states it. */
-export const MESH_PARAMS: readonly MeshParam[] = [
+const MESH_PARAMS: readonly MeshParam[] = [
   { key: 'tolerance', path: ['contour', 'tolerance'], mode: 'contour', min: 0, max: 10, step: 0.5, optional: false, integer: false, rule: "rig-c's Douglas–Peucker tolerance on the traced outline, px, 0 or more" },
   { key: 'margin', path: ['contour', 'margin'], mode: 'contour', min: 0, max: 10, step: 1, optional: false, integer: false, rule: 'how far the silhouette grows before it is traced, px: 0, or 1 or more' },
   { key: 'spacing', path: ['contour', 'spacing'], mode: 'contour', min: 4, max: 80, step: 1, optional: false, integer: false, rule: 'the background interior spacing, px, above 0' },

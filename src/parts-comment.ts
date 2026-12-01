@@ -3,10 +3,10 @@ import { parsePartsComparison, type PartsComparison } from './parts-comparison.t
 import type { MarkRegion } from './stage-comment.ts';
 import type { JobCommentPartsAnchor, JobComment } from './job-contract.ts';
 
-export const PARTS_COMMENT_SCHEMA = 'rig-review-parts-comment/1' as const;
-export const PARTS_ISSUE_SCHEMA = 'rig-review-parts-comment/2' as const;
+const PARTS_COMMENT_SCHEMA = 'rig-review-parts-comment/1' as const;
+const PARTS_ISSUE_SCHEMA = 'rig-review-parts-comment/2' as const;
 
-export interface PartsCrop {
+interface PartsCrop {
   path: string;
   sha256: string;
   width: number;
@@ -261,7 +261,7 @@ export function snapImageRegion(r: MarkRegion): MarkRegion {
   return { x, y, width: Math.ceil(r.x + r.width) - x, height: Math.ceil(r.y + r.height) - y };
 }
 
-export function assertPartsCommentBinding(
+function assertPartsCommentBinding(
   c: PartsComment,
   item: { name: string; x: number; y: number; w: number; h: number },
   imageHash: string,

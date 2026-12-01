@@ -1,9 +1,3 @@
-import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
-import {writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
-import {PNG} from 'pngjs';
-import type {JobRigCapture} from '../../src/job-contract.ts';
 import type {InputCdpSession} from '../parts-explorer-browser.ts';
 
 /** Test presentation only. Background declarations and model elements stay untouched. */
@@ -106,43 +100,4 @@ export async function restoreStillOracle(page: InputCdpSession): Promise<{restor
         const result={restored,elements:s.saved.size,prototypeExact,details};s.restoreResult=result;
         if(restored)delete globalThis.__jobStillObservation;return result;
     })()`);
-}
-
-export async function persistStillObservation(page: InputCdpSession, output: string, name: string,
-    askId: string, capture: JobRigCapture, exported: Buffer): Promise<void> {
-    const observed = await page.evaluate<{askId: string; metadata: Record<string, unknown>;
-        native: {index: number; width: number; height: number; geometry: unknown; png: string}[]; canonicalPng: string; copiedPng: string}>(
-        'globalThis.__jobStillObservation.capture');
-    assert.ok(observed, new Error('JOB_STILL_OBSERVATION_MISSING'));
-    assert.equal(observed.askId, askId);
-    assert.ok(observed.native.length > 0, new Error('JOB_STILL_NATIVE_CANVAS_MISSING'));
-    const native = [];
-    for (const canvas of observed.native) {
-        const bytes = Buffer.from(canvas.png.split(',')[1]!, 'base64');
-        const file = name + '-native-' + canvas.index + '.png';
-        await writeFile(join(output, file), bytes);
-        native.push({...canvas, png: undefined, path: file,
-            sha256: createHash('sha256').update(bytes).digest('hex')});
-    }
-    assert.ok(observed.canonicalPng, new Error('JOB_STILL_CANONICAL_CANVAS_MISSING'));
-    const canonical = Buffer.from(observed.canonicalPng.split(',')[1]!, 'base64');
-    await writeFile(join(output, name + '-canonical.png'), canonical);
-    const copied = Buffer.from(observed.copiedPng.split(',')[1]!, 'base64');
-    await writeFile(join(output, name + '-copied-at-encode.png'), copied);
-    const first = PNG.sync.read(copied), final = PNG.sync.read(exported), displayed = PNG.sync.read(canonical);
-    assert.equal(displayed.width, first.width);
-    assert.equal(displayed.height, first.height);
-    const canonicalEqualsCopy = displayed.data.equals(first.data);
-    assert.equal(first.width, final.width);
-    assert.equal(first.height, final.height);
-    const copiedEqualsExport = first.data.equals(final.data);
-    await writeFile(join(output, name + '-draw-metadata.json'), JSON.stringify({
-        ...observed.metadata, askId, native, canonicalEqualsCopy, copiedEqualsExport,
-        canonicalPngSha256: createHash('sha256').update(canonical).digest('hex'),
-        copiedPngSha256: createHash('sha256').update(copied).digest('hex'),
-        actualRequest: {...capture, png: undefined},
-        timing: 'Synchronous encoder entry after production pixel copy, before asynchronous toBlob encoding',
-    }, null, 2));
-    assert.ok(canonicalEqualsCopy, new Error('JOB_STILL_CANONICAL_COPY_MISMATCH'));
-    assert.ok(copiedEqualsExport, new Error('JOB_STILL_FROZEN_COPY_EXPORT_MISMATCH'));
 }

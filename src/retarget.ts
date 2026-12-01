@@ -12,10 +12,10 @@
  */
 import { createHash } from 'node:crypto';
 
-export const RETARGET_SCHEMA = 'rig-review-retarget/1';
+const RETARGET_SCHEMA = 'rig-review-retarget/1';
 export const POSE_MAP_SCHEMA = 'rig-pose-map/1';
 /** The map document as sent, at most this many bytes of JSON. */
-export const MAX_MAP_BYTES = 32 * 1024;
+const MAX_MAP_BYTES = 32 * 1024;
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
@@ -51,7 +51,7 @@ export const DEFAULT_FLAGS: RetargetFlags = { animation: 'retarget', person: nul
 const FLAG_KEYS = 'animation,bendTolerance,bends,carryIdle,clean,flip,legScale,minScore,person,plantFeet,raisedByHead,short,stance';
 const windowOk = (n: number) => Number.isInteger(n) && (n === 1 || (n >= 5 && n <= 61 && n % 2 === 1));
 
-export function parseCleanFlags(v: unknown, field = 'flags.clean'): CleanFlags {
+function parseCleanFlags(v: unknown, field = 'flags.clean'): CleanFlags {
   const c = exactly(v, 'hipsInferred,hold,legs,loop,rest', field);
   return { loop: bool(c.loop, `${field}.loop`), legs: num(c.legs, `${field}.legs`, windowOk, '1, or odd and 5–61'), rest: num(c.rest, `${field}.rest`, windowOk, '1, or odd and 5–61'), hold: bool(c.hold, `${field}.hold`), hipsInferred: bool(c.hipsInferred, `${field}.hipsInferred`) };
 }
@@ -108,7 +108,7 @@ export const retargetArgs = (r: { rig: string; map: string; sequence: string; ou
  * The map's envelope: `rig-pose-map/1`, chains each with a name, bones and joints (strings), at most `MAX_MAP_BYTES`.
  * Whether its bones are the rig's, its chains descend or its aims resolve is the producer's to judge (`MAP_*`, verbatim).
  */
-export function parsePoseMap(v: unknown): Record<string, unknown> {
+function parsePoseMap(v: unknown): Record<string, unknown> {
   if (!isObject(v) || v.spec !== POSE_MAP_SCHEMA) bad(`map must be a ${POSE_MAP_SCHEMA} document`);
   const map = v as Record<string, unknown>;
   if (Buffer.byteLength(JSON.stringify(map)) > MAX_MAP_BYTES) bad(`map is over ${MAX_MAP_BYTES} bytes`);
@@ -178,7 +178,7 @@ export const retargetRecordText = (r: RetargetRecord) => JSON.stringify(r);
 
 /** The run's lines the card lists, each with the first frame it names (and that frame's key time, when known). */
 export const RETARGET_LINE_CODES = ['FEET', 'STANCE', 'FLIP', 'SHORT', 'END-ON', 'LEG-SCALE', 'REACH'] as const;
-export type RetargetLineCode = typeof RETARGET_LINE_CODES[number];
+type RetargetLineCode = typeof RETARGET_LINE_CODES[number];
 export interface RetargetLine { code: RetargetLineCode; line: string; frame: number | null; time: number | null }
 const CODE = new RegExp(`^\\s*(${RETARGET_LINE_CODES.map(c => c.replace('-', '\\-')).join('|')})\\s`);
 /**

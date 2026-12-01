@@ -20,7 +20,7 @@ export type MeshOp =
   | { op: 'remove'; v: number }
   | { op: 'edge'; a: number; b: number }
   | { op: 'unedge'; a: number; b: number };
-export type EdgeKind = 'hull' | 'interior' | 'constraint';
+type EdgeKind = 'hull' | 'interior' | 'constraint';
 export interface MeshEdge { a: number; b: number; kind: EdgeKind }
 export interface MeshSource {
   slot: string; skin: string; attachment: string;
@@ -46,14 +46,14 @@ export interface MeshView {
 export type MeshEditResult = { ok: true; changed: boolean; code?: string } | { ok: false; code: string };
 
 export const MESH_EDIT_SCHEMA = 'rig-review-mesh-edit/1';
-export const MESH_EDIT_BINDING_SCHEMA = 'rig-review-mesh-edit-binding/1';
+const MESH_EDIT_BINDING_SCHEMA = 'rig-review-mesh-edit-binding/1';
 /** `/2` since #100: a `/1` draft holds ops drawn over a posed basis, which are not restored over the setup-space source. */
-export const MESH_EDIT_DRAFT_SCHEMA = 'rig-review-mesh-edit-draft/2';
+const MESH_EDIT_DRAFT_SCHEMA = 'rig-review-mesh-edit-draft/2';
 export const MESH_EDIT_SELECT_SLOT = 'MESH_EDIT_SELECT_SLOT';
 export const MESH_EDIT_NO_MESH = 'MESH_EDIT_NO_MESH';
 /** The package supplies no compiled model document (a Spine export without `skeleton.model.json`): no setup mesh to edit. */
 export const MESH_EDIT_MODEL_UNAVAILABLE = 'MESH_EDIT_MODEL_UNAVAILABLE';
-export const MESH_EDIT_MODEL_INVALID = 'MESH_EDIT_MODEL_INVALID';
+const MESH_EDIT_MODEL_INVALID = 'MESH_EDIT_MODEL_INVALID';
 export const MESH_EDIT_RIG_UNAVAILABLE = 'MESH_EDIT_RIG_UNAVAILABLE';
 export const MESH_EDIT_CONSTRAINT_END = 'MESH_EDIT_CONSTRAINT_END';
 /** The export's `basis`: the producer's delta reader accepts exactly this (rig-c/parts `remesh --delta`). */
@@ -61,18 +61,18 @@ export const MESH_EDIT_BASIS = 'setup';
 /** Edit Mesh's refusals over the shared setup-space reader. */
 export const MESH_EDIT_CODES: SetupMeshCodes = Object.freeze({ unavailable: MESH_EDIT_MODEL_UNAVAILABLE, select: MESH_EDIT_SELECT_SLOT, noMesh: MESH_EDIT_NO_MESH, invalid: MESH_EDIT_MODEL_INVALID, subject: 'the setup mesh is', selectText: 'select one slot in the parts list; whole-rig mesh edit is not a thing' });
 export const MESH_EDIT_HULL_EDGE = 'MESH_EDIT_HULL_EDGE';
-export const MESH_EDIT_EDGE_EXISTS = 'MESH_EDIT_EDGE_EXISTS';
+const MESH_EDIT_EDGE_EXISTS = 'MESH_EDIT_EDGE_EXISTS';
 export const MESH_EDIT_TRIANGULATION_EDGE = 'MESH_EDIT_TRIANGULATION_EDGE';
 export const MESH_EDIT_INVALID_OP = 'MESH_EDIT_INVALID_OP';
-export const MESH_EDIT_OPS_LIMIT = 'MESH_EDIT_OPS_LIMIT';
+const MESH_EDIT_OPS_LIMIT = 'MESH_EDIT_OPS_LIMIT';
 /** The draft rides in one form field (≤ 32768 characters), so the delta is bounded. */
 export const MESH_EDIT_MAX_OPS = 300;
 export const MESH_EDIT_PREVIEW_NOTE = 'preview only — the producer retriangulates';
 /** Screen-space hit radii in CSS px. */
-export const MESH_HIT = Object.freeze({ vertex: 6, vertexTouch: 8, edge: 4 });
+const MESH_HIT = Object.freeze({ vertex: 6, vertexTouch: 8, edge: 4 });
 
 const round = (value: number) => Math.round(value * 100) / 100;
-export const roundVec = (p: { x: number; y: number } | Vec): Vec => Array.isArray(p) ? [round(p[0]), round(p[1])] : [round(p.x), round(p.y)];
+const roundVec = (p: { x: number; y: number } | Vec): Vec => Array.isArray(p) ? [round(p[0]), round(p[1])] : [round(p.x), round(p.y)];
 export const edgeKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 const isHullPair = (a: number, b: number, hull: number) => a < hull && b < hull && (Math.abs(a - b) === 1 || Math.abs(a - b) === hull - 1) && hull > 2;
 

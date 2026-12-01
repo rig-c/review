@@ -33,7 +33,7 @@ export interface CutsPanelDeps {
  route:(path:string)=>string;
 }
 /** One drawn handle: a cut vertex, a patch box corner or a limb joint. */
-export interface CutHandle {id:string;label:string;at:RigPoint}
+interface CutHandle {id:string;label:string;at:RigPoint}
 export interface CutsPanel {
  load(config:unknown|null,bones:unknown[]|null,reason:string|null,build:string|null):void;
  source():CutsSource;ops():PatchOp[];
@@ -52,7 +52,7 @@ export interface CutsPanel {
 }
 const fmt=(p:readonly number[])=>`[${p.join(', ')}]`;
 /** The handle under the pointer (canvas px), within 9 px; the nearest wins. */
-export function hitHandle(points:readonly {id:string;at:OverlayPoint}[],p:OverlayPoint):string|null {
+function hitHandle(points:readonly {id:string;at:OverlayPoint}[],p:OverlayPoint):string|null {
  let best:string|null=null,distance=9;
  for(const h of points){const d=Math.hypot(h.at.x-p.x,h.at.y-p.y);if(d<=distance){best=h.id;distance=d;}}
  return best;

@@ -6,7 +6,6 @@ import {checkedPath, readRegular} from './interview-project.ts';
 import {validatePngBytes} from './comment-crops.ts';
 import {evidenceText, parseCheckpointEvidencePacket} from './checkpoint-evidence-packet.ts';
 
-export type {CheckpointEvidencePacketResult} from './job-contract.ts';
 export {parseCheckpointEvidencePacket} from './checkpoint-evidence-packet.ts';
 const tableSchema = 'rig-review-checkpoint-table/1';
 

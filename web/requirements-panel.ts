@@ -66,7 +66,7 @@ export function kindUnavailable(kind:RequirementKind,c:Pick<RequirementsCatalogV
  return null;
 }
 /** Each kind's bar fields and the slider's span; the span grows to hold a measured value past it. */
-export const BAR_FIELDS:Record<RequirementKind,{field:string;min:number;max:number;step:number;initial:number}[]>={
+const BAR_FIELDS:Record<RequirementKind,{field:string;min:number;max:number;step:number;initial:number}[]>={
  contact:[{field:'within_px',min:0,max:50,step:.1,initial:1}],
  aim:[{field:'within_degrees',min:0,max:180,step:.5,initial:5}],
  range:[{field:'lo_degrees',min:-180,max:180,step:1,initial:-45},{field:'hi_degrees',min:-180,max:180,step:1,initial:45}],
@@ -97,7 +97,7 @@ export function defaultTargetBone(bones:readonly string[],subject:string):string
  return next??bones.find(b=>b!==subject)??null;
 }
 /** The measured figure a bar field is read against, from a row. */
-export function measuredFor(row:RequirementRow|undefined,field:string):number|null {
+function measuredFor(row:RequirementRow|undefined,field:string):number|null {
  if(!row)return null;if(field==='lo_degrees')return row.least;if(field==='hi_degrees')return row.greatest;return row.measured;
 }
 

@@ -42,7 +42,7 @@ interface JoinedSource {
   verdictDirectory?:()=>string;
 }
 export const interviewUnavailable = 'INTERVIEW_UNAVAILABLE';
-export const interviewMismatch = 'INTERVIEW_SOURCE_MISMATCH';
+const interviewMismatch = 'INTERVIEW_SOURCE_MISMATCH';
 export const interviewStale = 'INTERVIEW_OPTIONS_STALE';
 export const directionStale = 'DIRECTION_SOURCE_STALE';
 

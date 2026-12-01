@@ -17,8 +17,8 @@ import { checkSummary, MAX_DIFF_PATHS, type CheckSummary, type FilesDiff } from 
 import { jsonDiff } from './config-patch.ts';
 import { baselineReach, reachOps, type BaselineReach } from './baseline-reach.ts';
 
-export const BASELINE_SCHEMA = 'rig-review-baseline/1';
-export type BaselineStatus = 'running' | 'reproduced' | 'not-reproduced' | 'refused' | 'failed';
+const BASELINE_SCHEMA = 'rig-review-baseline/1';
+type BaselineStatus = 'running' | 'reproduced' | 'not-reproduced' | 'refused' | 'failed';
 export interface BaselineResult {
   schema: typeof BASELINE_SCHEMA; key: string; status: BaselineStatus;
   producer: { package: string; version: string };
@@ -43,7 +43,7 @@ export async function rigTree(dir: string): Promise<Record<string, string>> {
   if (await present(images)) for (const e of (await readdir(images, { withFileTypes: true })).filter(e => e.isFile()).map(e => e.name).sort()) out[`${PRODUCER_IMAGES_DIR}/${e}`] = sha256(await readFile(join(images, e)));
   return out;
 }
-export const treeHash = (tree: Record<string, string>) => sha256(JSON.stringify(Object.keys(tree).sort().map(k => [k, tree[k]])));
+const treeHash = (tree: Record<string, string>) => sha256(JSON.stringify(Object.keys(tree).sort().map(k => [k, tree[k]])));
 /**
  * The first path, in sorted order, whose hash differs or that one side lacks; null when the two match. Compared: every
  * file the baseline wrote, and on the inspected side the producer's documents and images (`isProducerFile`; a file there
@@ -169,8 +169,8 @@ export async function runBaseline(dir: string, key: string, handoff: Handoff, pr
  * summary is stored beside the baseline record (`inspected-check.json`) so a reload reads it instead of re-running.
  * It is what the physics readout's BEFORE line quotes while the inspected build is on the stage.
  */
-export const INSPECTED_CHECK_SCHEMA = 'rig-review-inspected-check/1';
-export type InspectedCheckStatus = 'running' | 'checked' | 'refused' | 'failed';
+const INSPECTED_CHECK_SCHEMA = 'rig-review-inspected-check/1';
+type InspectedCheckStatus = 'running' | 'checked' | 'refused' | 'failed';
 export interface InspectedCheck {
   schema: typeof INSPECTED_CHECK_SCHEMA; key: string; status: InspectedCheckStatus;
   /** check's printed lines (the per-bar lines the readout quotes), capped. */
@@ -178,12 +178,12 @@ export interface InspectedCheck {
   /** The line to show: check's summary line, its named refusal verbatim, or "check running…". */
   line: string; exitCode: number | null; wallMs: number | null;
 }
-export const INSPECTED_CHECK_FILE = 'inspected-check.json';
-export const INSPECTED_CHECK_RUNNING = 'check running… (rig-parts check of the inspected build, in the background)';
-export const inspectedCheckArgs = (parts: string): string[] => ['check', '--rig', 'baseline', '--out', 'inspected-check', '--parts', parts, '--page-edges', 'free', '--pack-shape', 'polygon'];
+const INSPECTED_CHECK_FILE = 'inspected-check.json';
+const INSPECTED_CHECK_RUNNING = 'check running… (rig-parts check of the inspected build, in the background)';
+const inspectedCheckArgs = (parts: string): string[] => ['check', '--rig', 'baseline', '--out', 'inspected-check', '--parts', parts, '--page-edges', 'free', '--pack-shape', 'polygon'];
 export const runningInspectedCheck = (key: string): InspectedCheck => ({ schema: INSPECTED_CHECK_SCHEMA, key, status: 'running', lines: [], check: null, line: INSPECTED_CHECK_RUNNING, exitCode: null, wallMs: null });
 /** The stored record when it belongs to this baseline key and finished; null otherwise. */
-export async function storedInspectedCheck(dir: string, key: string): Promise<InspectedCheck | null> {
+async function storedInspectedCheck(dir: string, key: string): Promise<InspectedCheck | null> {
   try {
     const stored = JSON.parse(await readFile(join(dir, INSPECTED_CHECK_FILE), 'utf8')) as InspectedCheck;
     return stored.schema === INSPECTED_CHECK_SCHEMA && stored.key === key && (stored.status === 'checked' || stored.status === 'refused') ? stored : null;

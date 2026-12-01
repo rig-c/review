@@ -4,7 +4,7 @@ import { withDeadline } from './walk-deadline.ts';
 
 type Point = {x: number; y: number};
 type Rect = Point & {left: number; top: number; width: number; height: number};
-export interface DeltaSnapshot {
+interface DeltaSnapshot {
   edit: {
     slot: string; skin: string; attachment: string; hash: string; hull: number;
     vertices: [number, number][]; ops: MeshOp[];
@@ -32,7 +32,7 @@ export interface DeltaDiagnostic {
 
 // Passive DOM and public inspection API reads only. The three projected basis
 // points retain the live scale in both axes without reaching into camera state.
-export const STAGE1_DELTA_READ = `(() => {
+const STAGE1_DELTA_READ = `(() => {
   const editor = window.rigReviewEditor;
   const edit = editor?.meshEdit();
   if (!edit) return null;

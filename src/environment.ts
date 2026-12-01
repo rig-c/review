@@ -16,10 +16,9 @@ export const MIN_GUST_DURATION=0.1;
 export const MAX_GUST_DURATION=20;
 export const GUST_DURATION=2.4;
 export const GUST_PEAK=48;
-export const GUST_PERIOD=6;
-export const GRAVITY_MIN=0;
-export const GRAVITY_MAX=4;
-export const GRAVITY_DEFAULT=1;
+const GUST_PERIOD=6;
+const GRAVITY_MIN=0;
+const GRAVITY_MAX=4;
 /** `@rig-c/play`'s start values (`environment(null)`): x right, y down. */
 export const RUNTIME_START={wind:[1,0] as [number,number],gravity:[0,1] as [number,number]};
 
@@ -55,7 +54,7 @@ export interface WindModel {
  state():WindState;resume(value:WindState):void;
 }
 export interface WindState {snapshot:WindSnapshot;time:number;gustStart:number|null;gustDirection:number;nextGust:number|null;activeGustPeak:number;activeGustDuration:number}
-export const defaultWindSnapshot=():WindSnapshot=>({version:1,base:0,breeze:false,repeat:false,gustPeak:GUST_PEAK,gustDuration:GUST_DURATION});
+const defaultWindSnapshot=():WindSnapshot=>({version:1,base:0,breeze:false,repeat:false,gustPeak:GUST_PEAK,gustDuration:GUST_DURATION});
 
 export function createWindModel():WindModel {
  let base=0,breeze=false,repeat=false,time=0,gustStart:number|null=null,gustDirection=1,nextGust:number|null=null;
@@ -149,9 +148,9 @@ export function dragImpulse(dx:number,dy:number,scale:number):{x:number;y:number
 }
 
 /** Columns read as the compiled model declares them; an absent field stays absent. */
-export const PHYSICS_FIELDS=['wind','gravity','inertia','strength','damping','mix'] as const;
-export type PhysicsField=typeof PHYSICS_FIELDS[number];
-export interface PhysicsConstraintRow {name:string;bone:string|null;declaredIn:string|null;values:Partial<Record<PhysicsField,number>>}
+const PHYSICS_FIELDS=['wind','gravity','inertia','strength','damping','mix'] as const;
+type PhysicsField=typeof PHYSICS_FIELDS[number];
+interface PhysicsConstraintRow {name:string;bone:string|null;declaredIn:string|null;values:Partial<Record<PhysicsField,number>>}
 export type PhysicsConstraints={available:true;rows:PhysicsConstraintRow[]}|{available:false;reason:string};
 export const CONSTRAINT_MIX_READONLY='CONSTRAINT_MIX_READONLY: @rig-c/play exposes no per-constraint mix';
 

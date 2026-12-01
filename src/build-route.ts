@@ -16,9 +16,9 @@
 import { parsePointer, type JsonValue, type PatchOp } from './config-patch.ts';
 
 /** The pointer prefixes whose ops only `build` carries. */
-export const BUILD_PATHS: readonly (readonly string[])[] = [['assemble'], ['limbs']];
+const BUILD_PATHS: readonly (readonly string[])[] = [['assemble'], ['limbs']];
 /** With `limbs` declared, a bone edit is also a cut edit (the joint is the bone's origin). */
-export const LIMB_BONE_PATH: readonly string[] = ['bones'];
+const LIMB_BONE_PATH: readonly string[] = ['bones'];
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const under = (tokens: readonly string[], prefix: readonly string[]) => prefix.length <= tokens.length && prefix.every((t, i) => tokens[i] === t);

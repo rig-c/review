@@ -25,11 +25,11 @@ export function interviewSetWithoutContext(set: InterviewSet): InterviewSet {
   return projected;
 }
 interface Image {ref: SetRef; name: string; type: string}
-export interface HistoricalInterview {
+interface HistoricalInterview {
   question: string; verbatim: string; by?: string; at?: string;
   ref?: SetRef; record?: string; answer?: RecordData;
 }
-export interface InterviewDiagnostic {
+interface InterviewDiagnostic {
   code: 'INTERVIEW_OPTIONS_STALE' | 'INTERVIEW_OPTIONS_SCENE_LEGACY';
   question: string; record: string; ref: SetRef; at?: string;
 }

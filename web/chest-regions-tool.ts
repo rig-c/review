@@ -23,7 +23,7 @@ function numberField(read:ChestFieldReader,id:string,what:string,optional=false)
 }
 
 /** Reads the tool's fields; crop comes from the model mapping when it exists, else from the crop fields. */
-export function readChestForm(read:ChestFieldReader,mapping:CropWorldMapping,bones:readonly string[]|null):ChestRegionsInput {
+function readChestForm(read:ChestFieldReader,mapping:CropWorldMapping,bones:readonly string[]|null):ChestRegionsInput {
  const crop=mapping.available?mapping.crop:{w:numberField(read,'chest-crop-w','crop w')!,h:numberField(read,'chest-crop-h','crop h')!};
  // #318: max edge and stray are optional as in the producer's contour block; an empty field is absent, never 0.
  const contour:ChestRegionsInput['contour']={tolerance:0,margin:0,spacing:0,bridges:read('chest-bridges')?.checked===true};
