@@ -2130,20 +2130,25 @@ approves nothing. [HQ sign on Review #952](https://github.com/rig-c/review/issue
 **Historical verdict format; publication seeding below remains active for [act@10](#comment-only-act-act10) `chest-landmarks` carriers (#1243; verdict writer retired before 5.0.0 in #1314 and #1321).**
 
 The trusted package `readPublished` adapter can return
-`JobPublishedContext.chestLandmarks` for a `rig` selector. Review exposes those
-rows as `publication.chestLandmarks` in the publication receipt and pinned
-display response. Each `JobPublishedChestLandmark` row has the edit shape below
-with one additional required field, `source.configHash`, the lowercase SHA-256
-of the exact producer config bytes. If the package declares a producer handoff,
-Review uses that config identity. Otherwise the reader declares the config in
-its existing `files` array. Review hashes the retained file and checks that
-`meshes[slot].contour.bust` matches the published `bust` spec, including which
-optional keys are present. Review also checks the attachment hash and stage
-frame against the retained model. A bad declaration refuses
-`JOB_SOURCE_MISMATCH` before publication. The seed and config hash enter the
-publication's `source.sourceHash`; a config-only change gets a new binding.
-Omit the field when the draft has no published spec. Only a seeded attachment
-can be edited in a job.
+`JobPublishedContext.chestLandmarks` for a `rig` selector or, starting in 5.2.0,
+for a [`current` selector with `output: "rig"`](#current-output-selector).
+Both use the same parser. Other selectors and record-kind publications refuse
+the field with `JOB_SOURCE_MISMATCH`. Review exposes the rows as
+`publication.chestLandmarks` in the publication receipt and pinned display
+response. Each `JobPublishedChestLandmark` row has the edit shape below with
+one additional required field, `source.configHash`, the lowercase SHA-256 of
+the exact config bytes for that rig. When a producer handoff is available,
+Review uses its config identity. Otherwise the trusted reader declares the
+rig's config in `files`, which supports a non-default path. Review hashes the
+retained file and checks that `meshes[slot].contour.bust` matches the published
+`bust` spec, including which optional keys are present. Review checks the
+attachment hash and stage frame against the package's `reviewedSource.rig`,
+which becomes `source.model` in the job binding. A bad declaration refuses
+`JOB_SOURCE_MISMATCH` before publication. The seeds and their config hashes
+enter `source.sourceHash`, so a config-only change gets a new binding.
+On retained readback, Review requires `source.model` and a retained seal for
+each seed's `source.configHash`. Omit the field when there is no published
+spec. Only a seeded attachment can be edited in a job.
 
 In act@9 (and in the [act@10](#comment-only-act-act10) `chest-landmarks`
 carrier, #1243), `chestLandmarks` is an array of one to four exact
@@ -2335,7 +2340,8 @@ other shape with `JOB_REQUEST_INVALID`. `result.selector` and
 | `output: "parts"` | `JobPublishedContext.parts` and non-empty `partIds` enumerated through the Parts boundary; no package `model` or `direction` (`api/review` sets `capabilities.preRig: true`). | `JOB_CURRENT_OUTPUT_MISMATCH` (HTTP 409) |
 | `output: "rig"` | Package `model` present; `direction` absent and `parts: null`. | `JOB_CURRENT_OUTPUT_MISMATCH` (HTTP 409) |
 | `output: "direction"` | Package `model` and `rig-create/direction@4` `direction` present (`take.duration > 0` and boolean `take.loop`, up to 256 KiB; no `scene`, else `JOB_SOURCE_MISMATCH`) and `parts: null`; `api/review` `direction` carries no `postVersion` or `rigVersion`. | `JOB_CURRENT_OUTPUT_MISMATCH` (HTTP 409) |
-| Plan and numbered-only declarations | `plan` must be `null`; `previousDraft`, `previousBuild`, `answeredDirectionFeedback`, `chestLandmarks` and `checkpointEvidence` are not accepted on `current`. Optional `commit` is allowed and echoed. | `JOB_SOURCE_MISMATCH` (HTTP 409) |
+| Plan and numbered-only declarations | `plan` must be `null`. Review refuses `previousDraft`, `previousBuild`, `answeredDirectionFeedback` and `checkpointEvidence` on `current`. Optional `commit` is allowed and echoed. | `JOB_SOURCE_MISMATCH` (HTTP 409) |
+| Chest landmark seeds | Starting in 5.2.0, only `output: "rig"` may declare [`chestLandmarks`](#chest-landmarks-on-request-changes-act9), using the same parser and retained model and config checks as `rig`. | `JOB_SOURCE_MISMATCH` (HTTP 409) |
 | Removed API verbs | `ask` and `ask-batch` refuse by name as unknown verbs on every publication. | `JOB_REQUEST_INVALID` (HTTP 400) |
 
 Comments travel as `rig-review/act@10` (`kind: "comments"`). Its `source`
@@ -2344,8 +2350,9 @@ the manifest, `model` (`{path, sha256}` on `rig` and `direction`, `null` on
 `parts`), `direction` (`{path, sha256}` on `direction`, else `null`), `parts`
 (`JobPartsIdentity` on `parts`, else `null`), `plan: null`, `optionSet: null`,
 `appliedResult: null`, optional `commit`, and `sourceHash` over `selector` so
-two outputs of the same record produce distinct source hashes. Carriers keep
-their `source.model` rule.
+two outputs of the same record produce distinct source hashes. For a seeded
+current rig the same `sourceHash` also binds the seeds and their config hashes.
+The act@10 `chest-landmarks` carrier uses `source.model` as its `file`.
 
 **Send-time check on `current` (§5a).** When an `act@10` submission arrives for
 a `current` publication, Review verifies that:

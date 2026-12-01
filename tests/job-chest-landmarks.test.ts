@@ -1,17 +1,20 @@
 import {expect, test} from 'bun:test';
 import {Database} from 'bun:sqlite';
-import {readFile, writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {dirname, join} from 'node:path';
 import {canonicalJson} from '../src/canonical-json.ts';
 import * as api from '../src/job-api.ts';
-import type {JobChestLandmarkValue, JobMeshEditValue, JobRigReviewAct} from '../src/job-contract.ts';
+import type {JobChestLandmarkValue, JobMeshEditValue, JobNextValue, JobRigReviewAct, JobSelector} from '../src/job-contract.ts';
+import {assertStoredCheckpointEvidence, captureJobRoot, prepareJobRecordSource} from '../src/job-source.ts';
 import {attachmentHashText} from '../src/mesh-edit.ts';
 import legacy from './fixtures/comments-contract-legacy.json';
 import model from './fixtures/viewport-387/package/skeleton.model.json';
 import {jobFixture, jobInputHashes} from './helpers/job-api-fixture.ts';
+import {createSyntheticPlanRecordWorkspace, createSyntheticRecordReader} from './helpers/job-record-fixture.ts';
 
 const schema = 'rig-review/act@9';
 const meshSchema = 'rig-review/act@8';
+const currentCommit = '0123456789abcdef0123456789abcdef01234567';
 const attachment = model.skins.find(({name}) => name === 'default')!.attachments.mesh.mesh;
 const hash = api.jobHash(attachmentHashText(attachment));
 const frame = {width: model.stage.width, height: model.stage.height};
@@ -66,15 +69,25 @@ test('#990 refuses unknown fields, bad digests, off-grid and out-of-frame points
     decision: 'approved', comments: [], chestLandmarks: [bind(edit)]}})).toThrow('JOB_ACT_INVALID');
 });
 
-async function seedChest(f: Awaited<ReturnType<typeof jobFixture>>) {
-  const path = 'producer-config.json';
+async function seedChest(f: Awaited<ReturnType<typeof jobFixture>>, path = 'producer-config.json') {
   const bytes = JSON.stringify({meshes: {mesh: {contour: {bust: edit.bust}}}});
-  await writeFile(join(f.root, path), bytes);
+  const file = join(f.root, path);
+  await mkdir(dirname(file), {recursive: true});
+  await writeFile(file, bytes);
   const config = {path, sha256: api.jobHash(bytes)};
   const seed = {...edit, source: {...edit.source, configHash: config.sha256}};
   const context = {...f.getContext(), files: [config], chestLandmarks: [seed]};
   f.setContext(context);
   return {config, context, seed};
+}
+
+async function selectCurrentRig(f: Awaited<ReturnType<typeof jobFixture>>, commit?: string) {
+  const project = '{"schema":"rig-create/project@0","interview":{}}\n';
+  await writeFile(join(f.root, 'project.json'), project);
+  f.setRecordPath('project.json');
+  const selector = {kind: 'current', output: 'rig', record: api.jobHash(project)} as const satisfies JobSelector;
+  f.setContext({selector, plan: null, parts: null, subjects: [], partIds: [], files: [], ...(commit ? {commit} : {})});
+  return selector;
 }
 
 test('#990 publication retains the published spec, including its source config hash, across read and replay', async () => {
@@ -248,5 +261,154 @@ test('#990 comment carriers keep linked-mesh refusal and hash precedence', async
     const linkedEdit = {...meshEdit, source: {...meshEdit.source, hash: api.jobHash(attachmentHashText(linked))}};
     expect(await commit({...submission, value: {comments: [], carriers: [{...mesh, meshEdits: [bind(linkedEdit)]}]}}))
       .toMatchObject({ok: false, error: {code: 'JOB_ACT_INVALID'}});
+  } finally { await f.close(); }
+});
+
+test('#1344 current rig publishes a non-default config seed, pins it for display, and returns the submitted carrier via next', async () => {
+  const f = await jobFixture();
+  try {
+    const selector = await selectCurrentRig(f, currentCommit);
+    const {config, context, seed} = await seedChest(f, 'derived/rig/contour-config.json');
+    const {chestLandmarks: _seeds, ...unseededContext} = context;
+    f.setContext(unseededContext);
+    const unseeded = await f.publish();
+    expect(unseeded).not.toHaveProperty('chestLandmarks');
+
+    f.setContext(context);
+    const publication = await f.publish();
+    const modelPath = 'out/skeleton.model.json';
+    const file = {path: modelPath, sha256: api.jobHash(await readFile(join(f.root, modelPath)))};
+    expect(publication.source).toMatchObject({selector, projectHash: selector.record, model: file, plan: null, commit: currentCommit});
+    expect(publication.chestLandmarks).toEqual([seed]);
+    expect(publication.source.sourceHash).not.toBe(unseeded.source.sourceHash);
+    const retained = f.session.retainedSource(publication.publicationId);
+    expect(retained.seals).toEqual(f.session.retainedSource(unseeded.publicationId).seals);
+    expect(retained.seals).toContainEqual(config);
+    expect(api.jobHash(await readFile(join(retained.snapshotRoot, config.path)))).toBe(config.sha256);
+
+    expect(await f.ports.readPublication(f.session.jobId, publication.publicationId)).toMatchObject({
+      ok: true, value: {publication, routes: {
+        apiBase: `/jobs/${f.session.jobId}/publications/${publication.publicationId}/instances/${publication.instanceKey}/api/`,
+      }},
+    });
+    const page = await f.display(publication);
+    const chest = {kind: 'chest-landmarks', file, chestLandmarks: [bind({...edit, bust: {...edit.bust, alpha: 0.25}})]};
+    const value = {comments: [{text: '  꼭짓점 조정\n'}], carriers: [chest]};
+    const saved = await f.ports.commitUIAct(f.session.jobId, f.uiRequest({
+      ...page, expectedGeneration: f.session.status().generation, submissionId: 'chest-1344', kind: 'comments', value,
+    }));
+    if (!saved.ok) throw new Error(saved.error.code);
+
+    const response = await f.call({...f.base(), verb: 'next', after: null, waitMs: 0});
+    expect(response.status).toBe(200);
+    const next = await response.json() as {ok: boolean; value: JobNextValue};
+    expect(next.ok).toBe(true);
+    const acts = next.value.events.flatMap(event => event.type === 'act' ? [event.act] : []);
+    expect(acts).toEqual([saved.value]);
+    const act = api.parseCommentOnlyAct(acts[0]);
+    expect(act.publicationId).toBe(publication.publicationId);
+    expect(act.source).toEqual(publication.source);
+    expect(act.value).toEqual(value);
+  } finally { await f.close(); }
+});
+
+test('#1344 current rig refuses bad seed rows, config hashes, and retained contour mismatches', async () => {
+  const f = await jobFixture();
+  try {
+    await selectCurrentRig(f);
+    const {config, context, seed} = await seedChest(f, 'derived/rig/contour-config.json');
+    for (const chestLandmarks of [
+      [], [edit], [seed, seed],
+      [{...seed, attachment: 'z'}, seed],
+      Array.from({length: 5}, (_, index) => ({...seed, attachment: `mesh-${index}`})),
+      [{...seed, source: {...seed.source, configHash: '1'.repeat(64)}}],
+      [{...seed, source: {...seed.source, hash: '2'.repeat(64)}}],
+      [{...seed, source: {...seed.source, frame: {...frame, width: frame.width + 1}}}],
+      [{...seed, bust: {...seed.bust, clearance: 4}}],
+    ]) {
+      f.setContext({...context, chestLandmarks: chestLandmarks as typeof context.chestLandmarks});
+      const response = await f.call(await f.publishRequest());
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ok: false, error: {code: 'JOB_SOURCE_MISMATCH'}});
+    }
+
+    f.setContext({...context, files: [{...config, sha256: '3'.repeat(64)}]});
+    const response = await f.call(await f.publishRequest());
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ok: false, error: {code: 'JOB_SOURCE_MISMATCH'}});
+    expect(f.session.status().generation).toBe(0);
+    expect(f.session.status().publication).toBeNull();
+  } finally { await f.close(); }
+});
+
+test('#1344 current rig binds the producer handoff config ahead of the reader files', async () => {
+  const f = await jobFixture();
+  try {
+    await selectCurrentRig(f);
+    const {config, context, seed} = await seedChest(f, 'out/producer/rig-config.json');
+    const manifestPath = join(f.root, 'out/review.json');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+    manifest.producer = {config: 'producer/rig-config.json'};
+    await writeFile(manifestPath, JSON.stringify(manifest));
+
+    const alternatePath = 'derived/rig/other-config.json';
+    const alternateBytes = (await readFile(join(f.root, config.path), 'utf8')) + '\n';
+    await mkdir(dirname(join(f.root, alternatePath)), {recursive: true});
+    await writeFile(join(f.root, alternatePath), alternateBytes);
+    const alternate = {path: alternatePath, sha256: api.jobHash(alternateBytes)};
+    f.setContext({...context, files: [alternate], chestLandmarks: [{...seed, source: {...seed.source, configHash: alternate.sha256}}]});
+    const refused = await f.call(await f.publishRequest());
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ok: false, error: {code: 'JOB_SOURCE_MISMATCH'}});
+
+    f.setContext({...context, files: [alternate]});
+    const publication = await f.publish();
+    expect(publication.chestLandmarks).toEqual([seed]);
+    expect(publication.source).not.toHaveProperty('commit');
+    expect(f.session.retainedSource(publication.publicationId).seals).toContainEqual(config);
+  } finally { await f.close(); }
+});
+
+test('#1344 retained current rig requires a model and a seal for each seed config hash', async () => {
+  const f = await jobFixture();
+  try {
+    await selectCurrentRig(f, currentCommit);
+    const {config} = await seedChest(f);
+    const publication = await f.publish();
+    const retained = f.session.retainedSource(publication.publicationId);
+    expect(retained.seals).toContainEqual(config);
+    expect(() => assertStoredCheckpointEvidence(retained)).not.toThrow();
+    expect(() => assertStoredCheckpointEvidence({...retained, source: {...retained.source, model: null}}))
+      .toThrow('JOB_SOURCE_MISMATCH');
+
+    // Keep the digest valid so only the missing config seal can cause the refusal.
+    const {source, record, chestLandmarks, checkpointEvidencePackageHash: packageSourceHash} = retained;
+    const {selector, plan, parts, commit} = source;
+    expect(commit).toBe(currentCommit);
+    const digest = (files: typeof retained.seals) => api.jobHash(JSON.stringify({
+      schema: 'rig-review-job-source/2', packageSourceHash, record, selector, plan, parts, files, chestLandmarks, commit,
+    }));
+    expect(digest(retained.seals)).toBe(source.sourceHash);
+    const seals = retained.seals.filter(file => file.sha256 !== config.sha256);
+    expect(() => assertStoredCheckpointEvidence({...retained, seals, source: {...source, sourceHash: digest(seals)}}))
+      .toThrow('JOB_SOURCE_MISMATCH');
+  } finally { await f.close(); }
+});
+
+test('#1344 a record-kind retained source still refuses chest landmark seeds', async () => {
+  const f = await jobFixture();
+  try {
+    const {seed} = await seedChest(f);
+    const fixture = createSyntheticPlanRecordWorkspace(f.root);
+    const {reader} = createSyntheticRecordReader({onPlan: () => structuredClone(fixture.context)});
+    const retained = await prepareJobRecordSource({
+      root: captureJobRoot(f.root), stateRoot: f.state, fingerprint: '1344-record',
+      request: {result: fixture.result, freeze: {kind: 'producer-held', holdId: '1344-record', record: fixture.record}},
+      readRecordPublished: reader,
+    });
+    expect(retained.kind).toBe('record');
+    expect(() => assertStoredCheckpointEvidence(retained)).not.toThrow();
+    const seeded = {...retained, chestLandmarks: [seed]};
+    expect(() => assertStoredCheckpointEvidence(seeded)).toThrow('JOB_SOURCE_MISMATCH');
   } finally { await f.close(); }
 });
