@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.2.0
+
+A minor. A `current` rig publication can now carry chest landmarks, so the Chest regions / Landmarks editor is seeded on a current-path rig page as it is on a `rig`-selector page. Other selectors, schema identifiers and acts keep their behavior.
+
+### Added
+
+* `current` publications with `output: "rig"` may declare `chestLandmarks`, under the same parser and the same model, config and seed binding as the `rig` selector. The config may be any file the reader declares in `files`, not only the project's default config path. A `chest-landmarks` carrier made on that page names the displayed model and carries the current selector and record hash. `current` parts and direction publications still refuse chest landmarks, and the other numbered-only declarations stay refused on `current` (#1344).
+
+### Changed
+
+* The `@rig-c/parts` dev pin moves to 2.70.0.
+
 ## 5.1.2
 
 A patch with one fix.
