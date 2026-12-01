@@ -1,4 +1,4 @@
-import {setSourceText} from '../web/i18n.ts';
+import { setSourceText, WEB_STRING_EXEMPTIONS, applyDomI18n, assertCatalogParity, checkKoreanDomI18n, checkWebHardcodedStrings, classifyKoreanDomString, getLanguage, getLanguagePreference, getLinkLanguage, languageFromSearch, resolveLanguage, setLanguagePreference, setSourceAttribute, setLinkLanguage, sourceTextContent, t, tr } from '../web/i18n.ts';
 import {rigWorkspaceMarkup,rigReviewDialogMarkup,rigLayerControlsMarkup,sharedViewToolsMarkup,sharedCommentMarkup,legacyCompareHeaderContent} from '../src/compare-html.ts';
 import {entryHtml} from '../src/build.ts';
 import {compareWorkspaceMarkup} from '../web/compare-markup.ts';
@@ -15,25 +15,6 @@ import {digest} from '../src/interview-project.ts';
 import {readPicks,type Picks} from '../src/interview-picks.ts';
 import {createReviewRequestContext} from '../src/server.ts';
 import {interviewOpenFixture} from './helpers/interview-open-fixture.ts';
-import {
- WEB_STRING_EXEMPTIONS,
- applyDomI18n,
- assertCatalogParity,
- checkKoreanDomI18n,
- checkWebHardcodedStrings,
- classifyKoreanDomString,
- getLanguage,
- getLanguagePreference,
- getLinkLanguage,
- languageFromSearch,
- resolveLanguage,
- setLanguagePreference,
- setSourceAttribute,
- setLinkLanguage,
- sourceTextContent,
- t,
- tr,
-} from '../web/i18n.ts';
 import {loadReferencedReview} from '../src/reference.ts';
 import {freshSession,saveSession,readSession,sessionFile} from '../src/session.ts';
 import {readFeedbackSession} from '../src/session-history.ts';
@@ -566,7 +547,7 @@ class TestElement {
   return out;
  }
  prepend(...nodes:(TestElement|TestTextNode|string)[]):void{const existing=[...this.childNodes];this.replaceChildren(...nodes,...existing);}
- dispatchEvent(event:Event):boolean{return true;}
+ dispatchEvent(_event:Event):boolean{return true;}
  focus():void{}
  getBoundingClientRect(){return {left:0,top:0};}
  addEventListener():void{}

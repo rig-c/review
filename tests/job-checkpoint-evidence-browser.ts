@@ -9,9 +9,8 @@ import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import type {JobCheckpointEvidence, JobCheckpointTable, NextValueV3, PlanContext} from '../src/job-contract.ts';
+import { type JobCheckpointEvidence, type JobCheckpointTable, type NextValueV3, type PlanContext, JOB_COMMENT_ONLY_ACT_SCHEMA, JOB_RECORD_READER_ID } from '../src/job-contract.ts';
 import {checkpointNoteComments, projectComments} from '../src/stage-comment.ts';
-import {JOB_COMMENT_ONLY_ACT_SCHEMA, JOB_RECORD_READER_ID} from '../src/job-contract.ts';
 import {parseCommentOnlyAct} from '../src/job-api.ts';
 import {startJobHost} from '../src/job-front.ts';
 import {createSyntheticPlanRecordWorkspace, createSyntheticRecordReader, makeSyntheticPngBytes,
@@ -189,7 +188,7 @@ async function run() {
         assert.equal(metadata.sourceHash,publication.source.sourceHash);
         assert.deepEqual(display.publication.source.checkpointEvidence?.find(entry=>entry.checkpointId===packet.checkpointId),packet);
         assert.equal(retained.planStepId,packet.planStepId);
-        assert.deepEqual(retained.tiles.map(({url,...tile}:any)=>tile),packet.tiles);
+        assert.deepEqual(retained.tiles.map(({url: _url,...tile}:any)=>tile),packet.tiles);
         assert.equal(retained.table.path,packet.table.path);assert.equal(retained.table.sha256,packet.table.sha256);
         assert.deepEqual(retained.table.columns,evidence.table.columns);assert.deepEqual(retained.table.rows,evidence.table.rows);
         assert.equal(retained.routesText,packet.routesText);assert.equal(retained.recommendationText,packet.recommendationText);

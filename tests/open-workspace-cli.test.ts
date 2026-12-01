@@ -4,9 +4,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parseWorkspaceRecord, readPrivate, workspaceDirectory, writePrivate} from '../src/open-workspace-state.ts';
 import {openFingerprint} from '../src/open.ts';
-import {WORKSPACE_SCHEMA} from '../src/open-workspace-contract.ts';
+import { WORKSPACE_SCHEMA, type WorkspaceRecord } from '../src/open-workspace-contract.ts';
 import {jobInputHashes} from './helpers/job-api-fixture.ts';
-import type {WorkspaceRecord} from '../src/open-workspace-contract.ts';
 
 async function proveWorkspaceLaunch(mode: 'batch' | 'sequential') {
   const started = performance.now();

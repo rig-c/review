@@ -12,12 +12,19 @@ import type { BoneAdjust, ModelAssets, RigPlayer } from '@rig-c/play';
 import type { CompareResponse } from '../src/compare.ts';
 import type { CommentMode } from '../src/stage-comment.ts';
 import { AnimationInspectionPanel, type AnimationSideState } from './animation-inspection.ts';
-import type { AnimationSourceOp } from '../src/animation-ops.ts';
 import { partBounds, type PartExplorer } from './part-selection.ts';
 import { bindInspectorBlocks, activeBlocksUI, restoreActiveBlocksUI, type InspectorBlocks } from './inspector-blocks.ts';
 import { sourceTextContent, tr } from './i18n.ts';
 import { bindChestEditor, canvasToCrop, chestField, chestCircles as readChestCircles, exportChest as exportChestFiles, chestMarkers as readChestMarkers, chestPoseOffset, LANDMARKS, landmarkInputId, posedChestMapping, type ChestEditor } from './chest-editor.ts';
-import { writeRebuildDraft, stageApplyMeshDelta, stageApplyPatch, stageResetRebuild, stageUndoApply, stageApplyAnimation, stageLoadStripRow, stageResetAnimation, stageApplyRebuild, stageApplyRetarget, stageStripBack, type StageJobScreen } from './rebuild-client.ts';
+import {
+  writeRebuildDraft, stageApplyMeshDelta, stageApplyPatch, stageResetRebuild, stageUndoApply, stageApplyAnimation, stageLoadStripRow, stageResetAnimation, stageApplyRebuild, stageApplyRetarget, stageStripBack, type StageJobScreen,
+  createHandoffRefresh, directJobUiSink, bindRequirementsCatalog, bindMeshFolds,
+  bindPanelRebuilds, createJobUiState, type JobUiSink, type ScopedJobUiSink, appliedStatus as setAppliedStatus, inspectedCheckView as readInspectedCheck, renderApplied as renderAppliedPanel,
+  renderAppliedBlocks as reconcileAppliedBlocks, chestSeed, designatedRegions, noContourReason, seedLandmarks, makePatch,
+  pickBustPart, pickPart, runReadingsRequest, seedFields, stageChanged as updateDensityPending, type AppliedHistoryView, type AnyJobView, type AppliedAnimation, type AppliedDelta, type AppliedPatch,
+  type AppliedRecord, type AppliedRetarget, type ConfigPatch,
+  type PatchJobView, type RebuildRefusal, type RebuildStatusView, type StageChange,
+} from './rebuild-client.ts';
 import { chestOverlayPolygons, chestRegionRows, chestRowId, evaluateChestForm } from './chest-regions-tool.ts';
 import { cropWorldMapping, type CropWorldMapping } from '../src/chest-regions.ts';
 import { bindMeshEditor, exportMesh as exportMeshFiles, meshEditSource, sha256Hex, type MeshEditor } from './mesh-editor.ts';
@@ -43,23 +50,15 @@ import { bindRequirementsPanel, runRequirementsRequest, type RequirementsCatalog
 import type { RequirementsRequest } from '../src/requirements.ts';
 import { bindRetargetPanel, type PoseMap, type RetargetPanel } from './retarget-panel.ts';
 import type { RetargetFlags } from '../src/retarget.ts';
-import {
-  createHandoffRefresh, directJobUiSink, bindRequirementsCatalog, bindMeshFolds,
-  bindPanelRebuilds, createJobUiState, type JobUiSink, type ScopedJobUiSink, appliedStatus as setAppliedStatus, inspectedCheckView as readInspectedCheck, renderApplied as renderAppliedPanel,
-  renderAppliedBlocks as reconcileAppliedBlocks, chestSeed, designatedRegions, noContourReason, seedLandmarks, makePatch,
-  pickBustPart, pickPart, runReadingsRequest, seedFields, stageChanged as updateDensityPending, type AppliedHistoryView, type AnyJobView, type AppliedAnimation, type AppliedDelta, type AppliedPatch,
-  type AppliedRecord, type AppliedRetarget, type ConfigPatch,
-  type PatchJobView, type RebuildRefusal, type RebuildStatusView, type StageChange,
-} from './rebuild-client.ts';
 import type { CheckSummary } from '../src/applied-context.ts';
 import { dropNoticeForPanel, type RebuildPanelKind } from '../src/applied-blocks.ts';
 import { compareSeekStep } from '../src/compare-playhead.ts';
 import { composeStageAdjust, PhysicsPreview } from './preview.ts';
 import {
   createWindModel, environmentFor, windReadout, RUNTIME_START_READOUT, joltPacket,
-  loadModelDocument, environmentContext, environmentJson, type JoltStep, type WindSnapshot,
+  loadModelDocument, type JoltStep, type WindSnapshot,
 } from '../src/environment.ts';
-import { bindEnvironmentInputs, checkAnimation as selectCheckAnimation, bindEnvironmentCheck, resetWindClock, windClockOnMove, scheduleContext, worldExport, type ClipMove, type StageWorld, type WorldExport } from './environment-world.ts';
+import { bindEnvironmentInputs, checkAnimation as selectCheckAnimation, bindEnvironmentCheck, resetWindClock, windClockOnMove, worldExport, type ClipMove, type StageWorld, type WorldExport } from './environment-world.ts';
 import type { OverlayCircle, OverlayMarker, OverlayRegion, OverlaySnapshot } from './rig-overlays.ts';
 import type { PatchOp } from '../src/config-patch.ts';
 
@@ -192,7 +191,6 @@ const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
   return node as T;
 };
 const input = (id: string) => el<HTMLInputElement>(id);
-const select = (id: string) => el<HTMLSelectElement>(id);
 const button = (id: string) => el<HTMLButtonElement>(id);
 const text = (id: string, value: string) => { el(id).textContent = value; };
 const option = (value: string, label: string) => { const o = document.createElement('option'); o.value = value; o.textContent = label; return o; };

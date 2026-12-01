@@ -4,22 +4,11 @@ import {cp, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import type {
-  JobInterviewDiagnostic,
-  JobInterviewDiagnostics,
-  JobInterviewRecord,
-  JobPublication,
-  JobSubject,
-} from '../../src/job-contract.ts';
-import {enCatalog} from '../../web/catalog-en.ts';
-import {koCatalog} from '../../web/catalog-ko.ts';
+import type { JobSubject } from '../../src/job-contract.ts';
 import {digest, readProject} from '../../src/interview-project.ts';
-import {jobInputHashes} from './job-api-fixture.ts';
 import {scriptedJobWindowFixture} from './job-window-fixture.ts';
-import type {InputCdpSession} from '../parts-explorer-browser.ts';
 
 type Fixture = Awaited<ReturnType<typeof scriptedJobWindowFixture>>;
-type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
 
 const sceneFixtureDir = fileURLToPath(new URL('../fixtures/scene-interview-551', import.meta.url));
 const LEGACY_CUTOFF_MS = Date.parse('2026-11-08T00:00:00Z');
@@ -56,10 +45,9 @@ async function extractVerifiedArchive(name: 'writer-current' | 'writer-history')
  */
 export async function interviewDiagnosticsBrowserProbe(
   fixture: Fixture,
-  output: string,
-  language: 'en' | 'ko',
+  _output: string,
+  _language: 'en' | 'ko',
 ) {
-  const catalog = language === 'ko' ? koCatalog : enCatalog;
   const currentRoot = await extractVerifiedArchive('writer-current');
   const historyRoot = await extractVerifiedArchive('writer-history');
   try {

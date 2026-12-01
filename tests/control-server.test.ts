@@ -3,10 +3,9 @@ import {createControlServer,readControlBody} from '../src/control-server.ts';
 import type {ControlInspection,ControlRequest} from '../src/control.ts';
 import {startServer} from '../src/server.ts';
 import {loadReview} from '../src/manifest.ts';
-import {mkdtemp,cp,readFile,readdir,rm} from 'node:fs/promises';
+import { mkdtemp, cp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {openReview,controlReview} from '../src/open.ts';
-import {stat} from 'node:fs/promises';
 const servers:{stop:(force?:boolean)=>void}[]=[],roots:string[]=[];
 afterEach(async()=>{for(const server of servers.splice(0))server.stop(true);for(const root of roots.splice(0))await rm(root,{recursive:true,force:true});});
 function state():ControlInspection{return {theme:'system',layout:'auto',effectiveLayout:'row',cameras:{rig:{zoom:1,pan:{x:0,y:0}},reference:{zoom:1,pan:{x:0,y:0}}},animation:'idle',time:0,playing:false,loop:'off',layers:{images:true,meshes:false,bones:false},ready:true,seeking:false,dirty:false,busy:false,feedbackEligible:true,capabilities:{camera:true,referenceCamera:true,animation:true,time:true,playback:true,layers:{images:true,meshes:true,bones:true}}};}

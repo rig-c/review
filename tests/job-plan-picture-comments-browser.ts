@@ -153,7 +153,6 @@ try{
   // Case 1: point and region, reload, zoom, fit, submit.
   {const fixture=await fixtureFor(subject),out=join(output,subject,'pins',name,language);await mkdir(out,{recursive:true});fixture.output(out);
    const picture=sealedPicture(subject,fixture.display.publication.source);
-   const selector=`form[data-job-ask="${fixture.ask.askId}"]`;
    try{
     const url=new URL(fixture.ownerUrl);url.searchParams.set('lang',language);await page.goto(url.href,language);
     await wait(pictureDrawn,subject+' picture drawn');

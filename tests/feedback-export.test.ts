@@ -6,14 +6,12 @@ import { join } from 'node:path';
 import { loadReview, type ReviewPackage } from '../src/manifest.ts';
 import { loadReferencedReview, referenceBinding } from '../src/reference.ts';
 import { loadCompare, type ComparePackage } from '../src/compare.ts';
-import { freshSession, sessionFile, type Feedback, type ReviewSession } from '../src/session.ts';
-import { freshCompareSession, compareSessionFile, type CompareSession } from '../src/compare-session.ts';
+import { freshSession, sessionFile, type Feedback, type ReviewSession, parseSession } from '../src/session.ts';
+import { freshCompareSession, compareSessionFile, type CompareSession, parseCompareSession } from '../src/compare-session.ts';
 import { readFeedbackSession, readFeedbackCompareSession, type FeedbackHistory } from '../src/session-history.ts';
 import { formatCorrectionIssue, formatFeedbackIssues, groupFeedbackIssues, feedbackMarkdownText } from '../src/feedback-export.ts';
 import { feedbackFormat } from '../src/cli.ts';
 import {parseCommentsSession, parseCommentsCompareSession, parseCommentsPartsVerdict, projectSelectedCommentsFeedback, type JobCommentFeedbackAnchor} from '../src/job-host.ts';
-import {parseSession} from '../src/session.ts';
-import {parseCompareSession} from '../src/compare-session.ts';
 import commentsLegacy from './fixtures/comments-contract-legacy.json';
 
 test('#646 standalone-new-comment-reader: public session, compare and Parts decoders retain exact comments and selected correction', () => {

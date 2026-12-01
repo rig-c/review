@@ -7,7 +7,7 @@ import { loadCompare } from '../src/compare.ts';
 import { startCompareServer } from '../src/compare-server.ts';
 import { createLiveLifecycle, DEFAULT_CLOSE_GRACE_MS, DEFAULT_UNOPENED_TIMEOUT_MS, LIVE_PATH } from '../src/live-lifecycle.ts';
 import { loadReview } from '../src/manifest.ts';
-import { loadOpenReview, openFingerprint, openReview, running } from '../src/open.ts';
+import { loadOpenReview, openReview, running } from '../src/open.ts';
 import { rebuildDir } from '../src/rebuild.ts';
 import { startServer } from '../src/server.ts';
 import { LOCAL_COMMENTS_ROUTE } from '../src/local-comments.ts';
@@ -124,13 +124,6 @@ async function makeTempRoot(prefix = 'review-lifecycle-'): Promise<string> {
   const dir = await realpath(await mkdtemp(join(tmpdir(), prefix)));
   roots.push(dir);
   return dir;
-}
-
-function freePort(): number {
-  const srv = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
-  const port = srv.port!;
-  srv.stop(true);
-  return port;
 }
 
 async function openLiveSocket(url: string, originHeader: string | null = new URL(url).origin): Promise<{ ws: WebSocket; abort: () => void; firstMessage: string }> {

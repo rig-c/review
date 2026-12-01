@@ -4,10 +4,10 @@ import {createRigViewControls} from './helpers/rig-view-controls.ts';
 import {composedRigMarkup} from './helpers/workspace-status-dom.ts';
 import {getLanguage,getLanguagePreference,getLinkLanguage,setLanguagePreference,setLinkLanguage,t} from '../web/i18n.ts';
 import {mountRigInspector,mountBottomPanel,mountActBar,type ActSaveKind} from '../web/inspector-blocks.ts';
-import {rigWorkspaceMarkup,rigReviewDialogMarkup,rigLayerControlsMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/compare-html.ts';
+import { rigWorkspaceMarkup, rigReviewDialogMarkup, rigLayerControlsMarkup, sharedCommentMarkup } from '../src/compare-html.ts';
 import {expect,test} from 'bun:test';
 import {workspaceResizeRange,workspaceResizeTarget,bindWorkspaceUI} from '../web/workspace-ui.ts';
-import {bindInspectorTabs,type InspectorTabRow} from '../web/view-controls.ts';
+import { bindInspectorTabs } from '../web/view-controls.ts';
 import {allocateWorkspaceLayout} from '../web/workspace-layout.ts';
 import {workspacePreferenceKey,WorkspacePreferenceStore} from '../web/workspace-preferences.ts';
 
@@ -262,7 +262,7 @@ test('each panel header is the first child of its panel and carries the sticky c
 });
 
 test('rig mounts distinct primary and secondary toolbar regions using the shared control constructor',async()=>{
- const html=await indexHtml(),main=await mainSource();
+ const html=await indexHtml();
  for(const seam of ['data-workspace-comment','data-workspace-layers','data-workspace-view-tools','data-workspace-camera'])expect(html).toContain(seam);
  const app=openHost({explorerLeft:true,tabs:['rig','playback']});try{
   for(const partsOnly of [false,true]){

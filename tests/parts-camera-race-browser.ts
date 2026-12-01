@@ -1,4 +1,4 @@
-import {cp, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {assertPartsUnchanged, loadPartsView} from '../src/parts-view.ts';
@@ -213,10 +213,6 @@ const midpoint = (dimensions:readonly [number,number], zoom=1.25):Camera =>
 const matchesZoom = (row:Sample,zoom:number) => row.zoom===zoom;
 const matchesCamera = (row:Sample) => row.expected!==null &&
   matchesZoom(row,row.expected.zoom) && equal(row.root,row.expected.root);
-async function record(rows:Record<string,unknown>,key:string,value:unknown) {
-  rows[key]=value;
-  await save();
-}
 const pixelAt3 = (png: {width: number; data: Uint8Array}) => {
   const i = (3 * png.width + 3) * 4;
   return Array.from(png.data.subarray(i, i + 4));

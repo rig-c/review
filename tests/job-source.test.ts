@@ -8,7 +8,7 @@ import { JobSession } from '../src/job-session.ts';
 import { jobFixture, jobInputHashes, syntheticJobParts } from './helpers/job-api-fixture.ts';
 import { joinedVerdictFixture } from './helpers/joined-verdict-fixture.ts';
 import { readProject } from '../src/interview-project.ts';
-import {parseJobPartsIdentity} from '../src/job-source.ts';
+import { parseJobPartsIdentity, planTextMetadata, projectRetainedPlanText, isRetainedRecordSource } from '../src/job-source.ts';
 import {parseCommentsAct} from '../src/job-host.ts';
 import commentsLegacy from './fixtures/comments-contract-legacy.json';
 
@@ -467,7 +467,7 @@ test('#1230 actual readProject pending questions publish while optional answer a
   expect(await jobInputHashes(f.root)).toEqual(before);
 });
 
-import type {JobPartsEnumerator, JobPartsFileReference, JobPartsIdentity} from '../src/job-contract.ts';
+import { type JobPartsEnumerator, type JobPartsFileReference, type JobPartsIdentity, parseJobPlanTextProjection, JOB_RECORD_READER_ID } from '../src/job-contract.ts';
 import {jobHash} from '../src/job-api.ts';
 
 // Runtime import of the approved dev-only public entry. Production Review has no Parts dependency.
@@ -756,8 +756,6 @@ test('#606 literal package/record canonical, durable, replay and export compatib
 });
 
 import {retainedPublicationRoutes} from '../src/job-front.ts';
-import {planTextMetadata, projectRetainedPlanText, isRetainedRecordSource} from '../src/job-source.ts';
-import {parseJobPlanTextProjection, JOB_RECORD_READER_ID, type JobPlanTextProjection} from '../src/job-contract.ts';
 import {jobPlanTextForSource} from '../web/job-session.ts';
 import {createSyntheticPlanRecordWorkspace} from './helpers/job-record-fixture.ts';
 

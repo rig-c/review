@@ -21,7 +21,6 @@ async function planted(): Promise<string> {
   await writePartsPackage(root);
   return root;
 }
-const clean = (names: string[]) => Object.fromEntries(names.map(n => [n, { outcome: 'clean' }]));
 
 test('#348: a parts package opens in parts mode, in draw order, with every producer flag on the part it names', async () => {
   const root = await planted(), pkg = await loadPartsView(root);

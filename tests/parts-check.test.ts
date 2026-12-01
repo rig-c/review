@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { checkFlags } from '../src/parts-view.ts';
-import { t } from '../web/i18n.ts';
 
 const names = new Set(['front', 'back_defect', 'back_control']);
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/parts-check-380.json', import.meta.url), 'utf8'));

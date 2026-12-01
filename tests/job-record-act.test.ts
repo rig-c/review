@@ -2,32 +2,15 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  JOB_API_V3_SCHEMA,
-  JOB_RECORD_ACT_SCHEMA,
-  type JobReviewerBinding,
-  type JobUISubmission,
-  type PendingAskV3,
-  type RecordSubject,
-  type RecordUISubmission,
-} from '../src/job-contract.ts';
-import { parseRecordAct, parseRecordSource, buildRecordSource, jobHash } from '../src/job-api.ts';
+import { JOB_API_V3_SCHEMA, JOB_RECORD_ACT_SCHEMA, type JobReviewerBinding, type JobUISubmission, type PendingAskV3, type RecordSubject } from '../src/job-contract.ts';
+import { parseRecordAct, parseRecordSource, buildRecordSource, jobHash, createJobHostPorts } from '../src/job-api.ts';
 
 /** #1048: JSON bytes of the synthetic interview-picks act below, as 285a59f's writer emitted them. */
 const PICKS_ACT_SHA256_285A59F = 'a7840d56090451e06143b4c5496e43338de57d387a255849ccb282f1776162e1';
 import {parseCommentsAct, projectComments} from '../src/job-host.ts';
 import commentsLegacy from './fixtures/comments-contract-legacy.json';
-import {
-  bindJobRecordAsk,
-  parseUISubmission,
-  prepareJobRecordAct,
-} from '../src/job-act.ts';
-import {
-  assertRetainedSnapshotIntact,
-  captureJobRoot,
-  prepareJobRecordSource,
-  verifyJobRecordSourceFresh,
-} from '../src/job-source.ts';
+import { bindJobRecordAsk, prepareJobRecordAct } from '../src/job-act.ts';
+import { assertRetainedSnapshotIntact, captureJobRoot, prepareJobRecordSource } from '../src/job-source.ts';
 import {
   createSyntheticOptionRecordWorkspace,
   createSyntheticPlanRecordWorkspace,
@@ -35,7 +18,6 @@ import {
 } from './helpers/job-record-fixture.ts';
 import { seedHistoricalCheckpointAct, seedHistoricalCheckpointAsk } from './helpers/historical-checkpoint-act.ts';
 import { JobSession } from '../src/job-session.ts';
-import { createJobHostPorts } from '../src/job-api.ts';
 
 const tempDirs: string[] = [];
 

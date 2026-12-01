@@ -12,7 +12,7 @@ import {chestRowId,type ChestEvaluation,type ChestFieldReader,type ChestFieldVal
 import {sha256Hex,type EditExportHost} from './mesh-editor.ts';
 import {projectCircle,type OverlayCircle,type OverlayMarker,type OverlayPoint,type OverlayProject} from './rig-overlays.ts';
 import {textEntryFocused} from './view-controls.ts';
-import {onLanguageChange,setSourceAttribute,setSourceText,t,tr} from './i18n.ts';
+import {onLanguageChange,setSourceAttribute,setSourceText,t} from './i18n.ts';
 
 export type BustSide='r'|'l';
 export type BustMode='move'|'r'|'band';

@@ -3,7 +3,6 @@ import { realpath, stat, lstat, writeFile } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, parse, sep, type posix } from 'node:path';
 import { destinationDirectory } from './destination-directory.ts';
-import { isDeepStrictEqual } from 'node:util';
 import { safeFile, type ReviewPackage } from './manifest.ts';
 import {assertReviewUnchanged,selectedReference,safeSelectedReference,packageSourceHash} from './reference.ts';
 import { assertCompareUnchanged, safeCompareReference, type ComparePackage } from './compare.ts';

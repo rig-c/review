@@ -114,7 +114,6 @@ export function bindDirectionPanel(before: HTMLElement, read: () => DirectionVie
       metadata.append(label);
     }
     if (view.model?.inspected && view.authored) {
-      const { camera, timing, take } = view.authored;
       summary.textContent = t('direction.keys');
       keys.textContent = directionSummary(view);
       details.hidden = true;

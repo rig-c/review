@@ -2170,7 +2170,6 @@ test('Slice 4b: multi-key selection (Shift-click, box drag, group move + 1-step 
 
   try {
     const demoText = readFileSync(new URL('./fixtures/motion/demo.json', import.meta.url), 'utf8');
-    const demoHash = sha256(demoText);
 
     // 1. AnimationOpBuilder: moveSelection 1-step undo + coalescing + named refusals
     const builder = new AnimationOpBuilder(demoText);
@@ -3372,7 +3371,6 @@ test('PR #260 findings: Shift-click 150ms hold does not undo selection, and dist
       {
         const hostM = new StubElement('section');
         const stageM = new StubElement('div');
-        let pickedM: 'a' | 'b' = 'a';
         const sideStatesM: Record<'a' | 'b', import('../web/animation-inspection.ts').AnimationSideState | null> = { a: null, b: null };
         const panelM = new AnimationInspectionPanel({
           host: hostM as unknown as HTMLElement,
@@ -3391,7 +3389,6 @@ test('PR #260 findings: Shift-click 150ms hold does not undo selection, and dist
         sideStatesM.a = panelM.exportSideState();
 
         // Simulate user starting reset on A, then switching to B and editing B during await
-        pickedM = 'b';
         panelM.importSideState(sideStatesM.b);
         panelM.loadSource(source);
         panelM.model(compiled, 'tilt');

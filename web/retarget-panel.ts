@@ -141,7 +141,7 @@ export function bindRetargetPanel(deps:RetargetPanelDeps):RetargetPanel {
  reset.onclick=()=>deps.reset();
 
  function flags():RetargetFlags|{error:string}{
-  const n=(input:HTMLInputElement,what:string)=>{const v=Number(input.value);return input.value.trim()&&Number.isFinite(v)?v:null;};
+  const n=(input:HTMLInputElement,_what:string)=>{const v=Number(input.value);return input.value.trim()&&Number.isFinite(v)?v:null;};
   const optional=(o:{on:HTMLInputElement;value:HTMLInputElement},what:string):number|null|{error:string}=>{if(!o.on.checked)return null;const v=n(o.value,what);return v===null?{error:`RETARGET_FLAG_INCOMPLETE: ${what}`}:v;};
   const name=animation.value.trim();if(!name)return {error:'RETARGET_FLAG_INCOMPLETE: name the new animation'};
   const values:Record<string,number|null>={};

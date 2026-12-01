@@ -2,7 +2,7 @@ import {sharedViewToolsMarkup,sharedCommentMarkup,legacyCompareLayerControlsMark
 import {bindWorkspaceVisibility} from './workspace-visibility.ts';
 import {requireFeedbackFrames} from '../src/stage-comment.ts';
 import {bindStageComments,type CommentPose} from './stage-comments.ts';
-import {sharedTurnDials,type TurnDial} from '../src/turn-pad.ts';
+import {sharedTurnDials} from '../src/turn-pad.ts';
 import {bindTurnPad,type TurnPad} from './turn-pad.ts';
 import {PartExplorer,loadPartModel} from './part-selection.ts';
 import {PartThumbnails,pageRegionTable} from './part-thumbnails.ts';
@@ -600,6 +600,8 @@ async function applyControl(command:ControlCommand,signal:AbortSignal):Promise<v
  if(command.type==='time'){if(!domain)throw new Error('CONTROL_TIME_UNAVAILABLE');requireCommonTime(command.seconds,domain);await seekTo(command.seconds);if(signal.aborted||!trace)throw new Error('CONTROL_REFERENCE_UNAVAILABLE');}
 }
 function numericView():ControlView {return viewport.numericView();}
+// @ts-expect-error Retained as source-slice boundary for tests/helpers/compare-camera-687.ts:38 and scripts/screen-copies.ts:115
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Retained as source-slice boundary for tests/helpers/compare-camera-687.ts:38 and scripts/screen-copies.ts:115
 function renderNumericView():void {viewport.renderNumericView();}
 function inspectionBinding():InspectionBinding{return {mode:'compare',sourceHash:data.sourceHash,rigs:[data.a.reviewedSource.rig?.sha256??null,data.b.reviewedSource.rig?.sha256??null]};}
 function inspectionBookmark():InspectionBookmark {const turn=turnPad?.snapshot(),turnSelection=turn?{turn}:{};return {schema:'rig-review-inspection/1',binding:inspectionBinding(),animation:data.animation,time:trace?.reference??presentation.snapshot().lastDrawn?.reference??null,theme:appearance?.get()??'system',layers:{images:layers.images,meshes:layers.mesh,bones:layers.bones},view:numericView(),selection:{...turnSelection,part:parts?.value()??null,reference:data.reference.sha256,inspector:document.querySelector<HTMLElement>('[data-inspector][aria-selected=true]')?.dataset.inspector??'view',mode:pickedTools?.mode()??'compare',side:pickedTools?.pickedSide()??'a'}};}

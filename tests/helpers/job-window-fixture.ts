@@ -1,7 +1,6 @@
 /** Lane B's frozen-port fake. This proves window behavior, never backend authority. */
 import assert from 'node:assert/strict';
-import { JOB_ACT_SCHEMA, JOB_PARTS_VERDICT_ACT_SCHEMA, JOB_API_SCHEMA } from '../../src/job-contract.ts';
-import type { ActV3, DisplayPublicationV3, EventV3, JobAct, JobDisplayPublication, JobDisplayReceipt, JobEvent, JobHostPorts, JobPendingAsk, JobPublication, JobResult, JobSourceBinding, JobEnabledActKind, JobActValues, JobLegacyAct, JobPartsVerdictAct, PendingAskV3, } from '../../src/job-contract.ts';
+import { JOB_ACT_SCHEMA, JOB_PARTS_VERDICT_ACT_SCHEMA, JOB_API_SCHEMA, type ActV3, type DisplayPublicationV3, type EventV3, type JobDisplayPublication, type JobDisplayReceipt, type JobHostPorts, type JobPublication, type JobResult, type JobSourceBinding, type JobEnabledActKind, type JobActValues, type JobLegacyAct, type JobPartsVerdictAct, type PendingAskV3 } from '../../src/job-contract.ts';
 export function fixturePublication(index = 1): JobDisplayPublication {
     const hash = String(index).padStart(64, '0');
     const source: JobSourceBinding = {

@@ -51,7 +51,7 @@ test('compatible automatic axis preserves the complete checkpoint while mismatch
  const explicitReference=initialReviewSelection(manifest,null,'explicit','dance');expect(explicitReference.checkpoint).toBe(point);expect(explicitReference.referenceId).toBe('explicit');
  const wrongAxis={...manifest,axes:[{...manifest.axes[0]!,animation:'idle'}]};expect(initialReviewSelection(wrongAxis,null,undefined,'dance').checkpoint).toBeUndefined();
  expect(initialReviewSelection({...manifest,axes:[]},null,undefined,'dance').checkpoint).toBeUndefined();
- const {axes,...missingAxes}=manifest;expect(initialReviewSelection(missingAxes,null,undefined,'dance').checkpoint).toBeUndefined();
+ const {axes: _axes,...missingAxes}=manifest;expect(initialReviewSelection(missingAxes,null,undefined,'dance').checkpoint).toBeUndefined();
  expect(initialReviewSelection({...manifest,checkpoints:[{...point,axis:{id:'missing',value:0}}]},null,undefined,'dance').checkpoint).toBeUndefined();
  expect(initialReviewSelection({...manifest,checkpoints:[{...point,animation:'idle'}]},null,undefined,'dance').checkpoint).toBeUndefined();
  expect(initialReviewSelection({...manifest,checkpoints:[{...point,animation:undefined}]},null,undefined,'dance').checkpoint).toBeUndefined();

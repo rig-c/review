@@ -2,10 +2,11 @@ import {checkpointEvidenceFields, planPictureFields} from './job-checkpoint-evid
 import {previousDraftFields} from './job-previous-draft.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import {
-  JOB_ACT_SCHEMA, JOB_API_SCHEMA, JOB_API_V3_SCHEMA, JOB_ENABLED_ACT_KINDS, JOB_PARTS_ENUMERATOR_RANGE,
+  JOB_API_SCHEMA, JOB_API_V3_SCHEMA, JOB_ENABLED_ACT_KINDS, JOB_PARTS_ENUMERATOR_RANGE,
   JOB_PLAN_BOUND_SIGNOFF_STAGES, JOB_RECORD_SIGNOFF_STAGES, JOB_RECORD_ACT_SCHEMA, JOB_RECORD_INSTANCE_SCHEMA, JOB_RECORD_SOURCE_SCHEMA,
   JOB_RESERVED_ACT_KINDS,
   JOB_MESH_EDITS_ACT_SCHEMA, JOB_CHEST_LANDMARKS_ACT_SCHEMA, JOB_COMMENT_ONLY_ACT_SCHEMA,
+  JOB_COMMENTS_ACT_SCHEMA, JOB_COMMENT_CONTEXT_ACT_SCHEMA,
   type JobCommentCarrier, type JobCommentOnlyAct,
   type AgentRequestV3, type FetchActRequestV3, type JobAgentRequest, type JobApiSchema,
   type JobCheckpointEvidence, type JobDisplayAcknowledgment, type JobErrorCode, type JobFetchActRequest, type JobFileIdentity,
@@ -18,14 +19,13 @@ import {
   type PublishRequestV3, type PublishResultV3, type RecordAct, type RecordFreeze,
   type RecordOptionResult, type RecordOptionSetBinding, type RecordOptionSetRef, type RecordPartsIdentity, type RecordPicksSubject, type RecordPlanResult, type RecordPlanSubject,
   type RecordResult, type RecordSignoffStage, type RecordSource, type RecordSubject,
+  type JobCommentContext, type JobContextComment, type JobContextCommentsAct, type JobComment, type JobCommentAnchor, type JobCommentsAct,
+  type SourceV3,
   jobCaptureBodyLimit, jobRawActMediaType,
 } from './job-contract.ts';
 import { JobError, jobId, jobPath, jobSha, jobText } from './job-validation.ts';
 export { jobId, jobPath, jobSha, jobText } from './job-validation.ts';
 import type { JobSession } from './job-session.ts';
-import { JOB_COMMENTS_ACT_SCHEMA, JOB_COMMENT_CONTEXT_ACT_SCHEMA, type JobCommentContext, type JobContextComment,
-  type JobContextCommentsAct, type JobComment, type JobCommentAnchor, type JobCommentsAct,
-  type SourceV3, type JobRigStill } from './job-contract.ts';
 import { parseFeedback } from './session.ts';
 import { parsePartsIssue } from './parts-comment.ts';
 import { parseStageComment, hasStageComment, projectComments, commentModes } from './stage-comment.ts';

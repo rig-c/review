@@ -409,7 +409,6 @@ export async function buildTwentySlotModel(variant: 'a' | 'b' = 'a'): Promise<st
   const meshes: any[] = [];
   const meshKinds: Record<string, string> = {};
   const meshDeclaredBones: Record<string, string[]> = {};
-  const regions: any[] = [];
 
   for (const spec of SELF_CONTAINED_SLOTS) {
     slotNames.push(spec.name);

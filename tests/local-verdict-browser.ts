@@ -4,7 +4,6 @@ import {randomBytes} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {PNG} from 'pngjs';
 import type {ControlInspection,ControlReceipt} from '../src/control.ts';
 import {parseOpenInputs} from '../src/cli.ts';
 import {loadOpenPackage} from '../src/open.ts';

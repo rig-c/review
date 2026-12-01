@@ -16,7 +16,7 @@
  * is relative to the verdict file's directory. rig-c/create recomputes it, so the definition is fixed here.
  */
 import {differencePixels,assertOriginalPaintingSize} from './parts-comparison.ts';
-import {parsePartsIssue,assertPartsIssueBinding,type PartsComment,type PartsIssue} from './parts-comment.ts';
+import {parsePartsIssue,assertPartsIssueBinding,type PartsIssue} from './parts-comment.ts';
 import {validateStoredPartsComment} from './parts-comment-crops.ts';
 import {resolvedCropPath} from './comment-crops.ts';
 import { createHash } from 'node:crypto';
@@ -1020,7 +1020,7 @@ export function exportPartsVerdict(
   format: 'json' | 'issue',
 ): string {
   const issues = verdict.issues.map(c => {
-    const { png, ...crop } = c.crop;
+    const { png: _png, ...crop } = c.crop;
     return {
       ...c,
       crop: { ...crop, path: resolvedCropPath(crop.path) },
@@ -1030,7 +1030,7 @@ export function exportPartsVerdict(
   const comments =
     'comments' in verdict && Array.isArray(verdict.comments)
       ? verdict.comments.map(c => {
-          const { png, ...crop } = c.crop;
+          const { png: _png, ...crop } = c.crop;
           return {
             ...c,
             crop: { ...crop, path: resolvedCropPath(crop.path) },

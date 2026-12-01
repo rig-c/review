@@ -3,8 +3,7 @@ import {Database} from 'bun:sqlite';
 import {mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync, writeFileSync, symlinkSync, unlinkSync, statSync, utimesSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import type {JobCheckpointEvidence, PlanContext, JobPublication, PublicationV3} from '../src/job-contract.ts';
-import {JOB_RECORD_READER_ID} from '../src/job-contract.ts';
+import { type JobCheckpointEvidence, type PlanContext, type JobPublication, type PublicationV3, JOB_RECORD_READER_ID } from '../src/job-contract.ts';
 import {checkpointEvidenceFields, checkpointEvidenceMetadata, parseCheckpointTable} from '../src/job-checkpoint-evidence.ts';
 import {parseCheckpointEvidencePacket, type CheckpointEvidencePacketResult} from '../src/job-host.ts';
 import {assertEqualRecordContexts, buildRecordSource, createJobHostPorts, jobHash, parseCommentsAct, parseRecordPublishedContext,
@@ -425,7 +424,7 @@ test('tile and table declarations retain closed required and optional key semant
     const table: any = {schema: 'rig-review-checkpoint-table/1', columns: ['c'], rows: []}; delete table[key];
     expect(() => parseCheckpointTable(Buffer.from(JSON.stringify(table)))).toThrow();
   }
-  const {label, ...table} = packet.table;
+  const {label: _label, ...table} = packet.table;
   const parsed = checkpointEvidenceFields({checkpointEvidence: [{...packet, table}]}, plan, subjects, files);
   expect(Object.hasOwn(parsed.checkpointEvidence![0]!.table, 'label')).toBe(false);
   expect(() => checkpointEvidenceFields({checkpointEvidence: [{...packet, tiles: [{...packet.tiles[0], frame0: 'duplicate'}]}]}, plan, subjects, files)).toThrow();
@@ -635,7 +634,7 @@ test('v3 absent legacy package and record evidence have no table route', async (
   const f = await packageFixture(), publication = await f.publish();
   const pkg = await metadata(f.session, publication, 'api/checkpoint-evidence/step-one/table');
   expect(pkg.status).toBe(404); await pkg.text();
-  const r = recordFixture(), {checkpointEvidence, ...legacy} = r.context(); r.setContext(legacy);
+  const r = recordFixture(), {checkpointEvidence: _checkpointEvidence, ...legacy} = r.context(); r.setContext(legacy);
   const record = await r.session.execute(r.request, new AbortController().signal) as PublicationV3;
   const absent = await metadata(r.session, record, 'api/checkpoint-evidence/step_layout/table');
   expect(absent.status).toBe(404); await absent.text();

@@ -4,7 +4,7 @@ import {checkpointEvidencePair} from './checkpoint-evidence-packet.ts';
 import {checkpointEvidenceMetadata, readCheckpointEvidenceBytes} from './job-checkpoint-evidence.ts';
 /** Disjoint live-job routes. The backend receives the original authenticated Request. */
 import { JOB_API_SCHEMA, JOB_ACT_SCHEMA, type JobErrorCode, type JobHostPorts, type JobId, type JobPublicationMode, type JobResult, type JobReviewerBinding } from './job-contract.ts';
-import { createJobHostPorts, jobBody, jobHash, jobId, jobObject, jobPartsEnumeratorVersion, observeJobBody } from './job-api.ts';
+import { createJobHostPorts, jobBody, jobHash, jobId, jobPartsEnumeratorVersion, observeJobBody } from './job-api.ts';
 import { JobSession } from './job-session.ts';
 import { assertJobRoot, assertRetainedSnapshotIntact, captureJobRoot, planTextMetadata, isRetainedRecordSource, loadRetainedJobReview, loadRetainedRecordRig, retainedRecordPainting, readPreviousDraftBytes, retainedRigDraftVerdict, type JobRootIdentity } from './job-source.ts';
 import { checkedPath, interviewSetWithoutContext } from './interview-project.ts';

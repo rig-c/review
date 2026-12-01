@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,6 @@ import { jobFixture, jobInputHashes } from './helpers/job-api-fixture.ts';
 import {seedHistoricalDecisionAct} from './helpers/historical-decision-act.ts';
 import historicalRig from './fixtures/job-decision-1233/rig.json';
 import { createHash } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
 import { JobSession } from '../src/job-session.ts';
 import { createJobHostPorts } from '../src/job-api.ts';
 import { JOB_API_V3_SCHEMA, jobRawActMediaType } from '../src/job-contract.ts';

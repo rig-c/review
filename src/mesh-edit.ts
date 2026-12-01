@@ -272,7 +272,7 @@ export function meshEditDocument(session: MeshEditSession): MeshEditDocument {
 
 /** Live act payload uses the same delta as the standalone export, with its source geometry bound. */
 export function meshEditActValue(session: MeshEditSession, frame: {width: number; height: number}) {
-  const {schema, units, preview, source, ...edit} = meshEditDocument(session);
+  const {schema: _schema, units: _units, preview: _preview, source, ...edit} = meshEditDocument(session);
   return {...edit, source: {...source, frame: {...frame}, positions: session.source.vertices.map(([x, y]): Vec => [x, y])}};
 }
 /**

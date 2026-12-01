@@ -10,14 +10,12 @@ import {
   JOB_API_V3_SCHEMA, JOB_PLAN_TEXT_FIELDS, JOB_PLAN_TEXT_SCHEMA,
   JOB_PARTS_ENUMERATOR_RANGE,
   planGroundsExceedLimit,
-} from './job-contract.ts';
-import type {
-  JobAnsweredDirectionFeedbackReference, JobChestLandmarkValue, JobErrorCode, JobPublication, JobPublishedChestLandmark,
-  JobCheckpointEvidence, JobFileIdentity, JobInterviewDiagnostics, JobInterviewRecord, JobModelSourceBinding, JobPartsEnumerator, JobPartsFileReference, JobPartsIdentity, JobPlanIdentity, JobPublishRequest,
-  JobPreviousBuild, JobPreviousDraft, JobSelector, JobSourceBinding, JobSubject, JobPlanTextProjection, JobPlanTextStep,
-  OptionContext, OptionSource, PackageResultV3, PlanContext, PlanSource, ProjectRecord, PublishRequestV3,
-  RecordFreeze, RecordOptionResult, RecordPlanResult, RecordPublicationReader, RecordPublishedContext,
-  RecordReaderInput, RecordResult, RecordSource, RecordSubject,
+  type JobAnsweredDirectionFeedbackReference, type JobChestLandmarkValue, type JobErrorCode, type JobPublication, type JobPublishedChestLandmark,
+  type JobCheckpointEvidence, type JobFileIdentity, type JobInterviewDiagnostics, type JobInterviewRecord, type JobModelSourceBinding, type JobPartsEnumerator, type JobPartsFileReference, type JobPartsIdentity, type JobPlanIdentity, type JobPublishRequest,
+  type JobPreviousBuild, type JobPreviousDraft, type JobSelector, type JobSourceBinding, type JobSubject, type JobPlanTextProjection, type JobPlanTextStep,
+  type OptionContext, type PackageResultV3, type PlanContext, type ProjectRecord, type PublishRequestV3,
+  type RecordFreeze, type RecordPublicationReader, type RecordPublishedContext,
+  type RecordReaderInput, type RecordResult, type RecordSource, type RecordSubject,
 } from './job-contract.ts';
 import { checkedPath, inspectSceneQuestion, jsonObject, readProject, readRegular, type InterviewQuestion, type InterviewSet } from './interview-project.ts';
 import { acceptedRigReview } from './interview-scene.ts';
@@ -35,7 +33,6 @@ import { isRigDraftVerdictSource,
   assertJobApiSchema,
   buildRecordSource,
   exactObject,
-  isRecordSource,
   jobHash,
   jobId,
   jobObject,

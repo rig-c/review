@@ -1,10 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { loadModel, RigPlayer, type ModelAssets } from '@rig-c/play';
-import { commonDomain, compareSeekStep, feedbackTrace, inspectionFrame, seekAfterReference, seekSynchronizedPair, type CompareTrace, type ReferenceSample } from '../src/compare-playhead.ts';
+import { commonDomain, compareSeekStep, feedbackTrace, inspectionFrame, seekAfterReference, seekSynchronizedPair, type CompareTrace, type ReferenceSample, requireCommonTime } from '../src/compare-playhead.ts';
 import { ComparePresentation } from '../src/compare-presentation.ts';
 import { ReferenceSelectionUnavailable, inspectionReferenceFrame, referenceFrameAtTime, referenceSeekPosition } from '../src/reference-frames.ts';
-import { requireCommonTime } from '../src/compare-playhead.ts';
 import { RendererBadge } from '../web/renderer-status.ts';
 import { formatSeconds } from '../web/animation-inspection.ts';
 

@@ -10,7 +10,6 @@ import { launchChrome } from './helpers/software-capture.ts';
  * - Bar 7 (U2 measurement, MAX_ANIMATION_OPS = 200 on hello): 16 tracks × 115 keys = 1,840 keys (14 editable bone tracks = 1,610 keys, 2 read-only group tracks = 230 keys); moving <= 200 keys (115 or 196 keys) succeeds, moving > 200 keys (210, 230, or 1,610 keys) refuses by name with ANIMATION_OPS_TOO_MANY and rolls back atomically.
  * - Bar 8 (Producer/compiler refusals): t > duration is not auto-extended by the client and is refused by the compiler verbatim (CE_COMPILE_KEY_AFTER_DURATION), leaving the stage build intact.
  */
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -18,8 +17,6 @@ import { join } from 'node:path';
 import { loadReview } from '../src/manifest.ts';
 import { startServer } from '../src/server.ts';
 import { ANIMATION_APPLY_ISOLATION_NOTE } from '../web/animation-inspection.ts';
-
-const sha256 = (s: string | Buffer) => createHash('sha256').update(s).digest('hex');
 
 interface CdpSession {
   setViewport(width: number, height: number): Promise<void>;
