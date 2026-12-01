@@ -75,6 +75,7 @@ export const koCatalog: Readonly<Record<string, string>> = {
   "FRONT_QUERY_REFUSED": "FRONT_QUERY_REFUSED",
   "Kr": "Kr",
   "Korean": "한국어",
+  // jscpd:ignore-start -- paired EN/KO catalog requires identical machine refusal and schema identity entries in both catalogs
   "WORKSPACE_BODY_LIMIT": "WORKSPACE_BODY_LIMIT",
   "WORKSPACE_BUSY": "WORKSPACE_BUSY",
   "WORKSPACE_CAPABILITY_REQUIRED": "WORKSPACE_CAPABILITY_REQUIRED",
@@ -103,6 +104,7 @@ export const koCatalog: Readonly<Record<string, string>> = {
   "rig-review-workspace-visibility/1": "rig-review-workspace-visibility/1",
   "rig-review-workspace-ready/1": "rig-review-workspace-ready/1",
   "rig-review-owner-workspace/1:": "rig-review-owner-workspace/1:",
+  // jscpd:ignore-end
   "Producer check passed": "프로듀서 검사 통과",
   "Producer check failed": "프로듀서 검사 실패",
   "Producer check unavailable": "프로듀서 검사 결과 없음",
@@ -3487,6 +3489,7 @@ export const koCatalog: Readonly<Record<string, string>> = {
   "JOB_SNAPSHOT_RECLAIMED": "JOB_SNAPSHOT_RECLAIMED",
   "JOB_RECORD_INCOMPLETE": "JOB_RECORD_INCOMPLETE",
   "JOB_RECORD_MOVED": "이 페이지를 연 뒤 리뷰가 업데이트됐어요. 페이지를 새로고침하거나 담당자가 리뷰를 다시 열 때까지 기다려 주세요.",
+  // jscpd:ignore-start -- paired EN/KO catalog requires identical machine refusal and version-range identity entries in both catalogs
   "JOB_REQUEST_INVALID": "JOB_REQUEST_INVALID",
   "JOB_API_SCHEMA_MISMATCH": "JOB_API_SCHEMA_MISMATCH",
   "JOB_STORED_SCHEMA_MISMATCH": "JOB_STORED_SCHEMA_MISMATCH",
@@ -3529,6 +3532,7 @@ export const koCatalog: Readonly<Record<string, string>> = {
   "KEY_TIME_OUT_OF_DOMAIN": "KEY_TIME_OUT_OF_DOMAIN",
   "MODEL_UNAVAILABLE": "MODEL_UNAVAILABLE",
   "REFERENCE_OUT_OF_DOMAIN": "REFERENCE_OUT_OF_DOMAIN",
+  // jscpd:ignore-end
   " · installed {0} {1} · {2} {3}": " · 설치됨 {0} {1} · {2} {3}",
   "Draft {0} ({1} {2}): {3} sha256 {4}… · parts {5}{6}": "초안 {0} ({1} {2}): {3} sha256 {4}… · 파츠 {5}{6}",
   "PARTS_VERDICT_READ_ONLY: Stage 1 draft is inspection-only": "PARTS_VERDICT_READ_ONLY: 1단계 초안은 살펴보기 전용이에요",

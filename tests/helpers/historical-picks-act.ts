@@ -40,6 +40,7 @@ export function seedHistoricalPicksAct(session: JobSession, input: {
     act = (record
       ? { ...ids, kind: 'interview-picks', authority, at, source: recordActSource(ask.source as never, subject), value }
       : { ...ids, authority, at, kind: 'interview-picks', source: ask.source, value }) as unknown as PicksAct;
+    // jscpd:ignore-start -- historical picks seeder reproduces removed writer store-update sequence alongside historical-checkpoint-act.ts
     parseCommentsAct(act); // the removed writer's emission check: its bytes, not the decoder's, are stored
     data.generation++;
     data.asks[ask.askId] = { ...ask, status: 'answered' };
@@ -52,6 +53,7 @@ export function seedHistoricalPicksAct(session: JobSession, input: {
   internal.notify();
   return act;
 }
+// jscpd:ignore-end
 
 /** #1230: a pending picks ask stored by Review 4.21.0 or earlier, bound as the removed binder did (a record ask keeps
  * the record source). The page can still show it; a fresh submission against it refuses JOB_ACT_KIND_DISABLED. */

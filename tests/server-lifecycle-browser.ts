@@ -15,11 +15,11 @@ import { launchChrome } from './helpers/software-capture.ts';
  * - Uses generated fixtures only; never conditionally enters external directories.
  */
 import { cp, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { existsSync, readdirSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openReview } from '../src/open.ts';
 import { LOCAL_COMMENTS_ROUTE } from '../src/local-comments.ts';
+import { findBrowserBinary } from './parts-explorer-browser.ts';
 
 export interface CloseBarResult {
   pageKind: 'single' | 'compare';
@@ -92,53 +92,6 @@ export interface ServerLifecycleBrowserReport {
   failures: string[];
 }
 
-function findBrowserBinary(): string {
-  const pwRoot = join(homedir(), '.cache', 'ms-playwright');
-  const pwCandidates: string[] = [];
-  if (existsSync(pwRoot)) {
-    try {
-      const entries = readdirSync(pwRoot).sort();
-      for (const entry of [
-        ...entries.filter(e => e.startsWith('chromium-')),
-        ...entries.filter(e => e.startsWith('chromium_headless_shell')),
-      ]) {
-        pwCandidates.push(
-          join(pwRoot, entry, 'chrome-linux', 'chrome'),
-          join(pwRoot, entry, 'chrome-linux64', 'chrome'),
-          join(pwRoot, entry, 'chrome-headless-shell-linux64', 'chrome-headless-shell'),
-          join(pwRoot, entry, 'chrome-linux', 'headless_shell'),
-        );
-      }
-    } catch {}
-  }
-  const candidates = [
-    process.env.CHROME_BIN,
-    ...pwCandidates,
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    '/usr/bin/google-chrome',
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-  ].filter((item): item is string => !!item);
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  const whichCmd = process.platform === 'win32' ? 'where.exe' : 'which';
-  for (const name of ['chrome', 'msedge', 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {
-    const res = Bun.spawnSync([whichCmd, name], { stdout: 'pipe', stderr: 'pipe' });
-    if (res.exitCode === 0) {
-      const line = new TextDecoder().decode(res.stdout).split(/\r?\n/)[0]?.trim();
-      if (line) return line;
-    }
-  }
-  throw new Error('No headless Chromium/Chrome/Edge binary found');
-}
-
 interface CdpBrowser {
   bin: string;
   proc: Bun.Subprocess;
@@ -150,6 +103,7 @@ interface CdpBrowser {
   close(): Promise<void>;
 }
 
+// jscpd:ignore-start -- multi-tab CdpBrowser exposes raw proc/killHard for socket-drop lifecycle testing while sharing SwiftShader launch flags
 async function launchCdpBrowser(profileDir: string): Promise<CdpBrowser> {
   const bin = findBrowserBinary();
   const isHeadlessShell = bin.includes('headless');
@@ -185,6 +139,7 @@ async function launchCdpBrowser(profileDir: string): Promise<CdpBrowser> {
       env: childEnv,
     },
   );
+  // jscpd:ignore-end
 
   try {
     const { proc, endpoint: wsUrl } = chrome;

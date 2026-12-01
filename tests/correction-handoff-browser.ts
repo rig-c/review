@@ -95,6 +95,7 @@ for(const path of toolPaths){
 }
 await writeFile(join(artifacts,'installed-tool-hashes.json'),JSON.stringify(installed,null,2));
 const partsManifest=JSON.parse(await readFile(join(bench,'node_modules/@rig-c/parts/package.json'),'utf8'));
+// jscpd:ignore-start -- stage1 browser suite shares non-first badge part injection setup with stage1-corrections-browser.ts
 if(versions.parts!==projectPackage.devDependencies['@rig-c/parts']||partsCompiler!==partsManifest.dependencies['@rig-c/core'])throw Error('CONFIG_LOADER_PIN_STALE: frozen-lockfile producer/compiler');
 console.log('FROZEN_PRODUCERS '+JSON.stringify({...versions,partsCompiler}));
 try{
@@ -106,6 +107,7 @@ try{
  await producer(['rig','--config',join(pkg,'config.json'),'--parts',join(pkg,'out'),'--out',join(pkg,'out/rig')]);
  await producer(['check','--rig',join(pkg,'out/rig'),'--parts',join(pkg,'out'),'--out',join(pkg,'out/check'),'--page-edges','free','--pack-shape','polygon']);
  await writeFile(join(pkg,'report.json'),JSON.stringify({spec:'rig-pose-report/1',animation:'idle',frameTimes:Array.from({length:25},(_,i)=>i/24)}));
+ // jscpd:ignore-end
  await writeFile(join(pkg,'review.json'),JSON.stringify({schema:'rig-review/1',id:'generated-draft',title:'Generated draft · structure evidence',revision:'1',model:'out/check/build/skeleton.model.json',producer:{config:'config.json',parts:'out'},authoring:[{label:'Authored sample clock',path:'report.json'}],animations:[{id:'idle'}]}));
  await writeFile(join(artifacts,'inspected-check.json'),await readFile(join(pkg,'out/check/check.json')));
  await writeFile(join(artifacts,'inspected-rig.json'),await readFile(join(pkg,'out/rig/rig.json')));await writeFile(join(artifacts,'inspected-model.json'),await readFile(join(pkg,'out/check/build/skeleton.model.json')));

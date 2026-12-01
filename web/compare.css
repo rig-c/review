@@ -7,6 +7,7 @@
 @media(max-width:1100px){.layout{grid-template-columns:minmax(0,1fr) 260px}aside{padding:var(--space-4) var(--space-3)}.stages{gap:var(--space-3);padding:var(--space-3) var(--space-3) 0;min-height:430px}.rig-viewport,.reference-viewport{min-height:380px;background:var(--rv-pane-lo)}.pane-head{padding:0 var(--space-2)}.pane-foot{padding:0 var(--space-2)}}
 @media(max-width:850px){.layout{grid-template-columns:1fr}aside{border-left:0;border-top:1px solid var(--border);display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3) var(--space-6);padding:var(--space-5) var(--space-4)}aside>.eyebrow,aside>label,aside>select{grid-column:1/-1}.feedback-form,.provenance{margin-top:0}.feedback-form{padding-top:0;border-top:0}.actions{margin-left:0}.rig-viewport,.reference-viewport{min-height:420px;background:var(--rv-pane-lo)}}
 @media(max-width:550px){header{gap:var(--space-3);padding:var(--space-3)}.stages{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3)}.pane:first-child{grid-column:1/-1}.reference-viewport{min-height:240px}.rig-viewport{min-height:365px;background-color:var(--rv-pane-lo)}.pane-head{padding:0 var(--space-2)}.pane-foot{font-size:var(--font-size-meta)}aside{display:block;padding:var(--space-5) var(--space-4)}.feedback-form{margin-top:var(--space-6);padding-top:var(--space-5);border-top:1px solid var(--border)}.toolbar{padding:var(--space-2) var(--space-3)}.transport{padding:var(--space-3);gap:var(--space-3)}.transport input[type=range]{min-width:130px}.transport input[type=number]{width:84px}.provenance{margin-top:var(--space-5)}footer{padding:0 var(--space-4);gap:var(--space-4)}}
+/* jscpd:ignore-start -- shared stage and control rules mirrored with styles.css until two-sheet serving is unified */
 @media(pointer:coarse){button{min-height:44px;padding:0 var(--space-3);line-height:14px;height:var(--control-height)}input,select{font-size:var(--font-size-headline)}.row button{min-width:38px;height:var(--control-height);padding:0 var(--space-2)}}
 
 /* Inspection layout is bounded independently of pane content and review forms. */
@@ -30,6 +31,7 @@
 input::placeholder,textarea::placeholder{color:var(--fg-muted)}
 
 :focus-visible{outline-color:var(--rv-focus)}
+/* jscpd:ignore-end */
 /* Source pixels retain their original color; the neutral stage stays dark in both themes. */
 
 #stage-layout{grid-template-columns:repeat(3,minmax(0,1fr))}#stage-layout[data-orientation=vertical]{grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(3,minmax(0,1fr))}
@@ -50,6 +52,7 @@ main{min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .inspector-heading button{height:var(--control-compact);padding:0 var(--space-3);font-size:var(--font-size-compact)}
 .inspector-heading button[aria-selected=true]{background:var(--rv-pressed-bg);color:var(--rv-pressed-fg);border-color:var(--rv-pressed-border)}
 .inspector-body{flex:1;min-height:0;overflow:hidden}
+/* jscpd:ignore-start -- shared inspector tabpanel rules mirrored with styles.css until two-sheet serving is unified */
 .inspector-body>[role=tabpanel]{height:100%;overflow:auto;min-height:0;padding:var(--space-3) var(--space-4)}
 .inspector .inspection-controls{padding:0;border:0;background:transparent}
 .inspector .provenance{margin-top:var(--space-3)}
@@ -65,6 +68,7 @@ main{min-height:0;overflow:hidden;display:flex;flex-direction:column}
 #inspector-rig #part-set{max-width:190px}
 #inspector-playback #motion-tools{display:flex;gap:var(--space-2);flex-wrap:wrap}
 #inspector-playback .tool{width:auto}
+/* jscpd:ignore-end */
 
 @media(max-width:780px){.layout{grid-template-columns:130px minmax(0,1fr)!important}.inspector{height:36dvh}.stage-meta{padding:var(--space-2) var(--space-3) 0}.stage-footer{padding:0 var(--space-4)}.inspector-heading>.hint{display:none}}
 @media(max-width:540px){.layout{grid-template-columns:minmax(0,1fr)!important}.left-panel{display:block;padding:var(--space-3);font-size:var(--font-size-meta)}.layout{grid-template-columns:105px minmax(0,1fr)!important}.topbar,header{padding:var(--space-2) var(--space-3);gap:var(--space-2)}.topbar .brand,header .brand{font-size:var(--font-size-title)}.top-actions,.actions{gap:var(--space-1)}.top-actions button,.actions button{padding:0 var(--space-2);font-size:var(--font-size-meta);height:var(--control-compact)}.workspaces button{height:var(--control-height);padding:0 var(--space-3)}.inspector{height:40dvh;min-height:150px}.inspector-heading{gap:var(--space-3);padding:var(--space-2) 0}.inspector-heading button{height:var(--control-compact);padding:0 var(--space-3);font-size:var(--font-size-compact)}.stage-footer{display:none}}
@@ -123,6 +127,7 @@ body{display:grid;grid-template-rows:auto minmax(0,1fr) auto}.layout{grid-templa
 .workspace-drawer>.inspector{flex:1;height:auto!important;min-height:0!important;max-height:none;overflow:hidden}
 
 @media(pointer:coarse){.workspace-separator::after{inset:0 -7px}.workspace-inspectorHeight::after{inset:-7px 0}.workspace-drawer-triggers button{min-height:40px}}
+/* jscpd:ignore-start -- shared turn-pad and stage-comment rules mirrored with styles.css until two-sheet serving is unified */
 #stage-layout[data-panes="1"]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 
 /* Model-bound inspection dials; stage and Inspector remain separate. */
@@ -137,6 +142,7 @@ body{display:grid;grid-template-rows:auto minmax(0,1fr) auto}.layout{grid-templa
 
 /* Source-bound stage comments; the layer never intercepts ordinary inspection. */
 main{position:relative}.viewbar,.toolbar{anchor-name:--stage-comment-bar}#stage-comment{white-space:nowrap;flex:none}#stage-comment-refusal{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.stage-comment-refusal-note{display:block;margin-top:var(--space-1);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--font-size-meta);color:var(--fg-muted)}.stage-comment-mode{cursor:crosshair}.stage-comment-mode video{pointer-events:none}.stage-comment-layer{position:absolute;inset:0;pointer-events:none;z-index:20;overflow:hidden}.stage-comment-region{position:absolute;border:2px solid var(--link);pointer-events:none}.stage-comment-pin{position:absolute;transform:translate(-50%,-50%);border-radius:50%;background:var(--link);color:var(--btn-fg);pointer-events:auto;height:var(--control-compact);min-width:var(--control-compact);padding:0 var(--space-1);font-family:var(--font-mono);font-variant-numeric:tabular-nums}.stage-comment-composer{position:absolute;z-index:30;width:286px;padding:var(--space-3);background:var(--rv-panel);border:1px solid var(--link);border-radius:var(--radius);box-shadow:0 4px 20px var(--rv-backdrop)}.stage-comment-composer input{width:100%}.stage-comment-composer small{display:block;margin-top:var(--space-2);color:var(--fg-muted)}.stage-comment-composer p{color:var(--fail);margin:var(--space-1) 0}.stage-comment-list{position:absolute;position-anchor:--stage-comment-bar;z-index:40;right:8px;top:calc(anchor(bottom,50px) + 5px);width:310px;max-width:90%;max-height:60%;overflow:auto;background:var(--rv-panel);border:1px solid var(--border-strong);padding:var(--space-3);border-radius:var(--radius)}.stage-comment-item{padding:var(--space-2) 0;border-bottom:1px solid var(--border)}.stage-comment-item>button:first-child{display:block;width:100%;text-align:left;overflow-wrap:anywhere}.stage-comment-item span{display:block;color:var(--fg-muted)}
+/* jscpd:ignore-end */
 
 /* Top mode switch and picked-build Setup/Animate panels (#234). */
 .workspace-act-row{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-3);min-width:0;border-bottom:1px solid var(--border);background:var(--active-bg);padding:var(--space-3) var(--space-6)}
@@ -221,6 +227,7 @@ main{position:relative}.viewbar,.toolbar{anchor-name:--stage-comment-bar}#stage-
 .animation-key-title{font:var(--font-weight-emphasis) var(--font-size-meta) var(--font-mono);color:var(--fg-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:84px;flex:0 1 auto}
 .animation-key-channels{display:inline-flex;align-items:center;gap:var(--space-2);flex:none}
 .animation-key-empty{margin:0;white-space:normal;overflow-wrap:anywhere;text-overflow:clip;font-size:var(--font-size-meta);min-width:0;flex:1 1 auto;line-height:12px}
+/* jscpd:ignore-start -- shared dopesheet, curve-editor and density rules mirrored with styles.css until two-sheet serving is unified */
 .animation-lanes{position:relative;overflow:auto;height:186px;min-height:88px;max-height:560px;border:1px solid var(--border);border-radius:0;background:var(--code-bg);overscroll-behavior:contain;user-select:none;-webkit-user-select:none}
 .animation-ruler{position:sticky;top:0;z-index:6;display:grid;grid-template-columns:190px minmax(340px,1fr);height:20px;min-height:20px;align-items:center;background:var(--rv-bar);border-bottom:1px solid var(--border-strong);user-select:none;-webkit-user-select:none}
 .animation-ruler-corner{position:sticky;left:0;z-index:7;display:flex;align-items:center;height:100%;padding:0 var(--space-2);background:var(--rv-bar);border-right:1px solid var(--border)}
@@ -297,3 +304,4 @@ main{position:relative}.viewbar,.toolbar{anchor-name:--stage-comment-bar}#stage-
 .interview-question[data-answered]::before{margin-right:var(--space-1)}
 .animation-zoom-buttons button[aria-pressed=true],.animation-pose-buttons button[aria-pressed=true]{background:var(--rv-control)}
 .animation-zoom-buttons button[aria-pressed=true]:hover,.animation-pose-buttons button[aria-pressed=true]:hover{background:var(--rv-control-hover)}
+/* jscpd:ignore-end */

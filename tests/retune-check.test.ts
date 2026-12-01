@@ -54,6 +54,7 @@ async function fixture(mode:string,version:string){
  await writeFile(join(pkg,'rig/config.json'),JSON.stringify(config,null,1));await writeFile(join(pkg,'rig/out/parts.json'),'{}');
  // The inspected rig carries a repair the config does not state: the baseline does not reproduce, so damping routes to retune.
  await writeFile(join(rig,'rig.json'),JSON.stringify({bones:config.bones,constraints:config.constraints,repaired:true}));
+ // jscpd:ignore-start -- synthetic fake-rig-parts/rigc node_modules bin layout mirrors remesh-check.test.ts rebuild fixture
  await writeFile(join(rig,'motion.json'),'{"animations":{"idle":{}}}');await writeFile(join(rig,'mesh_report.json'),'{"parts":{}}');await writeFile(join(rig,'images','topwear.png'),'png-topwear');
  await writeFile(join(pkg,'motion.json'),'{}');
  const bin=join(root,'node_modules/@rig-c/parts/bin');
@@ -70,6 +71,7 @@ async function settle(base:string,started:Response):Promise<PatchJobView&{error?
 /** One retune Apply of damping 0.6 under `mode`: the settled job, how many times check ran, and the scratch root's entries. */
 async function applyDamping(mode:string,version='1.49.1'){
  const {root,pkg,state,checkRuns}=await fixture(mode,version);
+ // jscpd:ignore-end
  const p=await loadReview(pkg),server=await startServer(p,{port:0,stateDir:state,cwd:root}),base=`http://127.0.0.1:${server.port}`;
  try{
   let status=await (await fetch(base+'/api/rebuild')).json() as {inputs:{configHash:string};baseline:{status:string}};

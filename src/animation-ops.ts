@@ -1781,6 +1781,16 @@ function coalesceSetKeyValueOp(
   };
 }
 
+function groupSelectionsByTrack(selections: ReadonlyArray<{ track: number; key: number }>): Map<number, number[]> {
+  const byTrack = new Map<number, number[]>();
+  for (const sel of selections) {
+    const arr = byTrack.get(sel.track) ?? [];
+    if (arr.length === 0) byTrack.set(sel.track, arr);
+    if (!arr.includes(sel.key)) arr.push(sel.key);
+  }
+  return byTrack;
+}
+
 /**
  * Stateful builder over an immutable base `animations_from` text.
  * Supports applying, coalescing, undoing, and reverting edits while guaranteeing
@@ -2005,15 +2015,7 @@ export class AnimationOpBuilder {
     if (selections.length === 0 || deltaTime === 0) {
       return { text: this.currentText, changedSpans: [] };
     }
-    const byTrack = new Map<number, number[]>();
-    for (const sel of selections) {
-      let arr = byTrack.get(sel.track);
-      if (!arr) {
-        arr = [];
-        byTrack.set(sel.track, arr);
-      }
-      if (!arr.includes(sel.key)) arr.push(sel.key);
-    }
+    const byTrack = groupSelectionsByTrack(selections);
     const totalSelected = [...byTrack.values()].reduce((acc, a) => acc + a.length, 0);
     if (totalSelected > MAX_ANIMATION_OPS) {
       throw new Error(
@@ -2130,15 +2132,7 @@ export class AnimationOpBuilder {
     if (selections.length === 0) {
       return { text: this.currentText, changedSpans: [] };
     }
-    const byTrack = new Map<number, number[]>();
-    for (const sel of selections) {
-      let arr = byTrack.get(sel.track);
-      if (!arr) {
-        arr = [];
-        byTrack.set(sel.track, arr);
-      }
-      if (!arr.includes(sel.key)) arr.push(sel.key);
-    }
+    const byTrack = groupSelectionsByTrack(selections);
     const sortedTracks = [...byTrack.keys()].sort((a, b) => a - b);
     let totalSelected = 0;
     for (const track of sortedTracks) {

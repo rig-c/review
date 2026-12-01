@@ -227,6 +227,7 @@ export const markedFeedback = {
         "frame": null,
         "animation": null,
         "interval": null,
+        // jscpd:ignore-start -- literal frozen historical rig-review-comment/1 payload fixture (frame-indexed vs time-only comment entries)
         "comment": {
           "schema": "rig-review-comment/1",
           "mode": "animate",
@@ -329,6 +330,7 @@ export const markedFeedback = {
             "reason": "frame is unavailable: no explicit producer frame index at this time (COMMENT_FRAME_UNAVAILABLE)"
           }
         }
+        // jscpd:ignore-end
       }
     }
   ]

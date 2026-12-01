@@ -359,6 +359,7 @@ export function parseJobRequest(
         return { ...mutation, verb: 'close', reason: jobText(item.reason, 1024) };
     }
   }
+  // jscpd:ignore-start -- v1/v2 JOB_API_SCHEMA branch mirrors v3 dispatch above while narrowing its own literal schema union
   const base = { schema: JOB_API_SCHEMA, jobId: jobId(item.jobId), requestId: jobId(item.requestId) };
   if (verb === 'next') {
     jobObject(item, ['schema', 'jobId', 'requestId', 'verb', 'after', 'waitMs']);
@@ -372,6 +373,7 @@ export function parseJobRequest(
   switch (verb) {
     case 'publish': {
       jobObject(item, ['schema', 'jobId', 'requestId', 'verb', 'expectedGeneration', 'idempotencyKey', 'result', 'freeze']);
+      // jscpd:ignore-end
       const result = jobObject(item.result, ['path', 'selector']);
       const freeze = jobObject(item.freeze, ['kind', 'holdId', 'record']);
       if (freeze.kind !== 'producer-held') throw new JobError('JOB_FREEZE_REQUIRED');
