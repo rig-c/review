@@ -8,8 +8,6 @@ import {seedPartsVerdictFixture} from './helpers/parts-verdict-fixture.ts';
 import {loadReview} from '../src/manifest.ts';
 import {loadPartsView,readVerdict} from '../src/parts-view.ts';
 import {stageDraftRefusals,stagePartsRoutes} from '../src/stage-parts.ts';
-import {enCatalog} from '../web/catalog-en.ts';
-import {koCatalog} from '../web/catalog-ko.ts';
 import {chestPartFields,chestSeed,chestStatusForPart,seedFields,seedLandmarks,designatedRegions} from '../web/rebuild-client.ts';
 
 test('two chest parts keep independent row, landmark and kept-region seeds; the global seed is a negative control',()=>{

@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import { patchSha256, patchText, type ConfigPatch } from '../src/config-patch.ts';
 import { projectPartsDescription, projectSessionCorrection } from '../src/correction-handoff.ts';
 import type { AppliedAnimation, AppliedPatch } from '../src/applied-context.ts';
-import type { PartsVerdict } from '../src/parts-view.ts';
 import type { Feedback, ReviewSession } from '../src/session.ts';
 import { loadReview } from '../src/manifest.ts';
 import { hasStageComment } from '../src/stage-comment.ts';

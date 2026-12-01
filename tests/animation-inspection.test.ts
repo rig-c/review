@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {RigPlayer} from '@rig-c/play';
 import {loadSetupAssets,setupRoot} from './helpers/setup-mesh.ts';
-import {boneHierarchy,channelSegments,evaluateBoneLocals,filterTracks,readAnimationInspection,CHANNELS,type AnimationInspection,type LocalProperty} from '../src/animation-inspection.ts';
+import { boneHierarchy, channelSegments, evaluateBoneLocals, filterTracks, readAnimationInspection, CHANNELS, type AnimationInspection } from '../src/animation-inspection.ts';
 import type {AnimationSideState} from '../web/animation-inspection.ts';
 import {InspectionSelection} from '../web/inspection-selection.ts';
 import {inspectionControl,properties,bytes,fixedTimes,matrixAnimations,recognizedCases} from './helpers/animation-inspection.ts';

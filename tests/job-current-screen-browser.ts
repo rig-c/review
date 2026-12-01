@@ -12,7 +12,6 @@ import {writeComparisonPackage} from './helpers/parts-comparison-package.ts';
 import {launchCdpSession, type InputCdpSession} from './parts-explorer-browser.ts';
 
 type OutputKind = 'parts' | 'rig' | 'direction';
-type Language = 'en' | 'ko';
 type Side = 'current' | 'numbered';
 
 const at = Bun.argv.indexOf('--out');

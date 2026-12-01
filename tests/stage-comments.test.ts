@@ -2,7 +2,7 @@ import {boxesIntersect} from '../web/label-placement.ts';
 import {rigWorkspaceMarkup,sharedCommentMarkup} from '../src/compare-html.ts';
 import {compareWorkspaceMarkup} from '../web/compare-markup.ts';
 import {expect,test} from 'bun:test';
-import {readFile,readdir} from 'node:fs/promises';
+import { readFile, readdir, mkdir, mkdtemp, writeFile, readFile as read, rm } from 'node:fs/promises';
 test('Comment is visible as one control on both stage toolbars with no reference to the removed list-toggle id',async()=>{
  const removedId='stage-comment-'+'list-toggle';
  for(const markup of [rigWorkspaceMarkup,compareWorkspaceMarkup])expect(markup).toContain('data-workspace-comment');
@@ -20,7 +20,6 @@ test('Comment is visible as one control on both stage toolbars with no reference
 });
 
 import {drawnSlots,projectMark,unprojectMark,region,parseStageComment} from '../src/stage-comment.ts';
-import type {PosedFrame} from '@rig-c/play';
 const row=(slot:string,z:number,vertices:number[],triangles=[0,1,2],clip?:any)=>({kind:'mesh' as const,slot,z,vertices,triangles,uvs:vertices.map(()=>0),page:'p',pma:false,sequence:0,tint:[1,1,1,1] as [number,number,number,number],blend:'Normal' as const,...(clip?{clip}:{})});
 test('drawn triangle oracle excludes a box-overlap false positive, clip holes and transparent rows; nearest is last drawn',()=>{
  const back=row('back',0,[0,0,10,0,0,10]),front=row('front',5,[0,0,10,0,0,10]),alpha={...row('transparent',8,[0,0,10,0,0,10]),tint:[1,1,1,0] as [number,number,number,number]};
@@ -43,12 +42,11 @@ test('world/image marks roundtrip exact per-pane camera after independent zoom a
 });
 
 import {createHash} from 'node:crypto';
-import {mkdir,mkdtemp,writeFile,readFile as read,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {loadReview} from '../src/manifest.ts';
 import {freshSession,parseSession,saveSession,readSession,validatePackageFeedback} from '../src/session.ts';
-import {saveCommentCrops,commentCropPaths} from '../src/comment-crops.ts';
+import { commentCropPaths, validateCommentCrop } from '../src/comment-crops.ts';
 import {feedbackWithCommentGroups,formatFeedbackIssues} from '../src/feedback-export.ts';
 test('derived mode groups reference every canonical comment once and Markdown puts evidence under each mode heading',async()=>{
  const root=await mkdtemp(join(tmpdir(),'comment-mode-export-'));try{
@@ -228,7 +226,7 @@ test('single reference comments bind the selected declared/explicit reference ha
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
-import {deflateSync} from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
 function largePng():Buffer {
  const width=190,height=190,raw=Buffer.alloc(height*(1+4*width));let seed=123456789;for(let y=0;y<height;y++)for(let x=0;x<width*4;x++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;raw[y*(1+4*width)+1+x]=seed>>>24;}
  const chunk=(kind:string,data:Buffer)=>{const body=Buffer.concat([Buffer.from(kind),data]);let crc=0xffffffff;for(const n of body){crc^=n;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}const start=Buffer.alloc(4),end=Buffer.alloc(4);start.writeUInt32BE(data.length);end.writeUInt32BE((crc^0xffffffff)>>>0);return Buffer.concat([start,body,end]);};const header=Buffer.alloc(13);header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=6;return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),chunk('IDAT',deflateSync(raw,{level:0})),chunk('IEND',Buffer.alloc(0))]);
@@ -246,8 +244,6 @@ test('actual CLI exports a large crop as openable path/hash/dimensions without b
 });
 
 import {createCanvas} from '@napi-rs/canvas';
-import {inflateSync} from 'node:zlib';
-import {validateCommentCrop} from '../src/comment-crops.ts';
 import {InspectionDraftStore,recoverSession,sessionFingerprint,parseBookmark,type InspectionBookmark,type LocalInspectionDraft} from '../web/inspection-persistence.ts';
 
 function realCanvasNode(width=100,height=100){

@@ -12,7 +12,6 @@ import {createJobFormDrafts,createJobFormHelpers,formFor,jobPublicationRoutes,pr
 import {JOB_API_V3_SCHEMA,jobRawActMediaType,type ActV3,type DisplayPublicationV3,type JobFileIdentity,type PendingAskV3,type RecordSignoffStage,type UISubmissionV3} from '../src/job-contract.ts';
 import {optionSetsJobFixture,recordScreenDom,recordScreenFixture} from './helpers/job-record-screen-fixture.ts';
 import {seedHistoricalPicksAct} from './helpers/historical-picks-act.ts';
-import type {JobError} from '../src/job-store.ts';
 import {rigPictureCases,SYNTHETIC_RIG_MODEL,SYNTHETIC_RIG_PAGE,SYNTHETIC_RIG_ROOT,type PostPictureCase} from './helpers/job-record-fixture.ts';
 
 // #1229: checkpoint forms retired; default record screen harness exercises active interview-picks forms.
@@ -387,7 +386,7 @@ for(const absence of ['absent','invalid','limit','no-issue','no-projection'] as 
   const prepared=await h.screen.prepare(h.f.display,new AbortController().signal),inspection=prepared!.record!.inspection;
   const plan=h.f.ask.source.plan!;
   const original=inspection.metadata.planText!;if(original.status!=='projected')throw new Error('Expected projected fixture');
-  inspection.metadata.planText=absence==='no-projection'?undefined:{...original,steps:original.steps.map((row,index)=>{const {does,issues,...rest}=row;return {...rest,rests_on:[plan.steps[1-index]!.id],issues:[...issues.filter(issue=>!['does','rests_on'].includes(issue.field)),...absence==='no-issue'?[]:[{field:'does' as const,reason:absence as 'absent'|'invalid'|'limit'}]]};})};
+  inspection.metadata.planText=absence==='no-projection'?undefined:{...original,steps:original.steps.map((row,index)=>{const {does: _does,issues,...rest}=row;return {...rest,rests_on:[plan.steps[1-index]!.id],issues:[...issues.filter(issue=>!['does','rests_on'].includes(issue.field)),...absence==='no-issue'?[]:[{field:'does' as const,reason:absence as 'absent'|'invalid'|'limit'}]]};})};
   const node=((tag:string,key?:string)=>{const element=h.dom.document.createElement(tag);if(key){element.dataset.jobText=key;element.textContent=i18n.t(key);}return element;}) as JobFormDependencies['node'];
   const helpers=createJobFormHelpers(node,i18n.t),list=helpers.planTextList(plan,inspection.metadata.planText),container=h.dom.document.createElement('div');container.append(list);
   const source=await readFile(new URL('../web/job-session.ts',import.meta.url),'utf8'),subscription=source.split('\n').find(line=>line.includes('const localize=i18n.onLanguageChange('))!;

@@ -49,7 +49,7 @@ async function run(lang: 'en' | 'ko') {
   const page = await launchCdpSession(await mkdtemp(join(tmpdir(), 'review-1226-')), {sendDeadlineMs: 20_000,
     onEvent(event, send) {if (event.sessionId) control = send;}});
   try {
-    const publication = await fixture.publish('rig', 'rig');
+    await fixture.publish('rig', 'rig');
     const url = new URL(fixture.host.ownerUrl); url.searchParams.set('lang', lang);
     await page.setViewport(1440, 900);
     await page.goto(url.href);
@@ -209,9 +209,7 @@ async function runScreen(screen: Screen, lang: 'en' | 'ko') {
       return {ok: true as const, value: act as never};
     };
   }
-  let control: ((method: string, params?: Record<string, unknown>) => Promise<unknown>) | undefined;
-  const page = await launchCdpSession(await mkdtemp(join(tmpdir(), 'review-1242-')), {sendDeadlineMs: 20_000,
-    onEvent(event, send) {if (event.sessionId) control = send;}});
+  const page = await launchCdpSession(await mkdtemp(join(tmpdir(), 'review-1242-')), {sendDeadlineMs: 20_000});
   try {
     if (scripted) await scripted.publish(screen as 'direction' | 'parts', screen);
     const url = new URL(scripted ? scripted.host.ownerUrl : record!.ownerUrl); url.searchParams.set('lang', lang);

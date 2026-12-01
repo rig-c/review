@@ -1,7 +1,7 @@
 import {CameraNode,openCompareCamera} from './helpers/compare-camera-687.ts';
 import {createRigViewControls} from './helpers/rig-view-controls.ts';
-import {createViewControls} from '../web/view-controls.ts';
-import {rigWorkspaceMarkup,rigReviewDialogMarkup,rigLayerControlsMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/compare-html.ts';
+import { createViewControls, labelledControl, actionButton, stageOrientation, syncStageLayout, panCenter, idleAvailable, initialIdleAnimation, themePreference, automaticIdlePreview, idlePreviewOnOpen, bookmarkCameraKept, bindLayerShortcuts, describeLayerToggles, layerShortcuts, textEntryFocused } from '../web/view-controls.ts';
+import { rigWorkspaceMarkup, rigLayerControlsMarkup } from '../src/compare-html.ts';
 import {createViewportController,createViewportState} from '../web/viewport-controller.ts';
 import {createRigViewportProvider,type RigViewportHost} from '../web/rig-viewport-provider.ts';
 import type {ModelAssets,PoseBounds,PosedFrame,RigPlayer,SlotFilter} from '@rig-c/play';
@@ -9,7 +9,6 @@ import {singleCameraWiring} from './helpers/viewport-387-wiring.ts';
 import {cameraFrame,cameraSignature,cameraFromSignature,assertCameraView,boundsFitSignature,dragSignature,zoomSignature} from '../web/camera-view.ts';
 import {initialReviewSelection} from '../src/open-selection.ts';
 import {test,expect} from 'bun:test';
-import {labelledControl,actionButton,stageOrientation,syncStageLayout,panCenter,idleAvailable,initialIdleAnimation,themePreference,automaticIdlePreview,idlePreviewOnOpen,bookmarkCameraKept} from '../web/view-controls.ts';
 test('orientation follows available center rectangle, with stable square tie',()=>{expect(stageOrientation(900,600)).toBe('horizontal');expect(stageOrientation(600,900)).toBe('vertical');expect(stageOrientation(600,600)).toBe('horizontal');});
 test('pan preserves coordinate signs and scales independently of pose time',()=>{expect(panCenter({x:10,y:20},40,20,2,'world')).toEqual({x:-10,y:30});expect(panCenter({x:10,y:20},40,20,2,'image')).toEqual({x:-10,y:10});expect(panCenter({x:10,y:20},40,20,4,'world')).toEqual({x:0,y:25});expect(()=>panCenter({x:0,y:0},1,1,0,'world')).toThrow('positive scale');});
 test('only actual exact idle can preview; explicit inspection wins startup',()=>{expect(idleAvailable(['idle','walk'],'walk')).toBe(false);expect(idleAvailable(['idle_variant'],'idle')).toBe(false);expect(idleAvailable(['idle'],'idle')).toBe(true);expect(initialIdleAnimation(['walk','idle'],'walk',false)).toBe('idle');expect(initialIdleAnimation(['walk','idle'],'walk',true)).toBe('walk');expect(initialIdleAnimation(['walk'],'walk',false)).toBe('walk');expect(initialIdleAnimation([],null,false)).toBe(null);});
@@ -192,7 +191,7 @@ test('a report marker selects its declared bone or slot in the existing rig sele
 
 test('synchronous aspect refresh uses the same stable orientation as resize observation',()=>{const area={clientWidth:628,clientHeight:789,dataset:{orientation:'horizontal'}};expect(syncStageLayout(area)).toBe(true);expect(area.dataset.orientation).toBe('vertical');expect(syncStageLayout(area)).toBe(false);area.clientWidth=900;expect(syncStageLayout(area)).toBe(true);expect(area.dataset.orientation).toBe('horizontal');});
 
-import {numericCamera,restoredZoom,restoreTransaction} from '../web/inspection-persistence.ts';
+import { numericCamera, restoredZoom } from '../web/inspection-persistence.ts';
 test('actual compare camera adapters keep A/B/reference independent OFF, synchronize ON and restore divergent legacy regions',async()=>{
  const app=await openCompareCamera();
  app.pan('reference',60,120);for(const target of ['a','b']){expect(app.signature(target).pan.x).toBeCloseTo(.2,12);expect(app.signature(target).pan.y).toBeCloseTo(.15,12);}expect(app.state().scales.a).not.toBe(app.state().scales.b);
@@ -253,7 +252,6 @@ test('a header toggle that is itself the section selector uses aria-pressed and 
  expect(panels.map(p=>p.hidden)).toEqual([true,false]);expect(toggles.map(t=>t.tabIndex)).toEqual([-7,-7]);expect(toggles.every(t=>t.onkeydown===undefined)).toBe(true);expect(changes).toBe(1);
 });
 
-import {bindLayerShortcuts,describeLayerToggles,layerShortcuts,textEntryFocused} from '../web/view-controls.ts';
 /** A focusable element whose `closest` answers like the browser for the selectors the guard asks. */
 function focusTarget(kind:'text'|'search'|'number'|'textarea'|'select'|'editable'|'checkbox'|'button'|'stage'){
  const input=['text','search','number','checkbox'].includes(kind)?{type:kind}:null;

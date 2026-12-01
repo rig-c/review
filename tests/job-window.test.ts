@@ -1,11 +1,10 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, afterEach } from 'bun:test';
 import {partsIssueComments} from '../src/feedback-export.ts';
-import {prepareJobInspection, resolveJobPanels, jobPartsPainting, type JobInspectionMetadataV3, createJobWindow, createJobReferenceSelection, prepareJobForms, jobPublicationRoutes, jobWindowAccess, jobWindowEvents, startJobWindowEvents, jobWindowRefusal, jobSubmissionRefusal, type JobWindowState } from '../web/job-session.ts';
-import { JOB_COMMENT_ONLY_ACT_SCHEMA, JOB_RECORD_ACT_SCHEMA, type DisplayPublicationV3, type JobDisplayPublication, type JobDisplayReceipt, type JobProgressLineV3, type JobResult, type JobModelSourceBinding, type PendingAskV3, type UISubmissionV3, type ActV3, type JobPartsVerdictAct, type RecordAct } from '../src/job-contract.ts';
-import { buildRecordSource, parseRecordAct, parseRecordPublishedContext, parseRecordSource, recordInstanceKey } from '../src/job-api.ts';
-import { createJobWindowFixture, fixturePublication, fixtureAct } from './helpers/job-window-fixture.ts';
-import {t} from '../web/i18n.ts';
-import {scriptedJobWindowFixture} from './helpers/job-window-fixture.ts';
+import { prepareJobInspection, resolveJobPanels, jobPartsPainting, type JobInspectionMetadataV3, createJobWindow, createJobReferenceSelection, prepareJobForms, jobPublicationRoutes, jobWindowAccess, jobWindowEvents, startJobWindowEvents, jobWindowRefusal, jobSubmissionRefusal, type JobWindowState, type JobPreparedInspection } from '../web/job-session.ts';
+import { JOB_COMMENT_ONLY_ACT_SCHEMA, type DisplayPublicationV3, type JobDisplayReceipt, type JobProgressLineV3, type JobResult, type JobModelSourceBinding, type PendingAskV3, type ActV3, type JobPartsVerdictAct } from '../src/job-contract.ts';
+import { buildRecordSource } from '../src/job-api.ts';
+import { createJobWindowFixture, fixturePublication, fixtureAct, scriptedJobWindowFixture, realJobWindowFixture } from './helpers/job-window-fixture.ts';
+import { t, checkWebHardcodedStrings } from '../web/i18n.ts';
 import {seedHistoricalVerdictAsk} from './helpers/historical-verdict-ask.ts';
 
 test('C4 panel parser shares one browser-safe implementation with manifest compatibility exports', async () => {
@@ -449,7 +448,7 @@ describe('job window on the frozen host ports', () => {
         expect(h.fixture.submissions).toHaveLength(0);
     });
 });
-import { createJobFront } from '../src/job-front.ts';
+import { createJobFront, startJobHost, type JobHostOptions } from '../src/job-front.ts';
 function frontHarness() {
     const fixture = createJobWindowFixture();
     const front = createJobFront({ origin: 'http://127.0.0.1:4318',
@@ -696,11 +695,10 @@ test('a route descriptor with changed plan or referenced parts refuses despite e
         expect(h.fixture.acknowledgments).toHaveLength(1);
     }
 });
-import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {syntheticCheckpointEvidence} from './job-checkpoint-evidence-browser.ts';
 import {createSyntheticPlanRecordWorkspace} from './helpers/job-record-fixture.ts';
-import { checkWebHardcodedStrings } from '../web/i18n.ts';
 test('the new job web module passes the existing i18n scanner without exemptions', async () => {
     const content = await readFile(new URL('../web/job-session.ts', import.meta.url), 'utf8');
     const result = checkWebHardcodedStrings([{ path: 'web/job-session.ts', content }], { exemptions: [] });
@@ -838,12 +836,8 @@ describe('C2 and #1229 retired checkpoint form refusal', () => {
     });
 });
 
-import {afterEach} from 'bun:test';
-import {realJobWindowFixture} from './helpers/job-window-fixture.ts';
-import {startJobHost, type JobHostOptions} from '../src/job-front.ts';
 import {jobFixture, jobInputHashes} from './helpers/job-api-fixture.ts';
 import {join} from 'node:path';
-import {writeFile} from 'node:fs/promises';
 const realWindows: Awaited<ReturnType<typeof realJobWindowFixture>>[] = [];
 afterEach(async () => {for (const fixture of realWindows.splice(0)) await fixture.close();});
 async function realWindow(options?: Parameters<typeof realJobWindowFixture>[0]) {
@@ -1069,7 +1063,7 @@ describe('declared managed host hook identities', () => {
     test('a separate process reuses equal declared IDs and refuses either changed ID', async () => {
         const f = await startDeclared();
         try {
-            const {readPublished, installWriterBinding, ...data} = f.options;
+            const {readPublished: _readPublished, installWriterBinding: _installWriterBinding, ...data} = f.options;
             for (const changed of [{}, {readerId: 'cross-process-reader/2'}, {bindingId: 'cross-process-binding/2'}]) {
                 const options = {...data, ...changed};
                 const program = `import {startJobHost} from ${JSON.stringify(new URL('../src/job-front.ts', import.meta.url).href)};
@@ -1294,7 +1288,7 @@ describe('standalone event subscription lifetime', () => {
         const progressAfter: (string | undefined)[] = [];
         let active = 0, maximumActive = 0, disconnected = 0;
         const encoder = new TextEncoder();
-        const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const fetcher = (async (input: RequestInfo | URL, _init?: RequestInit) => {
             requests.push(new URL(String(input), 'http://127.0.0.1:4318').searchParams.get('after'));
             active++; maximumActive = Math.max(maximumActive, active);
             const first = requests.length === 1;
@@ -1853,26 +1847,15 @@ describe('standalone event subscription lifetime', () => {
     });
 });
 
-import type {RigPlayer} from '@rig-c/play';
-import {createViewportController, createViewportState} from '../web/viewport-controller.ts';
-import {createRigViewportProvider} from '../web/rig-viewport-provider.ts';
-import {mountViewportPair} from '../web/viewport-pair.ts';
-import * as i18nModule from '../web/i18n.ts';
-import {createJobRigScreen, isJobRigScreen} from '../web/job-rig-screen.ts';
+import { createJobRigScreen } from '../web/job-rig-screen.ts';
 import {rigHost, setRigHost} from '../web/rig-host.ts';
 import {enCatalog} from '../web/catalog-en.ts';
 import {koCatalog} from '../web/catalog-ko.ts';
-import {advancePlayback} from '../web/playback-clock.ts';
-import {parseControlPart, parsePartIdentity, type ControlPart} from '../src/control.ts';
 import {parseManifest} from '../src/manifest.ts';
-import type {JobPreparedInspection} from '../web/job-session.ts';
-import {RigOverlays} from '../web/rig-overlays.ts';
-import {inspectionViewSwitch,labelledControl, createViewControls, bindLayerShortcuts, describeLayerToggles, layerShortcuts, createRigLayerControls} from '../web/view-controls.ts';
-import {mountWorkspaceShell} from '../web/workspace-ui.ts';
-import {SENTINELS} from '../web/parts-render.ts';
-import {JOB_PLAN_TEXT_FIELDS, type JobPlanTextProjection} from '../src/job-contract.ts';
 
 describe('#559 continuous Rig motion transport and job forms', () => {
+    // @ts-expect-error Extracted from source text by tests/helpers/job-record-screen-fixture.ts:162
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Extracted from source text by tests/helpers/job-record-screen-fixture.ts:162
     class RuntimeDomNode {
         id = '';
         className = '';

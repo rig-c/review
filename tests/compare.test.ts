@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
-import { cp, mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { loadCompare, assertCompareUnchanged, type ComparePackage } from '../src/compare.ts';
+import { loadCompare, assertCompareUnchanged } from '../src/compare.ts';
 import { compareSessionFile, freshCompareSession, parseCompareSession, readCompareSession, saveCompareSession } from '../src/compare-session.ts';
 import { parseCommentsCompareSession } from '../src/job-host.ts';
 import { readFeedbackCompareSession } from '../src/session-history.ts';
@@ -154,7 +154,6 @@ test('comparison reference refuses same-size overwritten and atomically replaced
 });
 
 import { createHash } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
 import { assertSharedCompareMarkup, extractSharedWorkspaceMarkup, renderCompareHtml, rigWorkspaceMarkup, legacyCompareHeaderContent, type SharedWorkspaceMarkup } from '../src/compare-html.ts';
 import { frontRoute } from '../src/front.ts';
 import { openReview } from '../src/open.ts';
@@ -312,9 +311,6 @@ fs.writeFileSync(path.join(out,'page.png'),'rebuilt-png');console.log('rigc: wro
   };
   const beforeA = await treeHash(join(root, 'a')), beforeB = await treeHash(join(root, 'b'));
   const stateDir = join(root, 'state');
-  const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
-  const frontPort = probe.port!;
-  probe.stop(true);
 
   const opened = await openReview({ input: join(root, 'a'), compare: join(root, 'b'), reference: refPath, animation: 'inspect' }, { stateDir, direct: true });
   const frontOrigin = new URL(opened.url).origin;

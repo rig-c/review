@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {idlePreviewAdjust} from '../web/preview.ts';
-import {requireFeedbackFrames} from '../src/stage-comment.ts';
+import { requireFeedbackFrames, parseStageComment, projectMark, unprojectMark, region, feedbackTimingLabel } from '../src/stage-comment.ts';
 import {turnPackage} from './helpers/turn-pad.ts';
 import {loadCompare} from '../src/compare.ts';
 import {freshCompareSession,saveCompareSession} from '../src/compare-session.ts';
@@ -61,7 +61,6 @@ test('P1 actual single callback inventories active authoring effects; unchanged 
  const normal=singleHost({turnAdjust:()=>{},wind:{strength:20},retargetPanel:{pendingMap:true},idlePanel:{ops:()=>[{}]},meshPanel:{entry:()=>({density:20}),overlayRegions:()=>[],overlayCircles:()=>[]},bonesPanel:{edits:()=>[{}],overlay:()=>null},cutsPanel:{overlayRegions:()=>[],overlayMarkers:()=>[]},clothPanel:{ops:()=>[{}],overlayRegions:()=>[]},rigFieldsPanel:{ops:()=>[{}],handles:()=>[]},document:{getElementById:()=>({hidden:true,childElementCount:3})}});
  expect(normal.host.refusal()).toBeNull();expect(normal.host.blocked()).toBe(false);
 });
-import {parseStageComment,projectMark,unprojectMark,region,feedbackTimingLabel} from '../src/stage-comment.ts';
 import {textEntryFocused} from '../web/view-controls.ts';
 const binderSource=await readFile(new URL('../web/stage-comments.ts',import.meta.url),'utf8');
 /** Actual event controller with a controlled capture promise, no browser/pixel claim. */

@@ -3,7 +3,7 @@
  * to verifying plan record comment-only acts (act@10), fresh checkpoint ask refusals, Question-only package asks, and read-only copied links. */
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {cp,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {recordScreenFixture,type RecordScreenKind} from './helpers/job-record-screen-fixture.ts';
@@ -12,7 +12,7 @@ import {jobInputHashes} from './helpers/job-api-fixture.ts';
 import {launchCdpSession,type CdpPageEvent,type InputCdpSession} from './parts-explorer-browser.ts';
 import {clickPartsViewControl as click} from './helpers/parts-view-shots.ts';
 import {withDeadline} from './helpers/walk-deadline.ts';
-import {feedbackItemComments,projectComments} from '../src/stage-comment.ts';
+import { projectComments } from '../src/stage-comment.ts';
 import {parseCommentOnlyAct} from '../src/job-api.ts';
 import {JOB_API_SCHEMA,type JobDisplayAcknowledgment,type JobDisplayReceipt,type JobResult,type PublicationV3,type UISubmissionV3} from '../src/job-contract.ts';
 import {enCatalog} from '../web/catalog-en.ts';

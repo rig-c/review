@@ -1,6 +1,6 @@
-import {feedbackTimingLabel,hasStageComment,stageCommentMode,commentModes,type CommentMode} from './stage-comment.ts';
+import {feedbackTimingLabel,hasStageComment,stageCommentMode,commentModes,projectComments,type CommentMode} from './stage-comment.ts';
 import type { Json, ReviewedSource } from './manifest.ts';
-import type { Feedback, FeedbackWarning, ReviewSession } from './session.ts';
+import { parseCommentsSession, type Feedback, type FeedbackWarning, type ReviewSession } from './session.ts';
 import type { CompareBinding } from './compare.ts';
 import type { CompareSession } from './compare-session.ts';
 import type { FeedbackHistory, HistoryRetrieval } from './session-history.ts';
@@ -9,12 +9,7 @@ import { environmentSummary, parseEnvironmentContext } from './environment.ts';
 import { appliedSummary } from './applied-context.ts';
 import { requirementsSummaryLine } from './requirements.ts';
 import { scheduleContextLine } from './environment-schedule.ts';
-import {parseCommentsSession} from './session.ts';
-import {projectComments} from './stage-comment.ts';
-import type {ReviewCommentsSession, JobCommentFeedbackAnchor, JobCommentPartsAnchor} from './job-contract.ts';
-import type {PartsIssue} from './parts-comment.ts';
-import type {JobComment, JobActValues, ActV3, JobCommentsAct, JobContextCommentsAct, JobMeshEditsAct, JobChestLandmarksAct, JobCommentOnlyAct} from './job-contract.ts';
-import type {CompareFeedback} from './compare-session.ts';
+import type {ReviewCommentsSession, JobCommentFeedbackAnchor, JobComment, ActV3, JobCommentsAct, JobContextCommentsAct, JobMeshEditsAct, JobChestLandmarksAct, JobCommentOnlyAct} from './job-contract.ts';
 import {parseRecordAct} from './job-api.ts';
 
 /** Browser-safe mappers live beside projectComments; this module keeps exporting them. */

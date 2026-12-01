@@ -326,8 +326,6 @@ export async function runPostFixProbe(language: ProbeLanguage): Promise<void> {
     }});
     const browser = page;
     await browser.setViewport(1440, 1000);
-    const probe = Bun.serve({hostname: '127.0.0.1', port: 0, fetch: () => new Response()});
-    const frontPort = probe.port!; probe.stop(true);
     const launchOptions = {stateDir, direct: true, idleMs: 15000, graceMs: 400};
     const claimWorker = async (opened: Awaited<ReturnType<typeof openReview>>) => {
       assert.equal(opened.reused, false, 'STAGE3_WORKER_REUSED');

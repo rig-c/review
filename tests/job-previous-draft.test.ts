@@ -1,4 +1,4 @@
-import {assertRetainedSnapshotIntact} from '../src/job-source.ts';
+import { assertRetainedSnapshotIntact, assertStoredCheckpointEvidence, readPreviousDraftBytes } from '../src/job-source.ts';
 import {seedHistoricalVerdictAsk} from './helpers/historical-verdict-ask.ts';
 import {afterEach, expect, test} from 'bun:test';
 import {Database} from 'bun:sqlite';
@@ -12,7 +12,6 @@ import {readCheckpointEvidenceBytes} from '../src/job-checkpoint-evidence.ts';
 import historicalParts from './fixtures/job-decision-1233/parts.json';
 import {JOB_COMMENTS_ACT_SCHEMA, JOB_COMMENT_CONTEXT_ACT_SCHEMA, JOB_PREVIOUS_DRAFT_SCHEMA, parseCommentsAct, parseContextCommentsAct,
   type JobPreviousDraft, type JobPublishedContext} from '../src/job-host.ts';
-import {assertStoredCheckpointEvidence, readPreviousDraftBytes} from '../src/job-source.ts';
 import {JobSession} from '../src/job-session.ts';
 import {loadJobReview} from '../src/manifest.ts';
 import {jobFixture, syntheticJobParts} from './helpers/job-api-fixture.ts';

@@ -107,7 +107,6 @@ export class AnimationInspectionPanel {
  private runtimeDuration=0;
  private track:InspectionTrack|null=null;
  private channel=0;
- private view='timeline';
  private zoom=1;
  private poseMode:'rotate'|'translate'='rotate';
  private poseModeLockedByUser=false;
@@ -117,7 +116,6 @@ export class AnimationInspectionPanel {
  private views:HTMLButtonElement[]=[];
  private zoomButtons:HTMLButtonElement[]=[];
  private poseModeButtons:HTMLButtonElement[]=[];
- private playhead:SVGElement|null=null;
  private cursor:SVGElement|null=null;
  private plot:((t:number,v:number)=>{x:number;y:number})|null=null;
  private channelSelect:HTMLSelectElement;
@@ -632,7 +630,6 @@ export class AnimationInspectionPanel {
   this.boneButtons.clear();
   this.picks.replaceChildren();
   this.channelSelect.replaceChildren();
-  this.playhead=null;
   try{
    this.baseInspection=readAnimationInspection(doc,animation);
    boneHierarchy(this.baseInspection);
@@ -1334,7 +1331,7 @@ export class AnimationInspectionPanel {
  select(value:InspectionTarget){if(this.has(value))this.selection.select(value);}
  fromParts(slot:string|null){this.selection.select(slot?{kind:'slot',name:slot}:null);}
  value(){return this.selection.value();}
- show(view:string){this.view=view;for(const [id,pane]of this.panes)pane.hidden=id!==view;for(const b of this.views)b.setAttribute('aria-pressed',String(b.dataset.animationView===view));}
+ show(view:string){for(const [id,pane]of this.panes)pane.hidden=id!==view;for(const b of this.views)b.setAttribute('aria-pressed',String(b.dataset.animationView===view));}
 
  private renderSelection(){
   const selected=this.selection.value();this.options.host.dataset.selectedKind=selected?.kind??'';this.options.host.dataset.selectedName=selected?.name??'';
@@ -1657,7 +1654,6 @@ export class AnimationInspectionPanel {
   const prevScrollTop=prevLanes?.scrollTop??0;
   const prevScrollLeft=prevLanes?.scrollLeft??0;
   pane.replaceChildren();
-  this.playhead=null;
   if(!this.inspection)return;
   this.renderKeyInspector(pane);
 

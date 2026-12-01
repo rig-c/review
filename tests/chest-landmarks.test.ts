@@ -1,4 +1,4 @@
-import {rigWorkspaceMarkup,rigReviewDialogMarkup,rigLayerControlsMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/compare-html.ts';
+import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/compare-html.ts';
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {BUST_DEFAULTS,bustMeshEntry,deriveBust,parseBustSpec,partToRig,PART_PAD,rigToPart,type BustSpec} from '../src/chest-landmarks.ts';

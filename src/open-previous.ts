@@ -1,5 +1,5 @@
 import {lstat, mkdir, realpath, writeFile} from 'node:fs/promises';
-import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
+import {basename, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {jobHash} from './job-api.ts';
 import {JOB_PREVIOUS_BUILD_SCHEMA} from './job-contract.ts';

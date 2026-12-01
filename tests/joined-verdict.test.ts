@@ -1,9 +1,5 @@
 import {useTemporaryReviewState} from './helpers/temporary-review-state.ts';
 useTemporaryReviewState();
-import ts from 'typescript';
-import {enCatalog} from '../web/catalog-en.ts';
-import {koCatalog} from '../web/catalog-ko.ts';
-import {t} from '../web/i18n.ts';
 import {expect,spyOn,test} from 'bun:test';
 import {link,mkdir,mkdtemp,readFile,readdir,realpath,rm,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -13,7 +9,7 @@ import {frontRoute} from '../src/front.ts';
 import {digest} from '../src/interview-project.ts';
 import {locateInstalledParts} from '../src/handoff.ts';
 import {loadOpenPackage} from '../src/open.ts';
-import {loadPartsView,readVerdict,verdictSource,exportPartsVerdict} from '../src/parts-view.ts';
+import { loadPartsView, readVerdict, exportPartsVerdict } from '../src/parts-view.ts';
 import {draftProducerInputs,draftRebuildOption} from '../src/rebuild.ts';
 import {startServer} from '../src/server.ts';
 import {joinedVerdictFixture} from './helpers/joined-verdict-fixture.ts';

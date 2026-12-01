@@ -1,6 +1,6 @@
 /** #797 ordinary Nova EN/KO: the retained scene, take clock, shared camera and pinned composite. */
 import assert from 'node:assert/strict';
-import {mkdir,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {realJobWindowFixture} from './helpers/job-window-fixture.ts';

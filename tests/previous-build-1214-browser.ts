@@ -15,7 +15,6 @@ import {directionPhysicsModel} from './helpers/direction-playback.ts';
 import {withDeadline} from './helpers/walk-deadline.ts';
 import {realJobWindowFixture} from './helpers/job-window-fixture.ts';
 
-type Language='en'|'ko';
 type Reading={
  current:string|null;previous:string|null;currentTime:number;previousTime:number|null;transport:number;
  playing:boolean;generation:number|null;camera:ControlView;layout:string;syncChecked:boolean;syncDisabled:boolean;

@@ -1,10 +1,9 @@
 import {expect,test} from 'bun:test';
-import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {turnPackage} from './helpers/turn-pad.ts';
-import {loadReview} from '../src/manifest.ts';
 import {loadReferencedReview,referenceBinding} from '../src/reference.ts';
 import {freshSession,parseFeedback,validatePackageFeedback,saveSession,readSession} from '../src/session.ts';
 import {parseStageComment,timeOnlyBasis,feedbackTimingLabel,feedbackItemComments,projectComments} from '../src/stage-comment.ts';

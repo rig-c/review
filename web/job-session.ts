@@ -1,33 +1,40 @@
 import {checkpointEvidencePair} from '../src/checkpoint-evidence-packet.ts';
 /** Live job window transactions. Every form remains bound to its displayed publication. */
-import type {
-    ActV3,
-    DisplayPublicationV3,
-    EventV3,
-    JobDisplayReceipt,
-    JobCheckpointEvidence,
-    JobCheckpointTable,
-    JobInterviewDiagnostics,
-    JobProgressLineV3,
-    JobProgressV3,
-    JobResult,
-    PendingAskV3,
-    JobPanelComposition,
-    PanelComponent,
-    PanelSlot,
-    PublicationV3,
-    RecordSource,
-    SourceV3,
-    UISubmissionV3,
+import {
+    JOB_ACT_SCHEMA,
+    JOB_COMMENTS_ACT_SCHEMA,
+    JOB_COMMENT_CONTEXT_ACT_SCHEMA,
+    JOB_ENABLED_ACT_KINDS,
+    JOB_PANEL_COMPOSITION_SCHEMA,
+    JOB_PLAN_TEXT_FIELDS,
+    JOB_RECORD_ACT_SCHEMA,
+    parseJobPlanTextProjection,
+    parsePanelComposition,
+    type ActV3,
+    type DisplayPublicationV3,
+    type EventV3,
+    type JobDisplayReceipt,
+    type JobCheckpointEvidence,
+    type JobCheckpointTable,
+    type JobInterviewDiagnostics,
+    type JobPlanTextProjection,
+    type JobProgressLineV3,
+    type JobProgressV3,
+    type JobResult,
+    type PendingAskV3,
+    type JobPanelComposition,
+    type PanelComponent,
+    type PublicationV3,
+    type RecordSource,
+    type SourceV3,
+    type UISubmissionV3,
 } from '../src/job-contract.ts';
 import {enCatalog} from './catalog-en.ts';
 import {koCatalog} from './catalog-ko.ts';
-import {t,onLanguageChange} from './i18n.ts';
-import {hashCapabilityAccess, type InstanceAccess} from './instance-access.ts';
-import {JOB_PLAN_TEXT_FIELDS, parseJobPlanTextProjection, type JobPlanTextProjection} from '../src/job-contract.ts';
+import {t} from './i18n.ts';
+import {hashCapabilityAccess} from './instance-access.ts';
 import {createJobRigScreen, type JobRigScreenPrepared} from './job-rig-screen.ts';
 import {labelledControl} from './view-controls.ts';
-import {JOB_ACT_SCHEMA, JOB_COMMENTS_ACT_SCHEMA, JOB_COMMENT_CONTEXT_ACT_SCHEMA, JOB_ENABLED_ACT_KINDS, JOB_PANEL_COMPOSITION_SCHEMA, JOB_RECORD_ACT_SCHEMA, parsePanelComposition} from '../src/job-contract.ts';
 
 /** Imported runtimes may throw arbitrary prose. Only registered refusal copy reaches the window. */
 export function jobWindowRefusal(error: unknown, fallback = 'JOB_WINDOW_FAILED'): string {
@@ -724,7 +731,7 @@ export function startJobWindowEvents(options: {
 }
 import type { ModelAssets, RigPlayer } from '@rig-c/play';
 import type { PartInspection } from './part-selection.ts';
-import type { Checkpoint, ReviewManifest, ReviewedSource } from '../src/manifest.ts';
+import type { ReviewManifest, ReviewedSource } from '../src/manifest.ts';
 import type { DirectionInspection } from '../src/direction-inspection.ts';
 import type { SceneInspection } from '../src/scene-inspection.ts';
 import type { FeedbackCatalog } from '../src/feedback-validation.ts';

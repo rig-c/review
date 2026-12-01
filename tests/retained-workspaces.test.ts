@@ -24,7 +24,7 @@ class Events extends EventTarget {
 }
 
 /** Real mounts and existing test DOM; no browser or alternate product renderer. */
-async function host(kind: 'owner', savedCapability?: string) {
+async function host(_kind: 'owner', savedCapability?: string) {
   const {doc, root: html} = await statusDom(), events = new Events(), documentEvents = new Events();
   const language = getLanguagePreference(), linkLanguage = getLinkLanguage();
   setLinkLanguage(null); setLanguagePreference('en');

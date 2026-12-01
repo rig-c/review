@@ -9,7 +9,7 @@ import {feedbackItemComments} from '../src/stage-comment.ts';
 import backdropPins from './fixtures/record-backdrop-rig-pins-1068.json';
 import type {Feedback} from '../src/session.ts';
 import {JobSession} from '../src/job-session.ts';
-import {createJobHostPorts, parseCommentsAct} from '../src/job-api.ts';
+import { createJobHostPorts, parseCommentsAct, assertEqualRecordContexts, assertJobApiSchema, buildRecordSource, isRecordSource, jobApiSchemaForMode, parseJobRequest, parseJobRequestV3, parseJobSubject, parseProjectRecord, parsePublishResultV3, parseRecordAct, parseRecordFreeze, parseRecordPublishedContext, parseRecordResult, parseRecordSource, parseRecordSubject, recordInstanceKey, recordSourceDigest, serializeRecordSourceDigestPayload, stripPackageResultKind, validateRecordAskSubject } from '../src/job-api.ts';
 import {createSyntheticOptionRecordWorkspace, createSyntheticPlanRecordWorkspace, createSyntheticRecordReader} from './helpers/job-record-fixture.ts';
 import { jobFixture } from './helpers/job-api-fixture.ts';
 import { seedHistoricalCheckpointAct } from './helpers/historical-checkpoint-act.ts';
@@ -61,29 +61,6 @@ import {
   type RecordPlanResult,
   type SourceV3,
 } from '../src/job-contract.ts';
-import {
-  assertEqualRecordContexts,
-  assertJobApiSchema,
-  buildRecordSource,
-  isRecordSource,
-  jobApiSchemaForMode,
-  parseJobRequest,
-  parseJobRequestV3,
-  parseJobSubject,
-  parseProjectRecord,
-  parsePublishResultV3,
-  parseRecordAct,
-  parseRecordFreeze,
-  parseRecordPublishedContext,
-  parseRecordResult,
-  parseRecordSource,
-  parseRecordSubject,
-  recordInstanceKey,
-  recordSourceDigest,
-  serializeRecordSourceDigestPayload,
-  stripPackageResultKind,
-  validateRecordAskSubject,
-} from '../src/job-api.ts';
 
 const sha = (digit: string): string => digit.repeat(64);
 
@@ -2292,7 +2269,6 @@ test('#588 normal owner URL model-free record inspection: retainedPublicationRou
     } satisfies PlanContext;
   }) as publicJobHost.JobRecordPublicationReader;
 
-  let consumerGrant: { jobId: string; fetchCapability: string; origin: string } | null = null;
   const host = await startJobHost({
     root,
     stateDir,
@@ -2302,9 +2278,7 @@ test('#588 normal owner URL model-free record inspection: retainedPublicationRou
     readerId: HOST_JOB_RECORD_READER_ID,
     readRecordPublished,
     bindingId: 'record-writer/1',
-    installWriterBinding: grant => {
-      consumerGrant = grant;
-    },
+    installWriterBinding: () => {},
   });
 
   const savedLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');

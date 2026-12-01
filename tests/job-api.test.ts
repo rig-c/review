@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { createJobHostPorts, jobBodyLimit, parseJobRequest, parseJobSubject } from '../src/job-api.ts';
+import { createJobHostPorts, jobBodyLimit, parseJobRequest, parseJobSubject, jobHash, requestDigest } from '../src/job-api.ts';
 import { JOB_ACT_SCHEMA, JOB_API_SCHEMA, jobActDeliveryLimit, jobRawActMediaType, jobResponseBodyLimit, type JobLegacyAct } from '../src/job-contract.ts';
 import { parseJobCLI, jobCommand } from '../src/job-cli.ts';
 import { jobFixture } from './helpers/job-api-fixture.ts';
@@ -11,7 +11,6 @@ import {readFile, readdir, mkdir, writeFile, symlink, rm} from 'node:fs/promises
 import {rigStillInput} from './helpers/job-rig-still.ts';
 import {seedHistoricalVerdictAsk} from './helpers/historical-verdict-ask.ts';
 import {createJobFront} from '../src/job-front.ts';
-import {jobHash, requestDigest} from '../src/job-api.ts';
 import {parseCommentsAct, projectComments, type JobComment} from '../src/job-host.ts';
 import commentsLegacy from './fixtures/comments-contract-legacy.json';
 import historicalRig from './fixtures/job-decision-1233/rig.json';

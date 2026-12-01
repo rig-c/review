@@ -8,7 +8,7 @@ import { JobError } from './job-validation.ts';
 import { appRoot, buildWeb, entryHtml } from './build.ts';
 import { packagePath, previousBuildFiles, reviewProducerStarts, safeFile, type ReviewPackage } from './manifest.ts';
 import { exportReviewStrip, stripJson } from './strip-export.ts';
-import {assertReviewUnchanged,referenceBinding,selectedReference,safeSelectedReference,servePreviousBuildAsset,serveReference} from './reference.ts';
+import {assertReviewUnchanged,referenceBinding,safeSelectedReference,servePreviousBuildAsset,serveReference} from './reference.ts';
 import {openGate,staleOpenStatus,accessGate,openNonceGate,openNonceHeader,sameSecret,stampOpen,type OpenIdentity} from './open-protocol.ts';
 import { readSession } from './session.ts';
 import { createRebuilds, draftRebuildOption, RebuildError } from './rebuild.ts';

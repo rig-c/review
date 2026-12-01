@@ -5,31 +5,7 @@ import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  JOB_ACT_SCHEMA,
-  JOB_API_SCHEMA,
-  JOB_API_V3_SCHEMA,
-  JOB_RECORD_ACT_SCHEMA,
-  JOB_COMMENTS_ACT_SCHEMA,
-  JOB_COMMENT_ONLY_ACT_SCHEMA,
-  JOB_RECORD_READER_ID,
-  parseRecordAct,
-  parseCommentsAct,
-  parseCommentOnlyAct,
-  startJobHost,
-  type JobApiResponseV3,
-  type JobEventV3,
-  type JobOptionContext,
-  type JobPendingAskV3,
-  type JobPlanContext,
-  type JobPublicationV3,
-  type JobRecordAct,
-  type JobCommentsAct,
-  type JobCommentOnlyAct,
-  type JobRecordPartsIdentity,
-  type JobRecordPublicationReader,
-  type JobRecordReaderInput,
-} from '@rig-c/review/job-host';
+import { JOB_ACT_SCHEMA, JOB_API_SCHEMA, JOB_API_V3_SCHEMA, JOB_RECORD_ACT_SCHEMA, JOB_COMMENTS_ACT_SCHEMA, JOB_COMMENT_ONLY_ACT_SCHEMA, JOB_RECORD_READER_ID, parseRecordAct, parseCommentsAct, parseCommentOnlyAct, startJobHost, type JobApiResponseV3, type JobEventV3, type JobOptionContext, type JobPlanContext, type JobPublicationV3, type JobRecordAct, type JobCommentsAct, type JobCommentOnlyAct, type JobRecordPartsIdentity, type JobRecordPublicationReader, type JobRecordReaderInput } from '@rig-c/review/job-host';
 import { readProject } from '../src/interview-project.ts';
 import { enCatalog } from '../web/catalog-en.ts';
 import { koCatalog } from '../web/catalog-ko.ts';
@@ -291,7 +267,7 @@ const scratch = await mkdtemp(join(realpathSync(tmpdir()), `review-job-record-br
 const profile = join(scratch, 'chrome');
 const recordRoot = join(scratch, 'record-project');
 const recordState = join(scratch, 'record-state');
-const { projectSha, closureFiles, planSteps, readerPhases, readRecordPublished } =
+const { projectSha, planSteps, readerPhases, readRecordPublished } =
   await prepareBrowserRecordArchiveFixture(recordRoot);
 
 const redact = (value: string) =>

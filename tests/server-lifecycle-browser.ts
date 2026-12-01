@@ -139,13 +139,6 @@ function findBrowserBinary(): string {
   throw new Error('No headless Chromium/Chrome/Edge binary found');
 }
 
-function freePort(): number {
-  const srv = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
-  const port = srv.port!;
-  srv.stop(true);
-  return port;
-}
-
 interface CdpBrowser {
   bin: string;
   proc: Bun.Subprocess;
@@ -473,7 +466,7 @@ async function spawnServerProcess(options: {
   throw new Error(`Server failed to become ready: ${stdout}`);
 }
 
-export async function runServerLifecycleBrowserVerification(options?: {
+export async function runServerLifecycleBrowserVerification(_options?: {
   assertBars?: boolean;
 }): Promise<ServerLifecycleBrowserReport> {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'review-236-browser-')));
@@ -702,7 +695,6 @@ export async function runServerLifecycleBrowserVerification(options?: {
       JSON.stringify({ spec: 'rig-pose-report/1', animation: 'inspect', frameTimes: [0, 0.5, 1] }),
     );
     const frontStateDir = join(root, 'state-front-8');
-    const frontPort = freePort();
     const open1 = await openReview(
       { input: frontPkg1, animation: 'inspect', viewOnly: true },
       { stateDir: frontStateDir, direct: true, graceMs: 600, idleMs: 10_000 },

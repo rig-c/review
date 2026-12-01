@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { loadPartsView, partsViewJson, readPartMeshes, buildVerdict, verdictSource, readVerdict, readPartsVerdictForCli, assertPartsUnchanged, type ViewItem } from '../src/parts-view.ts';
 import { meshCoverage, paintMesh, paintPart } from '../web/parts-render.ts';
-import { t } from '../web/i18n.ts';
 import { writeMeshPackage } from './helpers/parts-mesh-package.ts';
 import { seedPartsVerdictFixture } from './helpers/parts-verdict-fixture.ts';
 const roots: string[] = [];

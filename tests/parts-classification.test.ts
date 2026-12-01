@@ -41,7 +41,7 @@ test('#385 actual pinned producer output hash and row semantics are independent 
  expect(rows.filter(r=>r.kind==='check'&&r.entry.status==='unavailable').every(r=>(r.kind==='check'?r.classification:'part')==='evidence')).toBe(true);
 });
 
-import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {writePartsPackage} from './helpers/parts-package.ts';
@@ -66,13 +66,6 @@ test('#385 serving path exposes separate readings, keeps verdict/2 IDs and refus
  const changed=await reader.loadPartsView(root);expect(await reader.readVerdict(changed)).toEqual({verdict:null,stale:'flags'});
  }finally{server?.stop(true);await rm(root,{recursive:true,force:true});}
 });
-
-// Execute the actual DOM callers in CI: *-browser.ts is deliberately not a CI test.
-class Node {
- children:any[]=[];dataset:Record<string,string>={};className='';textContent='';open=false;
- constructor(public tag:string){} append(...c:any[]){this.children.push(...c);} replaceChildren(...c:any[]){this.children=c;} setAttribute(){}
-}
-const descend=(n:Node):Node[]=>[n,...n.children.filter(c=>c instanceof Node).flatMap(descend)];
 
 test('#385 adopted P1: any unheld subject demotes the entire tuple without partial attribution',()=>{
  const rows=reader.checkReadings({ROOT:{status:'PASS',rows:[

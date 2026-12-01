@@ -7,18 +7,7 @@ import {dirname, join} from 'node:path';
 import {canonicalJson} from '../src/canonical-json.ts';
 import * as api from '../src/job-api.ts';
 import * as host from '../src/job-host.ts';
-import {
-  JOB_API_V3_SCHEMA,
-  JOB_COMMENT_ONLY_ACT_SCHEMA,
-  JOB_ERROR_CODES,
-  JOB_PREVIOUS_BUILD_SCHEMA,
-  JOB_PREVIOUS_DRAFT_SCHEMA,
-  type JobMeshEditValue,
-  type JobPublication,
-  type JobPublishedChestLandmark,
-  type JobPublishRequest,
-  type JobSelector,
-} from '../src/job-contract.ts';
+import { JOB_API_V3_SCHEMA, JOB_COMMENT_ONLY_ACT_SCHEMA, JOB_ERROR_CODES, JOB_PREVIOUS_BUILD_SCHEMA, JOB_PREVIOUS_DRAFT_SCHEMA, type JobMeshEditValue, type JobPublication, type JobPublishedChestLandmark, type JobPublishRequest, type JobSelector, type DisplayPublicationV3, type SourceV3 } from '../src/job-contract.ts';
 import {retainedPublicationRoutes} from '../src/job-front.ts';
 import {JobSession} from '../src/job-session.ts';
 import {attachmentHashText} from '../src/mesh-edit.ts';
@@ -28,7 +17,6 @@ import {directionRows, directionSummary} from '../web/direction-panel.ts';
 import {applyDomI18n, setLanguagePreference, t} from '../web/i18n.ts';
 import {createJobRigScreen, jobRigScreenRefusal, jobRigScreenRoute, jobRigScreenSubject} from '../web/job-rig-screen.ts';
 import {jobPublicationRoutes, jobSourceDraftId} from '../web/job-session.ts';
-import type {DisplayPublicationV3, SourceV3} from '../src/job-contract.ts';
 import {realJobWindowFixture} from './helpers/job-window-fixture.ts';
 import {writeComparisonPackage} from './helpers/parts-comparison-package.ts';
 import model from './fixtures/viewport-387/package/skeleton.model.json';

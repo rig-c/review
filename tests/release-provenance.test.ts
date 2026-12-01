@@ -9,7 +9,6 @@ type Job={'runs-on':string;'timeout-minutes':number;permissions:unknown;steps:St
 type Workflow={on:unknown;permissions:unknown;concurrency:unknown;jobs:{release:Job;publish:Job}};
 const workflow=Bun.YAML.parse(readFileSync(new URL('../.github/workflows/release.yml',import.meta.url),'utf8')) as Workflow;
 const steps=workflow.jobs.release.steps;
-const publish=workflow.jobs.publish;
 const target=steps.find(step=>step.id==='target')!;
 const tag='v0.11.1',commitSha='a'.repeat(40),oldSha='b'.repeat(40);
 type Fixture={

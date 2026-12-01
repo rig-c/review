@@ -47,7 +47,6 @@ import {
 } from '../web/rebuild-client.ts';
 import * as rebuildClient from '../web/rebuild-client.ts';
 
-const sha256 = (s: string | Uint8Array) => createHash('sha256').update(s).digest('hex');
 const hex = (c: string) => c.repeat(64);
 
 function treeSha256(dir: string): string {

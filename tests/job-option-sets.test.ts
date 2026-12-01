@@ -35,8 +35,6 @@ async function setsFixture(prefix: string, build: (root: string) => SyntheticOpt
   const publish = (result: object = workspace.result, idempotencyKey = 'publish') => call({ verb: 'publish',
     expectedGeneration: session.status().generation, idempotencyKey, result,
     freeze: { kind: 'producer-held', holdId: 'synthetic', record: workspace.record } });
-  const ui = (path: string, body: object) => new Request(`${origin}/jobs/${session.jobId}/ui/${path}`, { method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Review-Capability': credentials.ui }, body: JSON.stringify(body) });
   /** A per-set act in the removed record writer's key order, as committed before #1230: the recommended option of every item, an empty note. */
   const historicalAct = (publication: PublicationV3, subject: RecordSubject) => {
     if (subject.kind !== 'interview-picks') throw new Error('not an interview subject');

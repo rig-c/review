@@ -513,9 +513,6 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
     })()`);
 
     // 2. Open comparison session through the managed front and navigate immediately
-    const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
-    const frontPort = probe.port!;
-    probe.stop(true);
     const compareInputs = { input: join(root, 'a'), compare: join(root, 'b'), reference: refPath, animation: 'inspect' };
     const preparedCompare = await prepareOpenTarget(compareInputs, { stateDir, direct: true });
     if (preparedCompare.package.mode !== 'compare') throw new Error('Expected compare target');

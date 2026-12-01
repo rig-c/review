@@ -1,4 +1,4 @@
-import {rigWorkspaceMarkup,rigReviewDialogMarkup,rigLayerControlsMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/compare-html.ts';
+import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/compare-html.ts';
 import {afterEach,expect,test} from 'bun:test';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -6,9 +6,8 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {BASE_WIND_LIMIT,MAX_GUST_PEAK,MIN_GUST_DURATION,MAX_GUST_DURATION,GUST_PEAK,GUST_DURATION,breezeAt,gustEnvelope,gustPeriod,createWindModel,environmentFor,windReadout,joltPacket,dueJolts,JOLT_DELAY,dragImpulse,DRAG_IMPULSE,physicsConstraints,loadPhysicsConstraints,CONSTRAINT_MIX_READONLY,environmentContext,parseEnvironmentContext,environmentSummary,environmentJson,RUNTIME_START} from '../src/environment.ts';
 import {loadReview} from '../src/manifest.ts';
-import {validatePackageFeedback,type Feedback} from '../src/session.ts';
+import { validatePackageFeedback, type Feedback, freshSession } from '../src/session.ts';
 import {formatFeedbackIssues} from '../src/feedback-export.ts';
-import {freshSession} from '../src/session.ts';
 import {advancePlayback,PLAYBACK_STEP} from '../web/playback-clock.ts';
 
 const close=(a:number,b:number)=>expect(Math.abs(a-b)).toBeLessThan(1e-9);

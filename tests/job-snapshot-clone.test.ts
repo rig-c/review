@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
-import { constants } from 'node:fs';
+import { constants, realpathSync } from 'node:fs';
 import { copyFile, cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { JOB_API_SCHEMA } from '../src/job-contract.ts';

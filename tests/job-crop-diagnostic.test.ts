@@ -1,4 +1,4 @@
-import {partsIssueComments} from '../src/parts-comment.ts';
+import { partsIssueComments, type PartsIssue } from '../src/parts-comment.ts';
 import {expect, test} from 'bun:test';
 import {readFile, lstat, writeFile} from 'node:fs/promises';
 import {PNG} from 'pngjs';
@@ -8,7 +8,6 @@ import {useTemporaryReviewState} from './helpers/temporary-review-state.ts';
 import {assertRetainedSnapshotIntact} from '../src/job-source.ts';
 import {loadPartsView, verdictSource, assertPartsUnchanged} from '../src/parts-view.ts';
 import {readPngCrop, resolvedCropPath} from '../src/comment-crops.ts';
-import type {PartsIssue} from '../src/parts-comment.ts';
 
 useTemporaryReviewState();
 // Public EN packet retained from Nova20261109T204747Z, with incoming nativeCrop=null.

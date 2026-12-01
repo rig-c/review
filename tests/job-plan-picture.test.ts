@@ -2,8 +2,7 @@ import {afterEach, expect, test} from 'bun:test';
 import {mkdtempSync, realpathSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import type {PlanContext, PublicationV3} from '../src/job-contract.ts';
-import {JOB_RECORD_READER_ID} from '../src/job-contract.ts';
+import { type PlanContext, type PublicationV3, JOB_RECORD_READER_ID } from '../src/job-contract.ts';
 import {planPictureFields} from '../src/job-checkpoint-evidence.ts';
 import {assertEqualRecordContexts, buildRecordSource, jobHash, parseRecordPublishedContext, parseRecordSource,
   serializeRecordSourceDigestPayload} from '../src/job-api.ts';
