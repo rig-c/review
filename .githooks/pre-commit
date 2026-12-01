@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-if [ ! -x ./node_modules/.bin/eslint ]; then
-  echo "pre-commit: ./node_modules/.bin/eslint not found; run 'bun install --frozen-lockfile' first." >&2
-  exit 1
-fi
+for tool in ./node_modules/.bin/eslint ./node_modules/.bin/knip; do
+  if [ ! -x "$tool" ]; then
+    echo "pre-commit: $tool not found; run 'bun install --frozen-lockfile' first." >&2
+    exit 1
+  fi
+done
 
 files=()
 while IFS= read -r -d '' file; do
@@ -22,8 +24,8 @@ while IFS= read -r -d '' file; do
   esac
 done < <(git diff --cached --name-only --diff-filter=ACMR -z)
 
-if [ "${#files[@]}" -eq 0 ]; then
-  exit 0
+if [ "${#files[@]}" -gt 0 ]; then
+  ./node_modules/.bin/eslint --no-warn-ignored -- "${files[@]}"
 fi
 
-exec ./node_modules/.bin/eslint --no-warn-ignored -- "${files[@]}"
+exec ./node_modules/.bin/knip

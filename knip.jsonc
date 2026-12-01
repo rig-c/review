@@ -1,0 +1,75 @@
+{
+  "$schema": "https://unpkg.com/knip@6.49.0/schema-jsonc.json",
+  "entry": [
+    // Legacy CLI entry invoked directly by scripts/install-smoke.ts:375 and CLI tests.
+    "src/cli.ts!",
+    // Detached server workers spawned by src/open.ts:178 and src/open-workspace-launch.ts:65.
+    "src/open-worker.ts!",
+    "src/open-workspace-worker.ts!",
+    // Browser bundle entry compiled by src/build.ts:21 for web/index.html (<script src="main.js">).
+    "web/main.ts!",
+    // Browser test suites executed by scripts/browser-gate.ts (.github/workflows/check.yml:109).
+    "tests/*-browser.ts",
+    // Subprocess worker scripts spawned by tests/*.test.ts and bundled by tests/sync-measure.ts:62.
+    "tests/helpers/job-agent-client.ts",
+    "tests/helpers/job-record-source-aggregate-child.ts",
+    "tests/helpers/job-source-aggregate-child.ts",
+    "tests/helpers/job-replay-race-worker.ts",
+    "tests/helpers/open-workspace-state-race.ts",
+    "tests/sync-measure-page.ts"
+  ],
+  "project": [
+    "src/**/*.ts!",
+    "web/**/*.ts!",
+    "scripts/**/*.{ts,cjs}",
+    "tests/**/*.ts"
+  ],
+  // Symbols directly imported by sibling repo rig-c/create outside ./job-host (currently also reached
+  // internally; tag any symbol with `@external` if its last in-repo caller is later retired):
+  // - src/manifest.ts (`loadReview`): rig-create/tests/applied-review.test.ts:41, tests/direction-compose.test.ts:278, tests/review-package.test.ts:460, tests/review-read.test.ts:8
+  // - src/session.ts (`freshSession`, `saveSession`): rig-create/tests/applied-review.test.ts:42, tests/review-package.test.ts:461
+  // - src/turn-pad.ts (`discoverTurnDials`): rig-create/tests/direction-build.test.ts:47
+  // - src/job-api.ts (`jobPath`, `requestDigest`): rig-create/tests/direction-compose.test.ts:119, scripts/historical-review-bust-fixtures.ts:196
+  // - src/job-source.ts (`prepareJobSource`, `captureJobRoot`): rig-create/tests/edited-part-build.test.ts:408
+  // - src/job-contract.ts (`JobAct`, `JobPartOutcome`, `JobVerdict`): rig-create/tests/parts-act.test.ts:6
+  // - src/parts-view.ts (`loadPartsView`, `verdictSource`, `saveVerdict`, `readVerdict`): rig-create/tests/parts-act.test.ts:7, tests/generate-parts-verdict-v2.ts:21
+  // - src/parts-comment-crops.ts (`preparePartsComment`): rig-create/tests/generate-parts-verdict-v2.ts:22
+  // - src/interview-project.ts (`partsDraftEditable`): rig-create/tests/parts-act.test.ts:8
+  // - web/job-session.ts (`prepareJobInspection`): rig-create/tests/record-job-path.test.ts:698
+  "tags": ["-external"],
+  "ignoreFiles": [
+    // Documented manual producer bootstrap script (docs/ANIMATION_INSPECTION.md:25).
+    "scripts/animation-inspection-fixture.ts",
+    // Browser regression script invoked by manual Nova pool wrapper scripts/paused-physics-pool.sh:11.
+    "scripts/paused-physics-browser.ts",
+    // Documented public overlay demo preparation script (docs/PARTS_VIEW.md:291).
+    "scripts/prepare-parts-overlay-demo.ts",
+    // Documented synthetic fixture generator (tests/fixtures/strip-probe/README.md:18).
+    "tests/fixtures/strip-probe/generate.ts",
+    // Manual Nova fixture preparation script invoked by tests/helpers/check-385-job.sh:11.
+    "tests/helpers/prepare-check-385.ts",
+    // Opt-in acceptance suite executed only on explicit copied inputs (RIG_REVIEW_ACCEPT_*).
+    "tests/open-acceptance.ts",
+    // Manual Nova scene-camera evidence runner (#1316 / #1339).
+    "tests/scene-camera-evidence-run.ts",
+    // Dedicated helper imported by tests/scene-camera-evidence-run.ts:18.
+    "tests/helpers/play-camera-coverage.ts",
+    // Dedicated helper imported by tests/scene-camera-evidence-run.ts:21.
+    "tests/helpers/scene-camera-evidence.ts"
+  ],
+  "ignoreDependencies": [
+    // False positives: web/workspace-ui.ts:162 defines a local DOM lookup helper `const require = ...`
+    // that knip's AST scanner mistakes for CommonJS `require()` on these 7 DOM element IDs.
+    "stage-layout",
+    "settings-language",
+    "settings-state",
+    "settings-theme",
+    "settings-sync",
+    "settings-idle",
+    "settings-reset"
+  ],
+  "ignoreIssues": {
+    // `rigFeedbackMarkup` (used by web/main.ts:16) aliases `rigReviewDialogMarkup` (used by 12 tests); kept without renaming.
+    "src/compare-html.ts": ["duplicates"]
+  }
+}
