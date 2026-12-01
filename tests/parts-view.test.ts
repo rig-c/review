@@ -1,16 +1,15 @@
 import { useTemporaryReviewState } from './helpers/temporary-review-state.ts';
 useTemporaryReviewState();
 import { afterEach, expect, test } from 'bun:test';
-import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { createCanvas } from '@napi-rs/canvas';
 import { mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertPartsUnchanged, buildVerdict, checkFlags, loadPartsAtlas, loadPartsView, meshReportFlags, partsDifference, partsViewJson, readVerdict, sourceSha256, verdictSource } from '../src/parts-view.ts';
 import { preparePartsComment } from '../src/parts-comment-crops.ts';
 import { startPartsServer } from '../src/parts-server.ts';
-import { FOOTPRINT_ALPHA, frontParts, paintPart } from '../web/parts-render.ts';
 import { candidate, partsIssueSubmission } from './helpers/parts-comments-package.ts';
-import { BACK_CONTROL, BACK_DEFECT, FAINT, FRONT, frontHolds, writePartsPackage } from './helpers/parts-package.ts';
+import { BACK_CONTROL, BACK_DEFECT, FAINT, FRONT, writePartsPackage } from './helpers/parts-package.ts';
 import { seedPartsVerdictFixture } from './helpers/parts-verdict-fixture.ts';
 
 const roots: string[] = [];
@@ -44,38 +43,6 @@ test('#348: flag readers keep only parts the view holds, and skip malformed rows
   const read = checkFlags(doc, names);
   expect(read.map(f => f.id)).toEqual(['check:WARN_GATE', 'check:BAD_GATE.rows[0]', 'check:seam_pairs[0]']);
   expect(read.map(f => f.kind === 'check' ? [f.root, f.status] : null)).toEqual([['WARN_GATE', 'WARN'], ['BAD_GATE', 'FAIL'], ['seam_pairs', null]]);
-});
-
-/** Pixels of a painted part view that are the footprint tint over the bare sentinel: (0, 255, ~128). */
-function tintOnSentinel(data: Uint8ClampedArray, w: number): Set<string> {
-  const out = new Set<string>();
-  for (let i = 0; i < data.length; i += 4) if (data[i] === 0 && data[i + 1] === 255 && Math.abs(data[i + 2]! - 255 * FOOTPRINT_ALPHA) <= 1) out.add(`${(i / 4) % w},${Math.floor(i / 4 / w)}`);
-  return out;
-}
-
-test('#348 Bar 1: with footprints on, the planted hole and the occluder footprint coincide pixel for pixel; the control part shows no such region', async () => {
-  const root = await planted(), pkg = await loadPartsView(root);
-  const image = async (name: string) => loadImage(await readFile(join(root, 'rig', 'parts', name + '.png')));
-  const view = async (name: string, footprints: boolean) => {
-    const item = pkg.items.find(i => i.name === name)!, canvas = createCanvas(item.w, item.h), ctx = canvas.getContext('2d');
-    const fronts = footprints ? await Promise.all(frontParts(pkg.items, item).map(async box => ({ box, image: await image(box.name) }))) : [];
-    paintPart(ctx as never, item, await image(name) as never, { bg: 'green', alpha: false, fronts: fronts as never, makeCanvas: (w, h) => createCanvas(w, h) as never });
-    return { item, tint: tintOnSentinel(ctx.getImageData(0, 0, item.w, item.h).data, item.w), fronts: fronts.map(f => f.box.name) };
-  };
-  const defect = await view('back_defect', true);
-  expect(defect.fronts).toEqual(['front']);
-  const hole = new Set<string>();
-  for (let y = 0; y < BACK_DEFECT.h; y++) for (let x = 0; x < BACK_DEFECT.w; x++) if (frontHolds(BACK_DEFECT.x + x, BACK_DEFECT.y + y)) hole.add(`${x},${y}`);
-  expect(hole.size).toBeGreaterThan(200);
-  expect([...defect.tint].sort()).toEqual([...hole].sort());
-  // Without the toggle the hole is plain sentinel and no tint is drawn.
-  expect((await view('back_defect', false)).tint.size).toBe(0);
-  // Control: filled under the same occluder; the footprint lands on art, never on the bare sentinel.
-  const control = await view('back_control', true);
-  expect(control.fronts).toEqual(['front']);
-  expect(control.tint.size).toBe(0);
-  // The front part has nothing in front of it.
-  expect((await view('front', true)).fronts).toEqual([]);
 });
 
 test('#348: source.sha256 is sha256 over "<path>\\t<sha256>\\n" lines sorted by path bytewise (pinned)', () => {

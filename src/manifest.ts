@@ -19,7 +19,7 @@ import { readCheckpointEvidenceBytes } from './job-checkpoint-evidence.ts';
 import { JobError, jobId, jobPath, jobPathTextLimit, jobSha } from './job-validation.ts';
 import { SCENE_CAMERA_REPORT_MAX_BYTES, type BoundSceneCamera } from '@rig-c/play/composed-take';
 import { checkedPath } from './interview-project.ts';
-export { isPanelComponent, parsePanelComposition } from './job-contract.ts';
+export { parsePanelComposition } from './job-contract.ts';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export interface Reference { id: string; label: string; type: 'image' | 'video' | 'pose'; path: string; width?: number; height?: number }

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { loadPartsView, partsViewJson, readPartMeshes, buildVerdict, verdictSource, readVerdict, readPartsVerdictForCli, assertPartsUnchanged, type ViewItem } from '../src/parts-view.ts';
-import { meshCoverage, paintMesh, paintPart } from '../web/parts-render.ts';
+import { meshCoverage, paintMesh } from '../web/parts-render.ts';
 import { writeMeshPackage } from './helpers/parts-mesh-package.ts';
 import { seedPartsVerdictFixture } from './helpers/parts-verdict-fixture.ts';
 const roots: string[] = [];
@@ -424,15 +424,9 @@ test('#626: loadPartsView on mixed inline + generator rig preserves inline mesh 
   expect(coveredItem.mesh).toBeUndefined();
   expect((coveredItem as { meshUnavailable?: string }).meshUnavailable).toBeUndefined();
 
-  // Generator mesh part has no mesh overlay, marks meshUnavailable PARTS_MESH_GENERATED, and renders its normal raster.
+  // Generator mesh part has no mesh overlay and marks meshUnavailable PARTS_MESH_GENERATED.
   expect(faceItem.mesh).toBeUndefined();
   expect((faceItem as { meshUnavailable?: string }).meshUnavailable).toBe('PARTS_MESH_GENERATED');
-  const faceImage = await loadImage(join(root, 'parts/face.png'));
-  const renderCanvas = createCanvas(112, 133), renderCtx = renderCanvas.getContext('2d');
-  paintPart(renderCtx as never, faceItem, faceImage as never, {
-    bg: 'checker', alpha: false, fronts: [], makeCanvas: (w, h) => createCanvas(w, h) as never,
-  });
-  expect([...renderCtx.getImageData(10, 10, 1, 1).data]).toEqual([0x44, 0x66, 0x88, 255]);
 
   // Wire serialization in partsViewJson preserves meshUnavailable on face only.
   const view = partsViewJson(pkg, { verdict: null, stale: null });

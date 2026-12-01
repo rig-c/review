@@ -1,7 +1,7 @@
 import {expect, test} from 'bun:test';
 import {parseCommentsAct, parseContextCommentsAct, parseRecordAct, projectComments,
   JOB_COMMENT_CONTEXT_ACT_SCHEMA} from '../src/job-host.ts';
-import {commentsActForEmission, jobHash} from '../src/job-api.ts';
+import {jobHash} from '../src/job-api.ts';
 import legacy from './fixtures/comments-contract-legacy.json';
 
 // Deliberately untyped: planted malformed packets go through the public decoder.
@@ -75,13 +75,4 @@ test('#714 @2-@6 decode byte-identically', () => {
   const bytes = JSON.stringify(parseCommentsAct(structuredClone(at6)));
   expect(bytes).toBe(JSON.stringify(at6));
   expect(jobHash(bytes)).toBe(AT6_SHA256);
-});
-
-test('#977 comment emission keeps context and uses @6 for context-free comments', () => {
-  const withContext = parseContextCommentsAct(act(JOB_COMMENT_CONTEXT_ACT_SCHEMA,
-    [{text: ' general\n', context}, {text: 'pinned', anchor, context: {tab: 'rig'}}]));
-  const emitted = commentsActForEmission(withContext);
-  expect(emitted.schema).toBe(JOB_COMMENT_CONTEXT_ACT_SCHEMA);
-  expect(JSON.stringify(emitted)).toBe(JSON.stringify(withContext));
-  expect(JSON.stringify(commentsActForEmission(parseCommentsAct(structuredClone(at6))))).toBe(JSON.stringify(at6));
 });

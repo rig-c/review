@@ -226,9 +226,6 @@ export interface JobPanelComposition {
   readonly toolbar?: readonly PanelComponent[];
   readonly side?: readonly PanelComponent[];
 }
-export function isPanelComponent(value: string): value is PanelComponent {
-  return (PANEL_COMPONENTS as readonly string[]).includes(value);
-}
 
 export function parsePanelComposition(input: unknown): JobPanelComposition {
   if (input === null || typeof input !== 'object' || Array.isArray(input) || Object.getPrototypeOf(input) !== Object.prototype) {

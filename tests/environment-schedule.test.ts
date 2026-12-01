@@ -5,7 +5,8 @@ import {mkdir,mkdtemp,readdir,readFile,realpath,rm,writeFile} from 'node:fs/prom
 import {join,relative} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createWindModel,type WindSnapshot} from '../src/environment.ts';
-import {environmentFrame,parseSchedule,parseScheduleContext,SCHEDULE_CONTEXT_SCHEMA,SCHEDULE_FPS,scheduleText,scheduleTolerance,scheduleWorldAt,sha256Hex,standingSchedule,windAt,windSchedule} from '../src/environment-schedule.ts';
+import {environmentFrame,parseSchedule,parseScheduleContext,SCHEDULE_CONTEXT_SCHEMA,SCHEDULE_FPS,scheduleText,scheduleTolerance,sha256Hex,standingSchedule,windAt,windSchedule} from '../src/environment-schedule.ts';
+import {scheduleWorldAt} from './helpers/environment-schedule.ts';
 import {environmentSchedule,parseReadingsRequest} from '../src/readings.ts';
 import {loadReview} from '../src/manifest.ts';
 import {startServer} from '../src/server.ts';

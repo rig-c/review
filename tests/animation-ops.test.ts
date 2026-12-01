@@ -9,7 +9,6 @@ import {
 import {
   AnimationOpBuilder,
   applyAnimationOp,
-  applyAnimationOps,
   checkAnimationEditGate,
   classifyAnimationTracks,
   cleanMotionNumber,
@@ -22,6 +21,7 @@ import {
   seedCubicCurve,
   translateCurveY,
 } from '../src/animation-ops.ts';
+import { applyAnimationOps } from './helpers/animation-inspection.ts';
 import { animationPreviewAdjust } from '../web/preview.ts';
 import { discoverTurnDials } from '../src/turn-pad.ts';
 import { directionRows } from '../web/direction-panel.ts';

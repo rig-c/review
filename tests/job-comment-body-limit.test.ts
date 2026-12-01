@@ -9,7 +9,7 @@ import {jobHash, parseCommentOnlyAct, createJobHostPorts, jobBodyLimit} from '..
 import {jobCaptureBodyLimit, jobRawActMediaType} from '../src/job-contract.ts';
 import {jobCropReferences, JobStore} from '../src/job-store.ts';
 import {feedbackContextComments, feedbackItemComments, region, unprojectMark, type StageComment} from '../src/stage-comment.ts';
-import {partsIssueComments} from '../src/feedback-export.ts';
+import {partsIssueComments} from '../src/parts-comment.ts';
 import {jobCommand} from '../src/job-cli.ts';
 import {jobWindowEvents} from '../web/job-session.ts';
 import {useTemporaryReviewState} from './helpers/temporary-review-state.ts';

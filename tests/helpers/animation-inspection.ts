@@ -1,5 +1,19 @@
 import {readFile} from 'node:fs/promises';
 import type {LocalProperty} from '../../src/animation-inspection.ts';
+import {AnimationOpBuilder, type AnimationSourceOp, type AppliedAnimationOpsResult} from '../../src/animation-ops.ts';
+
+export function applyAnimationOps(
+  text: string,
+  ops: readonly AnimationSourceOp[],
+): AppliedAnimationOpsResult {
+  const builder = new AnimationOpBuilder(text);
+  const allSpans: { start: number; end: number }[] = [];
+  for (const op of ops) {
+    const res = builder.apply(op);
+    allSpans.push(...res.changedSpans);
+  }
+  return { text: builder.text, changedSpans: builder.dirty ? allSpans : [] };
+}
 export async function inspectionControl(){
  const doc=JSON.parse(await readFile(new URL('../fixtures/compare-probe/skeleton.model.json',import.meta.url),'utf8'));
  doc.constraints=[];Object.assign(doc.bones[1],{rotation:23.4,x:3.3,y:-2.7,scaleX:2.2,scaleY:-.5});

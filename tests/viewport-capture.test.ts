@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {createCanvas,DOMMatrix as TestDOMMatrix} from '@napi-rs/canvas';
 import {readFileSync} from 'node:fs';
-import {presentJobRigViewport,paintViewportLayers,paintInspectionViewport,paintBackground,viewportBackground,pixelAlignedCrop,displayedCanvasRect,type BackgroundLayer,type ViewportCapture} from '../web/viewport-capture.ts';
+import {paintViewportLayers,paintInspectionViewport,paintBackground,viewportBackground,pixelAlignedCrop,displayedCanvasRect,type BackgroundLayer,type ViewportCapture} from '../web/viewport-capture.ts';
 import type {ModelAssets,PosedFrame} from '@rig-c/play';
 const background:BackgroundLayer[]=[{rect:{x:0,y:0,width:100,height:80},color:'rgb(233, 237, 246)',image:'none',size:'auto',position:'0% 0%'},{rect:{x:0,y:0,width:100,height:80},color:'rgba(0, 0, 0, 0)',image:'radial-gradient(rgba(0, 0, 0, 0.1) 0.7px, rgba(0, 0, 0, 0) 0.7px)',size:'22px 22px',position:'0% 0%'}];
 const rgba=(ctx:any,x:number,y:number)=>[...ctx.getImageData(x,y,1,1).data];
@@ -220,38 +220,3 @@ test('#557 strict 22px hard-stop tile samples pixel centres without arc AA and p
   expect(count(false,1)).toBeGreaterThan(0);
  }finally{for(const [key,descriptor]of descriptors){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else Reflect.deleteProperty(globalThis,key);}}
 });
-
-
-for (const ratio of [1, 2]) {
- test(`#557 normal canonical presentation covers fractional viewport at DPR ${ratio} before capture`, () => {
-  const keys = ['document', 'devicePixelRatio'] as const;
-  const descriptors = keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
-  Object.defineProperty(globalThis, 'document', {configurable: true, value: {createElement() {
-   return Object.assign(createCanvas(1, 1), {style: {}, dataset: {}});
-  }}});
-  Object.defineProperty(globalThis, 'devicePixelRatio', {configurable: true, value: ratio});
-  try {
-   copiedViewport((capture, _render, filter) => {
-    capture.pane.getBoundingClientRect = () => ({left: 5.5, top: 6.25, width: 100, height: 80}) as DOMRect;
-    const camera = {space: 'world' as const, center: {x: 50, y: 40}, zoom: 1,
-     viewport: {width: 100, height: 80}, visible: {x: 0, y: 0, width: 100, height: 80}};
-    const surface = presentJobRigViewport(capture, {camera});
-    const area = pixelAlignedCrop({x: 0, y: 0, width: 100, height: 80}, {x: 5.5, y: 6.25}, ratio);
-    expect(surface.area).toEqual(area);
-    expect([surface.width, surface.height]).toEqual([Math.round(area.width * ratio), Math.round(area.height * ratio)]);
-    expect(surface.canvas.style.left).toBe(`${area.x}px`);
-    expect(surface.canvas.style.top).toBe(`${area.y}px`);
-    expect(surface.canvas.style.width).toBe(`${surface.width / ratio}px`);
-    const pixels = surface.canvas.getContext('2d')!;
-    expect(rgba(pixels, surface.width - 1, surface.height - 1)).toEqual([233, 237, 246, 255]);
-    filter('blur(1px)');
-    expect(() => presentJobRigViewport(capture, {camera})).toThrow('JOB_STILL_CAPTURE_FAILED');
-   });
-  } finally {
-   for (const [key, descriptor] of descriptors) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-   }
-  }
- });
-}

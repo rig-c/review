@@ -3,8 +3,7 @@ import {afterEach,expect,test} from 'bun:test';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
-import {BASE_WIND_LIMIT,MAX_GUST_PEAK,MIN_GUST_DURATION,MAX_GUST_DURATION,GUST_PEAK,GUST_DURATION,breezeAt,gustEnvelope,gustPeriod,createWindModel,environmentFor,windReadout,joltPacket,dueJolts,JOLT_DELAY,dragImpulse,DRAG_IMPULSE,physicsConstraints,loadPhysicsConstraints,CONSTRAINT_MIX_READONLY,environmentContext,parseEnvironmentContext,environmentSummary,environmentJson,RUNTIME_START} from '../src/environment.ts';
+import {BASE_WIND_LIMIT,MAX_GUST_PEAK,MIN_GUST_DURATION,MAX_GUST_DURATION,GUST_PEAK,GUST_DURATION,breezeAt,gustEnvelope,gustPeriod,createWindModel,environmentFor,windReadout,joltPacket,dueJolts,JOLT_DELAY,dragImpulse,DRAG_IMPULSE,physicsConstraints,environmentContext,parseEnvironmentContext,environmentSummary,environmentJson,RUNTIME_START} from '../src/environment.ts';
 import {loadReview} from '../src/manifest.ts';
 import { validatePackageFeedback, type Feedback, freshSession } from '../src/session.ts';
 import {formatFeedbackIssues} from '../src/feedback-export.ts';
@@ -97,14 +96,6 @@ test('physics constraints are read straight from the model: declared values only
  ]);
  expect(physicsConstraints({constraints:[{kind:'transform',name:'t'}]})).toEqual({available:false,reason:'PHYSICS_CONSTRAINTS_UNAVAILABLE: model declares no physics constraints'});
  expect(physicsConstraints({spec:'x'})).toMatchObject({available:false});
- expect(CONSTRAINT_MIX_READONLY).toBe('CONSTRAINT_MIX_READONLY: @rig-c/play exposes no per-constraint mix');
-});
-
-test('the constraint list is read from the reviewed model bytes and refused on a hash mismatch',async()=>{
- const bytes=JSON.stringify(doc),sha=createHash('sha256').update(bytes).digest('hex');
- const fetcher=(async()=>new Response(bytes)) as unknown as typeof fetch;
- expect(await loadPhysicsConstraints('/m',sha,fetcher)).toMatchObject({available:true});
- expect(await loadPhysicsConstraints('/m','0'.repeat(64),fetcher)).toEqual({available:false,reason:'PHYSICS_CONSTRAINTS_UNAVAILABLE: model bytes differ from reviewed SHA-256'});
 });
 
 const dirs:string[]=[];

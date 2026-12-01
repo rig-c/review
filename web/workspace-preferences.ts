@@ -51,13 +51,6 @@ function patches(value:unknown):Map<Field,WorkspaceTheme|WorkspaceLanguage|boole
  if('theme'in o)patch.set('theme',theme(o.theme));if('language'in o)patch.set('language',language(o.language));for(const field of flags)if(field in o)patch.set(field,boolean(o[field],field));
  if('panels'in o){const p=object(o.panels,'panel patch');closed(p,Object.keys(panelBounds),'panel patch');for(const key of Object.keys(p) as (keyof WorkspacePanels)[])patch.set(key,panel(p[key],key));}return patch;
 }
-/** Per-field Lamport stamps converge even when independent tabs wrote stale whole records.
- * Equal-field concurrent writes use revision then writer ordering, never wall-clock time. */
-export function mergeWorkspacePreferences(...records:WorkspacePreferences[]):WorkspacePreferences {
- const result=defaultWorkspacePreferences();
- for(const raw of records){const value=parseWorkspacePreferences(raw);for(const field of fields){const a=result.stamps[field],b=value.stamps[field],order=b.revision-a.revision|| (b.writer<a.writer?-1:b.writer>a.writer?1:0);if(order>0){put(result,field,leaf(value,field));result.stamps[field]={...b};}else if(order===0&&leaf(result,field)!==leaf(value,field))throw new Error(`PREFERENCES_STAMP_CONFLICT: ${field} has two values at one stamp`);}}
- result.revision=Math.max(...fields.map(field=>result.stamps[field].revision));return result;
-}
 let fallbackWriter=0;
 export class WorkspacePreferenceStore {
  private value=defaultWorkspacePreferences();private persistence:PreferenceStatus={state:'available',detail:'Browser preferences use defaults.'};private readonly storage:PreferenceStorage|null;private readonly events:PreferenceEventSource|null;private readonly writer:string;private listeners=new Set<(value:WorkspacePreferences)=>void>();private conflicts=new Set<Field>();private closed=false;

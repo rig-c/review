@@ -25,10 +25,8 @@ import {textEntryFocused} from './view-controls.ts';
 import {onLanguageChange,t,tr} from './i18n.ts';
 
 export type MeshMode='modify'|'create'|'delete'|'edges';
-export const meshModes:readonly MeshMode[]=['modify','create','delete','edges'];
 /** Single-key sub-mode shortcuts. Free of I / M / B (layers), Space (pan), Enter, arrows (nudge) and Z (undo). */
 export const meshModeKeys:Readonly<Record<string,MeshMode>>=Object.freeze({v:'modify',c:'create',x:'delete',e:'edges'});
-export const meshModeLabel:Readonly<Record<MeshMode,string>>=Object.freeze({modify:'Modify',create:'Create',delete:'Delete',edges:'Edges'});
 export const meshEditVisible=(inspector:string|undefined)=>inspector==='rig';
 
 export type MeshKeyAction={type:'mode';mode:MeshMode}|{type:'escape'}|{type:'undo'}|{type:'redo'}|{type:'nudge';dx:number;dy:number};

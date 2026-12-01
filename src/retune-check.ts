@@ -78,9 +78,6 @@ export function carriedCheckSummary(carried: CarriedCheck, source: CarryingOp): 
   return { schema: CHECK_SUMMARY_SCHEMA, pass: carried.pass, exitCode: carried.pass ? 0 : 1, line: carried.line, bars, gate: carried.status.gate === 'PASS', source };
 }
 
-/** #139's name for {@link carriedCheckSummary} of a retune. */
-export const retuneCheckSummary = (carried: CarriedCheck): CheckSummary => carriedCheckSummary(carried, 'retune');
-
 /** The `revision` hash rows, or a refusal when they are not rows. */
 function revisionRows(provenance: unknown, op: CarryingOp): RetuneRevisionRow[] | string {
   const rows = isObject(provenance) ? provenance.revision : undefined;

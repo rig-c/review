@@ -5,11 +5,9 @@ import {
     JOB_COMMENTS_ACT_SCHEMA,
     JOB_COMMENT_CONTEXT_ACT_SCHEMA,
     JOB_ENABLED_ACT_KINDS,
-    JOB_PANEL_COMPOSITION_SCHEMA,
     JOB_PLAN_TEXT_FIELDS,
     JOB_RECORD_ACT_SCHEMA,
     parseJobPlanTextProjection,
-    parsePanelComposition,
     type ActV3,
     type DisplayPublicationV3,
     type EventV3,
@@ -22,8 +20,6 @@ import {
     type JobProgressV3,
     type JobResult,
     type PendingAskV3,
-    type JobPanelComposition,
-    type PanelComponent,
     type PublicationV3,
     type RecordSource,
     type SourceV3,
@@ -793,71 +789,6 @@ interface JobReferenceView {
     width: number;
     height: number;
     seek(time: number, signal: AbortSignal): Promise<void>;
-}
-
-/** Read composition at the host boundary. Unknown IDs remain local to their slot. */
-export function resolveJobPanels(metadata: JobInspectionMetadataV3, source: SourceV3) {
-    const parts: JobPanelComposition = {schema: JOB_PANEL_COMPOSITION_SCHEMA, left: ['parts.list'],
-        stage: ['parts.canvas'], toolbar: ['parts.layers'], side: ['parts.issues', 'act.submit']};
-    const stage: PanelComponent = isRecordSource(source) ? source.subject === 'plan' ? 'plan.body' : 'interview.picks' :
-        source.direction ? 'scene.composite' : 'rig.playback';
-    const fallback: JobPanelComposition = metadata.capabilities.preRig ? parts :
-        {schema: JOB_PANEL_COMPOSITION_SCHEMA, stage: [stage], side: ['act.submit']};
-    const raw: unknown = metadata.manifest?.panels;
-    if (raw === undefined) return {composition: fallback, invalid: false};
-    try { return {composition: parsePanelComposition(raw), invalid: false}; }
-    catch { return {composition: fallback, invalid: true}; }
-}
-
-/** A declared painting identity takes precedence over manifest reference order. */
-export function jobPartsPainting(prepared: Pick<JobPreparedInspection, 'metadata' | 'display' | 'references'>) {
-    const declared = prepared.metadata.sourcePainting;
-    if (declared) return prepared.references.find(reference => reference.id === declared.id) ?? null;
-    const source = prepared.display.publication.source;
-    if (isRecordSource(source)) return null;
-    const painting = source.parts?.images.find(image => image.role === 'painting');
-    return painting ? prepared.references.find(reference => reference.label === painting.role + ' ' + painting.path) ?? null : null;
-}
-
-/** A reference stays off-stage until its seek matches the latest inspection time. */
-export function createJobReferenceSelection<Reference extends Pick<JobReferenceView, 'seek'>>(options: {
-    current(): {owner: object | null; time: number};
-    present(reference: Reference): void;
-    refused(error: unknown): void;
-}) {
-    let intent = 0;
-    let controller: AbortController | null = null;
-    function cancel(): void {
-        intent++;
-        controller?.abort();
-        controller = null;
-    }
-    async function select(reference: Reference): Promise<void> {
-        cancel();
-        const revision = intent;
-        const owner = options.current().owner;
-        if (!owner) return;
-        const abort = new AbortController();
-        controller = abort;
-        let time = options.current().time;
-        try {
-            for (;;) {
-                await reference.seek(time, abort.signal);
-                const latest = options.current();
-                if (abort.signal.aborted || revision !== intent || latest.owner !== owner) return;
-                if (latest.time !== time) {
-                    time = latest.time;
-                    continue;
-                }
-                options.present(reference);
-                return;
-            }
-        } catch (error) {
-            if (!abort.signal.aborted && revision === intent && options.current().owner === owner)
-                options.refused(error);
-        }
-    }
-    return {select, cancel};
 }
 
 export interface JobPreparedInspection {

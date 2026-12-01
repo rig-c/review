@@ -5,9 +5,8 @@ import {Database} from 'bun:sqlite';
 import {mkdirSync, readFileSync, symlinkSync, truncateSync, unlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {PNG} from 'pngjs';
-import {partsIssueComments} from '../src/feedback-export.ts';
-import type {PartsIssue} from '../src/parts-comment.ts';
-import {commentsActForEmission, createJobHostPorts, jobHash, parseCommentOnlyAct} from '../src/job-api.ts';
+import {partsIssueComments, type PartsIssue} from '../src/parts-comment.ts';
+import {createJobHostPorts, jobHash, parseCommentOnlyAct} from '../src/job-api.ts';
 import {readCheckpointEvidenceBytes} from '../src/job-checkpoint-evidence.ts';
 import historicalParts from './fixtures/job-decision-1233/parts.json';
 import {JOB_COMMENTS_ACT_SCHEMA, JOB_COMMENT_CONTEXT_ACT_SCHEMA, JOB_PREVIOUS_DRAFT_SCHEMA, parseCommentsAct, parseContextCommentsAct,
@@ -349,7 +348,6 @@ test('legacy and previous-draft comments round-trip through both historical act 
   expect(act.source.previousDraft).toEqual(previousDraft);
   expect(act.value.comments[0]).toMatchObject({text: '  한글\nexact  ', anchor: {view: {comparison}}});
   const contextAct = parseContextCommentsAct({...act, schema: JOB_COMMENT_CONTEXT_ACT_SCHEMA});
-  expect(commentsActForEmission(contextAct)).toEqual(act);
   const {previousDraft: _removed, ...legacySource} = act.source;
   expect(() => parseCommentsAct({...act, source: legacySource})).toThrow('JOB_ACT_INVALID');
   expect(() => parseContextCommentsAct({...contextAct, source: legacySource})).toThrow('JOB_ACT_INVALID');

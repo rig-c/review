@@ -21,8 +21,6 @@
 const BUST_SPEC_FIELDS = ['apex_r', 'apex_l', 'cleavage', 'alpha', 'clearance', 'bone_r', 'bone_l', 'spacing'] as const;
 /** The producer's defaults (parts `DEFAULT_BUST_*`). */
 export const BUST_DEFAULTS = { alpha: 0.22, clearance: 3.8, spacing: 14, bone_r: 'boob_r', bone_l: 'boob_l' } as const;
-/** The transparent margin the producer pads every part image with (parts `src/rig.ts` `PAD`). */
-export const PART_PAD = 4;
 const GRID = 256;
 
 export type RigPoint = [number, number];
@@ -118,10 +116,3 @@ export function bustMeshEntry(entry: Record<string, unknown>, spec: BustSpec): R
   contour.bust = bust;
   return out;
 }
-
-/** The part's box in rig px as `parts.json` states it (`x`, `y` of the unpadded art). */
-export interface PartBox { x: number; y: number }
-/** Part image px → rig px: the image's origin is the box less the pad. */
-export const partToRig = ([x, y]: RigPoint, box: PartBox, pad = PART_PAD): RigPoint => [x + box.x - pad, y + box.y - pad];
-/** Rig px → part image px. */
-export const rigToPart = ([x, y]: RigPoint, box: PartBox, pad = PART_PAD): RigPoint => [x - box.x + pad, y - box.y + pad];

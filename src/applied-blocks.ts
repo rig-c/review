@@ -23,14 +23,6 @@ export type AppliedBlock = 'cuts' | 'cloth';
 const APPLIED_BLOCKS: readonly AppliedBlock[] = ['cuts', 'cloth'];
 
 export type AppliedPatchPanel = 'cuts' | 'cloth' | 'physics' | 'bones' | 'idle' | 'rig-fields';
-export const APPLIED_PATCH_PANELS: readonly AppliedPatchPanel[] = [
-  'cuts',
-  'cloth',
-  'physics',
-  'bones',
-  'idle',
-  'rig-fields',
-];
 
 export type RebuildPanelKind =
   | 'chest'
@@ -126,17 +118,6 @@ function patchOpPanel(recordOp: unknown, op: PatchOp): AppliedPatchPanel | 'mesh
 export function recordBlock(record: unknown): AppliedBlock | null {
   if (!isObject(record) || record.schema !== APPLIED_PATCH_SCHEMA) return null;
   return APPLIED_BLOCKS.find(b => record.op === BLOCK_OP[b]) ?? null;
-}
-
-/** The stage record's applied ops per block: the record's patch ops in the block it belongs to, none in the other. */
-export function appliedBlockOps(record: unknown): Record<AppliedBlock, PatchOp[]> {
-  const out: Record<AppliedBlock, PatchOp[]> = { cuts: [], cloth: [] };
-  const block = recordBlock(record);
-  if (!block) return out;
-  const patch = (record as Record<string, unknown>).patch;
-  const ops = isObject(patch) && Array.isArray(patch.ops) ? (patch.ops as PatchOp[]) : [];
-  out[block] = ops.map(o => ({ ...o }));
-  return out;
 }
 
 /**

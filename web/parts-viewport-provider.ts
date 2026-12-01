@@ -1,5 +1,5 @@
 /** Native image policy for the canonical pair. Camera gestures and writes belong to viewport-controller. */
-import {createViewportController,createViewportState,formatZoomReadout,type ViewportState,type ViewportController,type CameraTarget,type ViewportProvider} from './viewport-controller.ts';
+import {formatZoomReadout,type ViewportState,type ViewportController,type CameraTarget,type ViewportProvider} from './viewport-controller.ts';
 import {t} from './i18n.ts';
 
 interface PartsFrame {w:number;h:number;world?:{box:{x:number;y:number;width:number;height:number};origin:{x:number;y:number};scale:{x:number;y:number}}}
@@ -49,9 +49,6 @@ export function createPartsViewportProvider(host:PartsViewportHost,state:Viewpor
  };
  return provider;
 }
-
-/** Compatibility for module consumers; the review screen selects this provider on its one controller. */
-export function createPartsViewport(host:PartsViewportHost){const state=createViewportState();state.cameraSync=false;return createViewportController(createPartsViewportProvider(host,state),state);}
 
 import type {partsViewJson} from '../src/parts-view.ts';
 import {defaultPartsComparison,paintingRectangle,differencePixels,assertOriginalPaintingSize,type PartsComparison} from '../src/parts-comparison.ts';
@@ -266,17 +263,4 @@ export function bindPartsSubject(host:{
   async ready(){if(data.painting)host.viewport.state.cameraSync=true;await paint();},
   dispose(){disposed=true;++token;comments?.dispose();images.clear();loaded.clear();assemblyAlpha.clear();},
  };
-}
-
-export interface StagePartsState {
- inspectionSourceHash:string;part:string;imageHash:string;box:{x:number;y:number;w:number;h:number};mapping:{skin:string;slot:string;attachment:string};
- rig:{zoom:number;center:{x:number;y:number}|null};reference:{zoom:number;center:{x:number;y:number}|null};cameraSync:boolean;
- bg:string;alpha:boolean;footprints:boolean;view:'item'|'page'|'assembled';mesh:boolean;
-}
-/** Navigation state transfers only over exact original-art/package identity and the same draft address. */
-export function stagePartsSelectionIndex(data:{inspectionSourceHash?:string;items:{name:string;imageHash?:string;x:number;y:number;w:number;h:number}[];draft?:{mappings:{part:string;skin:string;slot:string;attachment:string}[]}},saved:StagePartsState):number {
- const i=data.items.findIndex(item=>item.name===saved.part&&item.imageHash===saved.imageHash&&(['x','y','w','h']as const).every(k=>item[k]===saved.box[k]));
- const m=data.draft?.mappings.find(m=>m.part===saved.part);
- if(i<0||data.inspectionSourceHash!==saved.inspectionSourceHash||!m||(['skin','slot','attachment']as const).some(k=>m[k]!==saved.mapping[k]))throw new Error('STAGE_DRAFT_MISMATCH');
- return i;
 }

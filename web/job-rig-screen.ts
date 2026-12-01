@@ -87,9 +87,6 @@ export interface JobRigMeshHost extends RigHost {
 }
 export interface JobRigScreenPrepared {readonly jobRigScreen: true; readonly display: DisplayPublicationV3; readonly entry: string;
   readonly refusal?:string; readonly modals?: {inspection:JobPreparedInspection;forms:Map<string,JobForm>}; readonly review?: ReviewJson; readonly evidence?:JobPreparedInspection; readonly record?: {inspection:JobPreparedInspection;forms:Map<string,JobForm>;picture:JobRigScreenPrepared|null}; readonly parts?:PartsSubjectData; readonly checkpoints: ReadonlySet<string>}
-export function isJobRigScreen(value: unknown): value is JobRigScreenPrepared {
-  return !!value && typeof value === 'object' && (value as {jobRigScreen?: unknown}).jobRigScreen === true;
-}
 
 export function createJobRigScreen(options: {
   host: HTMLElement;

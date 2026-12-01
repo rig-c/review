@@ -114,18 +114,6 @@ test('new chest/delta records require successful checks; historical absence rema
  expect(appliedCheckRefusal({...delta,check:null})).toStartWith('EDIT_SUBMIT_UNCHECKED');expect(appliedCheckRefusal({...delta,check:pass})).toBeNull();
 });
 
-test('non-first part selection transfers by exact art/package/address, never by list position or name alone',async()=>{
- const {stagePartsSelectionIndex}=await import('../web/parts-viewport-provider.ts');
- const item=(name:string,hash:string)=>({name,imageHash:hash,x:10,y:20,w:64,h:64});
- const mappings=['first','second'].map(part=>({part,skin:'default',slot:part,attachment:part}));
- const saved={inspectionSourceHash:'package-a',part:'second',imageHash:'image-b',box:{x:10,y:20,w:64,h:64},mapping:{skin:'default',slot:'second',attachment:'second'},rig:{zoom:2,center:{x:22,y:28}},reference:{zoom:1,center:null},cameraSync:false,bg:'green',alpha:false,footprints:false,view:'item' as const,mesh:true};
- const data={inspectionSourceHash:'package-a',items:[item('first','image-a'),item('second','image-b')],draft:{mappings}};
- expect(stagePartsSelectionIndex(data,saved)).toBe(1);
- expect(stagePartsSelectionIndex({...data,items:[...data.items].reverse()},saved)).toBe(0);
- for(const wrong of [{...data,inspectionSourceHash:'package-b'},{...data,items:[data.items[0]!]},{...data,items:[data.items[0]!,item('second','wrong-bytes')]},{...data,draft:{mappings:[mappings[0]!,{...mappings[1]!,slot:'wrong-address'}]}}])expect(()=>stagePartsSelectionIndex(wrong,saved)).toThrow('STAGE_DRAFT_MISMATCH');
- expect(saved.rig).toEqual({zoom:2,center:{x:22,y:28}});
-});
-
 test('#562B joined stage 1 routes original vs scratch builds, enforces eligibility/cache/stale checks, and Reset restores original geometry',async()=>{
  const {joinedVerdictFixture}=await import('./helpers/joined-verdict-fixture.ts');
  const {loadOpenPackage}=await import('../src/open.ts');

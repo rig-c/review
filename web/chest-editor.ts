@@ -4,7 +4,7 @@
  * draft, export and binding are the detail block's. Review builds no mesh itself: Apply · Rebuild hands the rows to the
  * host, which sends them to the installed producer (#99); this module never reaches a process or the server.
  */
-import {chestRegionsBinding,clampNonOverlapping,CHEST_CIRCLE_LIMITS,type ChestCircle,type CropWorldMapping} from '../src/chest-regions.ts';
+import {chestRegionsBinding,CHEST_CIRCLE_LIMITS,type ChestCircle,type CropWorldMapping} from '../src/chest-regions.ts';
 import {BUST_DEFAULTS,deriveBust,parseBustSpec,type BustDerivation,type BustLandmarks,type BustSpec,type RigPoint} from '../src/chest-landmarks.ts';
 import type {JobChestLandmarkValue,JobPublishedChestLandmark} from '../src/job-contract.ts';
 import {canonicalJson} from '../src/canonical-json.ts';
@@ -19,7 +19,6 @@ export type BustMode='move'|'r'|'band';
 export const bustSides=[{side:'r',row:0,tag:'R'},{side:'l',row:1,tag:'L'}] as const;
 export const bustFields=['x','y','r','band'] as const;
 export const bustInputId=(side:BustSide,field:typeof bustFields[number])=>`bust-${side}-${field}`;
-export const CHEST_REGIONS_CLAMPED='CHEST_REGIONS_CLAMPED';
 const sideRow=(side:BustSide)=>side==='r'?0:1;
 const sideTag=(side:BustSide)=>side==='r'?'R':'L';
 
@@ -126,13 +125,6 @@ export function dragBust(drag:BustDrag,p:OverlayPoint,scale:number):BustShape {
 }
 /** Mirror: L takes R's y, core radius and band; L keeps its own x. */
 export const mirrorBust=(right:ChestCircle,left:Pick<ChestCircle,'cx'>):ChestCircle=>({cx:left.cx,cy:right.cy,r:right.r,band:right.band});
-const same=(a:ChestCircle,b:ChestCircle)=>a.cx===b.cx&&a.cy===b.cy&&a.r===b.r&&a.band===b.band;
-/** Live non-overlap clamp for a pair of circles; names the sides it changed. */
-export function settleBust(right:ChestCircle,left:ChestCircle):{right:ChestCircle;left:ChestCircle;clamped:BustSide[]} {
- const out=clampNonOverlapping(right,left),round=clampNonOverlapping(right,left,-Infinity);
- // `round` is the same integer/range pass without the distance rule (−∞ margin leaves every pair fitting), so only the non-overlap change flashes.
- return {right:out.right,left:out.left,clamped:(['r','l'] as const).filter(side=>!same(side==='r'?out.right:out.left,side==='r'?round.right:round.left))};
-}
 /** The editor-bar status: a held rebuild notice (its latest line, or the producer's refusal verbatim) wins over the drag help. */
 export function editorStatus(notice:{text:string;error:boolean}|null,mapping:CropWorldMapping,mode:'circles'|'landmarks'='circles'):{text:string;error:boolean} {
  if(notice)return notice;

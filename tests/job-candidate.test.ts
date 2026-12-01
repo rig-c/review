@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from 'bun:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { jobHash, parseCommentOnlyAct, parseJobRequest, parseJobRequestV3, parseJobSelector } from '../src/job-api.ts';
+import { jobHash, parseCommentOnlyAct, parseJobRequest, parseJobSelector } from '../src/job-api.ts';
 import { loadReview } from '../src/manifest.ts';
-import { jobFixture } from './helpers/job-api-fixture.ts';
+import { jobFixture, parseJobRequestV3 } from './helpers/job-api-fixture.ts';
 
 type Fixture = Awaited<ReturnType<typeof jobFixture>>;
 const fixtures: Fixture[] = [];

@@ -3,7 +3,7 @@ export type InputState={state:'loaded'}|{state:'pending'}|{state:'absent'}|{stat
 export const singleLayouts=['compare','reference','rig'] as const;
 export const pairLayouts=['compare','a','b','reference'] as const;
 export type SingleLayout=typeof singleLayouts[number];
-export type PairLayout=typeof pairLayouts[number];
+type PairLayout=typeof pairLayouts[number];
 export type ComparisonLayout=SingleLayout|PairLayout;
 /** Review has no producer candidate handoff yet; this is stated, not drawn. */
 const candidateUnavailable={state:'unavailable',reason:'no producer handoff'} as const;

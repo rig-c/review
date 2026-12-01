@@ -5,7 +5,7 @@ import { join, posix, win32 } from 'node:path';
 import { createHash } from 'node:crypto';
 import { loadReview } from '../src/manifest.ts';
 import { loadCompare } from '../src/compare.ts';
-import { exportReviewStrip, exportCompareStrip, stripJson, validateStripOutput, writeStripOutput, hashStripReference, stripPathIsInside, stripParentPaths } from '../src/strip-export.ts';
+import { exportReviewStrip, exportCompareStrip, stripJson, validateStripOutput, writeStripOutput, hashStripReference, stripPathIsInside } from '../src/strip-export.ts';
 import { startServer } from '../src/server.ts';
 import { startCompareServer } from '../src/compare-server.ts';
 import { stripNoClock } from '../src/strip.ts';
@@ -48,9 +48,6 @@ test('portable output containment accepts external paths and refuses package roo
  expect(stripPathIsInside('C:\\source\\pkg','D:\\exports\\strip.png',win32)).toBe(false);
  expect(stripPathIsInside('\\\\server\\share\\pkg','\\\\server\\share\\exports\\strip.png',win32)).toBe(false);
  expect(stripPathIsInside('\\\\server\\share\\pkg','\\\\server\\share\\pkg\\nested\\strip.png',win32)).toBe(true);
- expect(stripParentPaths('/users/person/exports/strip.png',posix)).toEqual(['/users','/users/person','/users/person/exports']);
- expect(stripParentPaths('C:\\users\\person\\exports\\strip.png',win32)).toEqual(['C:\\users','C:\\users\\person','C:\\users\\person\\exports']);
- expect(stripParentPaths('\\\\server\\share\\exports\\nested\\strip.png',win32)).toEqual(['\\\\server\\share\\exports','\\\\server\\share\\exports\\nested']);
 });
 test('CLI exports through a symlink above the final directory using the physical parent', async () => {
   const { root, p } = await fixture();

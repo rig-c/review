@@ -10,13 +10,13 @@ import {realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import { type JobCheckpointEvidence, type JobCheckpointTable, type NextValueV3, type PlanContext, JOB_COMMENT_ONLY_ACT_SCHEMA, JOB_RECORD_READER_ID } from '../src/job-contract.ts';
-import {checkpointNoteComments, projectComments} from '../src/stage-comment.ts';
+import {projectComments} from '../src/stage-comment.ts';
 import {parseCommentOnlyAct} from '../src/job-api.ts';
 import {startJobHost} from '../src/job-front.ts';
 import {createSyntheticPlanRecordWorkspace, createSyntheticRecordReader, makeSyntheticPngBytes,
     writeWorkspaceFile} from './helpers/job-record-fixture.ts';
 import {jobInputHashes} from './helpers/job-api-fixture.ts';
-import {seedHistoricalCheckpointAct} from './helpers/historical-checkpoint-act.ts';
+import {checkpointNoteComments, seedHistoricalCheckpointAct} from './helpers/historical-checkpoint-act.ts';
 import {realJobWindowFixture} from './helpers/job-window-fixture.ts';
 import {inspectPartsViewportPng, type HalfOpenBox, type RgbaTuple} from './helpers/job-window-paint.ts';
 import {clickPartsViewControl as click} from './helpers/parts-view-shots.ts';

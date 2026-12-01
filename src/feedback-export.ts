@@ -10,34 +10,15 @@ import { appliedSummary } from './applied-context.ts';
 import { requirementsSummaryLine } from './requirements.ts';
 import { scheduleContextLine } from './environment-schedule.ts';
 import type {ReviewCommentsSession, JobCommentFeedbackAnchor, JobComment, ActV3, JobCommentsAct, JobContextCommentsAct, JobMeshEditsAct, JobChestLandmarksAct, JobCommentOnlyAct} from './job-contract.ts';
-import {parseRecordAct} from './job-api.ts';
-
-/** Browser-safe mappers live beside projectComments; this module keeps exporting them. */
-export {feedbackItemComments, checkpointNoteComments} from './stage-comment.ts';
 
 /** Per-ask feedback has no ask anchor in act@6. */
 export function feedbackWordsComments(words: string): JobComment[] {
   return [{text: words}];
 }
 
-export {partsIssueComments} from './parts-comment.ts';
-
 /** A blank note has no comment form: it maps to no comments, never to a padded entry. */
 export function noteComments(words: string): JobComment[] {
   return words.trim() ? feedbackWordsComments(words) : [];
-}
-
-/** Display only over decoded legacy sessions: historical fields are general comments. */
-export function legacySessionComments(session: Pick<ReviewSession, 'feedback'> & Partial<Pick<ReviewSession, 'checkpoints'>>): {text: string}[] {
-  return legacyFeedbackComments([
-    ...Object.values(session.checkpoints ?? {}).map(checkpoint => checkpoint.note),
-    ...session.feedback.map(item => item.summary),
-  ]);
-}
-
-/** Reuse the record decoder; survey answers must never become feedback. */
-export function legacyRecordActComments(raw: unknown): {text: string}[] {
-  return legacyActComments(parseRecordAct(raw));
 }
 
 /** Display projection of already-decoded @2–@5 acts, without upgrading their envelopes. */

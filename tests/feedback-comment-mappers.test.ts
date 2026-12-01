@@ -1,7 +1,8 @@
 import {expect, test} from 'bun:test';
-import {checkpointNoteComments, feedbackItemComments, feedbackWordsComments,
-  legacyActComments, legacyRecordActComments, legacySessionComments} from '../src/feedback-export.ts';
-import {parseComments, parseRecordAct} from '../src/job-api.ts';
+import {feedbackWordsComments, legacyActComments} from '../src/feedback-export.ts';
+import {feedbackItemComments} from '../src/stage-comment.ts';
+import {checkpointNoteComments} from './helpers/historical-checkpoint-act.ts';
+import {parseComments} from '../src/job-api.ts';
 import type {Feedback} from '../src/session.ts';
 import legacy from './fixtures/comments-contract-legacy.json';
 
@@ -28,20 +29,6 @@ test('mapped feedback uses existing decoder; empty preparation is not fresh text
   expect(feedbackWordsComments('')).toEqual([{text: ''}]);
   expect(() => parseComments(feedbackWordsComments(''), 'f'.repeat(64))).toThrow('JOB_ACT_INVALID');
   expect(feedbackItemComments([])).toEqual([]);
-});
-test('historical sessions display every note and summary as general, including empty text', () => {
-  const input = {checkpoints: {one: {outcome: 'pass' as const, note: ''}}, feedback: [feedback, feedback]};
-  const before = structuredClone(input);
-  expect(legacySessionComments(input)).toEqual([{text: ''}, {text: feedback.summary}, {text: feedback.summary}]);
-  expect(input).toEqual(before);
-});
-test('legacy record display reuses decoder and preserves original bytes', () => {
-  const raw = legacy.records['@4'].raw, input = JSON.parse(raw), before = structuredClone(input);
-  const act = parseRecordAct(input);
-  expect(legacyRecordActComments(input)).toEqual(legacyActComments(act));
-  expect(input).toEqual(before);
-  expect(legacy.records['@4'].raw).toBe(raw);
-  expect(() => legacyRecordActComments({...input, schema: 'rig-review/act@6'})).toThrow('JOB_ACT_INVALID');
 });
 test('legacy acts preserve words and issue precedence, without reclassifying surveys', () => {
   for (const key of ['@2', '@3', '@5'] as const) {

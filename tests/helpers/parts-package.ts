@@ -19,7 +19,7 @@ export const FRONT = { name: 'front', x: 14, y: 14, w: 26, h: 20 };
 export const FAINT = { art: 12, maxAlpha: 15, box: [2, 2, 4, 3] as [number, number, number, number] };
 
 /** Whether `front` holds rig pixel (x, y): an axis-aligned ellipse filling its box. */
-export function frontHolds(x: number, y: number): boolean {
+function frontHolds(x: number, y: number): boolean {
   const cx = FRONT.x + FRONT.w / 2, cy = FRONT.y + FRONT.h / 2, rx = FRONT.w / 2, ry = FRONT.h / 2;
   const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
   return dx * dx + dy * dy <= 1;

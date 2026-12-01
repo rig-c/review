@@ -1526,23 +1526,6 @@ export function applyAnimationOp(
   throw new Error(`ANIMATION_OP_UNKNOWN: ${JSON.stringify(exhaustive)}`);
 }
 
-/**
- * Apply a sequence of pure source ops to `text`.
- * When `ops` is empty, returns `{ text, changedSpans: [] }` byte-identically.
- */
-export function applyAnimationOps(
-  text: string,
-  ops: readonly AnimationSourceOp[],
-): AppliedAnimationOpsResult {
-  const builder = new AnimationOpBuilder(text);
-  const allSpans: { start: number; end: number }[] = [];
-  for (const op of ops) {
-    const res = builder.apply(op);
-    allSpans.push(...res.changedSpans);
-  }
-  return { text: builder.text, changedSpans: builder.dirty ? allSpans : [] };
-}
-
 /** Canonical serialized form of an `AnimationSourceOp[]` list for deterministic hashing. */
 export function animationOpsText(ops: readonly AnimationSourceOp[]): string {
   return JSON.stringify(ops);

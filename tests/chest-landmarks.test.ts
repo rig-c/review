@@ -1,7 +1,7 @@
 import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/compare-html.ts';
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
-import {BUST_DEFAULTS,bustMeshEntry,deriveBust,parseBustSpec,partToRig,PART_PAD,rigToPart,type BustSpec} from '../src/chest-landmarks.ts';
+import {BUST_DEFAULTS,bustMeshEntry,deriveBust,parseBustSpec,type BustSpec} from '../src/chest-landmarks.ts';
 import {bustEntryText,parseRebuildRequest} from '../src/rebuild.ts';
 import {canvasToCrop,editorStatus,hitLandmark,landmarkInputId,landmarkReadout,nextLandmark,readLandmarks} from '../web/chest-editor.ts';
 import {landmarksRequest,pickBustPart,seedLandmarks} from '../web/rebuild-client.ts';
@@ -57,16 +57,6 @@ test('a clearance that makes the circles overlap names CONFIG_BUST_CLEARANCE bef
  expect(pickBustPart({...status,contour:{topwear:{contour:{}},skirt:{contour:{bust:{}}}}},[])).toBe('skirt');
  expect(landmarksRequest(status,plain)).toEqual({error:'REBUILD_PART_AMBIGUOUS: the config states 2 contour meshes and the landmark bones name none of them alone'});
  set({[landmarkInputId('cleavage','x')]:'415.1'});expect(readLandmarks(read)).toEqual({error:'LANDMARK_VALUE_INVALID: cleavage is off the 1/256 px grid'});
-});
-
-test('part image px → rig px is the part box less the producer\'s pad; one known point pinned',()=>{
- // The inspected topwear: parts.json box x 329, y 229. The chest-jiggle bone the config places at rig (414, 342)
- // sits at part image (89, 117).
- const box={x:329,y:229};
- expect(PART_PAD).toBe(4);
- expect(partToRig([89,117],box)).toEqual([414,342]);
- expect(rigToPart([414,342],box)).toEqual([89,117]);
- expect(rigToPart(partToRig([12.5,3.25],box),box)).toEqual([12.5,3.25]);
 });
 
 test('canvas px → crop px inverts the camera and the crop mapping; markers hit within 10 px; the next click',()=>{

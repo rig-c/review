@@ -11,7 +11,7 @@
  * bridge no quad makes (`CONTOUR_BRIDGE`), a heat source (`RIG_HEAT_*`), a remesh rule (`REMESH_*`) — is the
  * producer's to say, in its words: those lines come back verbatim. No IO, no clock.
  */
-import { applyConfigPatch, jsonDiff, parsePointer, pointerToken, type ConfigPatch, type JsonValue, type PatchOp } from './config-patch.ts';
+import { jsonDiff, parsePointer, pointerToken, type ConfigPatch, type JsonValue, type PatchOp } from './config-patch.ts';
 
 export const MESH_PANEL_SCHEMA = 'rig-review-mesh-entry/1';
 /** The 1/256 px grid every region number sits on (parts `GRID`). */
@@ -291,8 +291,6 @@ export function assertMeshPatch(patch: Pick<ConfigPatch, 'ops' | 'op'>, part: st
   if (patch.op.cmd !== 'remesh' || patch.op.args[patch.op.args.indexOf('--part') + 1] !== part) throw new MeshEntryError('MESH_PATCH_SCOPE', `a mesh patch runs remesh --part ${part}`);
   if (patch.ops.length !== 1 || patch.ops[0]!.path !== path || patch.ops[0]!.op !== 'replace') throw new MeshEntryError('MESH_PATCH_SCOPE', `a mesh patch is one op, replace ${path}; this one has ${patch.ops.length}: ${patch.ops.map(o => `${o.op} ${o.path}`).join(', ')}`);
 }
-/** Every config pointer the patch changes (applied to the config it was made against). */
-export const patchChangedPaths = (config: JsonValue, ops: readonly PatchOp[]) => jsonDiff(config, applyConfigPatch(config, ops));
 
 /** `remesh.json`'s part counts (spec `rig-parts-remesh/1`, `target.before` / `target.after`). */
 export interface MeshCounts { vertices: number; triangles: number; hull: number }

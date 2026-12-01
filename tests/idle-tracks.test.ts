@@ -7,7 +7,8 @@ import {loadReview} from '../src/manifest.ts';
 import {startServer} from '../src/server.ts';
 import {applyConfigPatch,parseConfigPatch,type ConfigPatch,type JsonValue} from '../src/config-patch.ts';
 import {rebuildDir,scratchConfigText} from '../src/rebuild.ts';
-import {addTrack,idleDraftState,idleDraftText,idleKeying,idleOps,idleSource,initialState,keySamplingBound,linkSine,periodFits,periodOffers,precheck,previewLocal,previewPlan,previewTarget,removeTrack,setBlink,setField,setLinkAmp,sineValue,stateFromOps,IDLE_READOUT_BARS,type IdleKeying,type IdleSource,type IdleState} from '../src/idle-tracks.ts';
+import {addTrack,idleDraftState,idleDraftText,idleKeying,idleOps,idleSource,initialState,linkSine,periodFits,periodOffers,precheck,previewLocal,previewPlan,previewTarget,removeTrack,setBlink,setField,setLinkAmp,sineValue,stateFromOps,IDLE_READOUT_BARS,type IdleKeying,type IdleSource,type IdleState} from '../src/idle-tracks.ts';
+import {keySamplingBound} from './helpers/idle-tracks.ts';
 import {readoutRows} from '../src/physics-tuning.ts';
 import {makePatch,type PatchJobView} from '../web/rebuild-client.ts';
 

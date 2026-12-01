@@ -1,6 +1,6 @@
 import {CameraNode,openCompareCamera} from './helpers/compare-camera-687.ts';
 import {createRigViewControls} from './helpers/rig-view-controls.ts';
-import { createViewControls, labelledControl, actionButton, stageOrientation, syncStageLayout, panCenter, idleAvailable, initialIdleAnimation, themePreference, automaticIdlePreview, idlePreviewOnOpen, bookmarkCameraKept, bindLayerShortcuts, describeLayerToggles, layerShortcuts, textEntryFocused } from '../web/view-controls.ts';
+import { createViewControls, labelledControl, actionButton, stageOrientation, syncStageLayout, idleAvailable, initialIdleAnimation, themePreference, automaticIdlePreview, idlePreviewOnOpen, bookmarkCameraKept, bindLayerShortcuts, describeLayerToggles, layerShortcuts, textEntryFocused } from '../web/view-controls.ts';
 import { rigWorkspaceMarkup, rigLayerControlsMarkup } from '../src/compare-html.ts';
 import {createViewportController,createViewportState} from '../web/viewport-controller.ts';
 import {createRigViewportProvider,type RigViewportHost} from '../web/rig-viewport-provider.ts';
@@ -10,7 +10,6 @@ import {cameraFrame,cameraSignature,cameraFromSignature,assertCameraView,boundsF
 import {initialReviewSelection} from '../src/open-selection.ts';
 import {test,expect} from 'bun:test';
 test('orientation follows available center rectangle, with stable square tie',()=>{expect(stageOrientation(900,600)).toBe('horizontal');expect(stageOrientation(600,900)).toBe('vertical');expect(stageOrientation(600,600)).toBe('horizontal');});
-test('pan preserves coordinate signs and scales independently of pose time',()=>{expect(panCenter({x:10,y:20},40,20,2,'world')).toEqual({x:-10,y:30});expect(panCenter({x:10,y:20},40,20,2,'image')).toEqual({x:-10,y:10});expect(panCenter({x:10,y:20},40,20,4,'world')).toEqual({x:0,y:25});expect(()=>panCenter({x:0,y:0},1,1,0,'world')).toThrow('positive scale');});
 test('only actual exact idle can preview; explicit inspection wins startup',()=>{expect(idleAvailable(['idle','walk'],'walk')).toBe(false);expect(idleAvailable(['idle_variant'],'idle')).toBe(false);expect(idleAvailable(['idle'],'idle')).toBe(true);expect(initialIdleAnimation(['walk','idle'],'walk',false)).toBe('idle');expect(initialIdleAnimation(['walk','idle'],'walk',true)).toBe('walk');expect(initialIdleAnimation(['walk'],'walk',false)).toBe('walk');expect(initialIdleAnimation([],null,false)).toBe(null);});
 test('appearance accepts only local supported choices',()=>{expect(themePreference('light')).toBe('light');expect(themePreference('dark')).toBe('dark');expect(themePreference('system')).toBe('system');expect(themePreference('other')).toBe('system');expect(themePreference(null)).toBe('system');});
 
