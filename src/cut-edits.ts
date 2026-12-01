@@ -71,9 +71,9 @@ export type CutAdd =
   | { kind: 'cut'; from: string; into: string; polygon: RigPoint[]; draw: CutDraw; overlap: number; bone: string }
   | { kind: 'patch'; name: string; box: PatchBox; alpha: 'silhouette' | 'box'; draw: CutDraw; bone: string };
 
-export const vertexPath = (cut: number, k: number) => `/assemble/cuts/${cut}/polygon/${k}`;
-export const boxPath = (patch: number) => `/assemble/patches/${patch}/box`;
-export const rangePath = (limb: string, k: number) => `/limbs/${limb.replace(/~/g, '~0').replace(/\//g, '~1')}/segments/${k}/range`;
+const vertexPath = (cut: number, k: number) => `/assemble/cuts/${cut}/polygon/${k}`;
+const boxPath = (patch: number) => `/assemble/patches/${patch}/box`;
+const rangePath = (limb: string, k: number) => `/limbs/${limb.replace(/~/g, '~0').replace(/\//g, '~1')}/segments/${k}/range`;
 
 /** A rig px value as the loader takes it: a non-negative integer (`CONFIG_FIELD_TYPE` otherwise). */
 function rigInt(v: number, what: string): number {
@@ -163,7 +163,7 @@ export function rangeArc(joint: RigPoint, toward: RigPoint, range: [number, numb
   return out;
 }
 
-export const CUTS_DRAFT_SCHEMA = 'rig-review-cuts-draft/1';
+const CUTS_DRAFT_SCHEMA = 'rig-review-cuts-draft/1';
 export const cutsDraftText = (edits: ReadonlyMap<string, CutEdit>, adds: readonly CutAdd[]) => JSON.stringify({ schema: CUTS_DRAFT_SCHEMA, edits: [...edits.values()], adds });
 /** Edits back from a draft, kept only where the pointer still names the same entry with the same config value. */
 export function cutsDraft(text: string, source: CutsSource): { edits: Map<string, CutEdit>; adds: CutAdd[] } {

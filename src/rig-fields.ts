@@ -18,7 +18,6 @@ import {formatPointer,parsePointer,type JsonValue,type PatchOp} from './config-p
 
 /** rig-c's five inherit modes as rig-parts AUTHORING (`CONFIG_BONE_INHERIT`) spells them. */
 export const INHERIT_MODES=['normal','onlyTranslation','noRotationOrReflection','noScale','noScaleOrReflection'] as const;
-export type InheritMode=typeof INHERIT_MODES[number];
 /** The check bars the Fields readout quotes before and after an Apply. */
 export const RIG_FIELDS_READOUT_BARS=['BLINK_NO_HOLE','FEET_STAY_LEVEL'] as const;
 /** The bone the rig stage adds for `turn`: its local x is the dial, in rig px; nothing keys it. */
@@ -30,7 +29,7 @@ export const TURN_PREVIEW_LABEL='preview — Apply decides';
 export type RigPoint=[number,number];
 export interface StillEntry {row:number;bone:string}
 export interface StopEntry {index:number;chain:string;links:string[]|null;against:string;at:RigPoint;inward:number;outward:number;raw:Record<string,JsonValue>}
-export interface FieldBone {index:number;name:string;chain:boolean;links:string[];parent:string|null;at:RigPoint|null;points:RigPoint[];tip:RigPoint|null;inherit:string|null;linkInherit:Record<string,string>|null}
+interface FieldBone {index:number;name:string;chain:boolean;links:string[];parent:string|null;at:RigPoint|null;points:RigPoint[];tip:RigPoint|null;inherit:string|null;linkInherit:Record<string,string>|null}
 export interface RigFieldsSource {
  /** `regions` as written (part → bone), or null when the config states none. */
  regions:Record<string,string>|null;
@@ -44,7 +43,7 @@ export interface RigFieldsSource {
  /** Entries not read, named. */
  skipped:string[];
 }
-export class RigFieldsError extends Error {constructor(readonly code:string,detail:string){super(`${code}: ${detail}`);}}
+class RigFieldsError extends Error {constructor(readonly code:string,detail:string){super(`${code}: ${detail}`);}}
 
 const isObject=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const asPoint=(v:unknown):RigPoint|null=>Array.isArray(v)&&v.length===2&&v.every(n=>typeof n==='number'&&Number.isFinite(n))?[v[0] as number,v[1] as number]:null;
@@ -97,12 +96,12 @@ function put(edits:FieldEdits,edit:FieldEdit):Map<string,FieldEdit> {
  return next;
 }
 /** The pointers, one function per field: the patch path an edit writes (the bars' wrong-path mutants change these). */
-export const regionPath=(part:string)=>formatPointer(['regions',part]);
-export const stillPath=(part:string)=>formatPointer(['motion','blink','still',part]);
-export const stopPath=(index:number)=>formatPointer(['stops',index]);
-export const inheritPath=(bone:FieldBone)=>formatPointer(['bones',bone.index,bone.chain?'link_inherit':'inherit']);
-export const turnPivotPath=()=>formatPointer(['turn','pivot']);
-export const turnDepthPath=(part:string)=>formatPointer(['turn','depths',part]);
+const regionPath=(part:string)=>formatPointer(['regions',part]);
+const stillPath=(part:string)=>formatPointer(['motion','blink','still',part]);
+const stopPath=(index:number)=>formatPointer(['stops',index]);
+const inheritPath=(bone:FieldBone)=>formatPointer(['bones',bone.index,bone.chain?'link_inherit':'inherit']);
+const turnPivotPath=()=>formatPointer(['turn','pivot']);
+const turnDepthPath=(part:string)=>formatPointer(['turn','depths',part]);
 
 /** The bone a rigid part rides. A part `regions` does not hold is refused here (it is a mesh, or no part). */
 export function setRegion(source:RigFieldsSource,edits:FieldEdits,part:string,bone:string):Map<string,FieldEdit> {
@@ -201,7 +200,7 @@ export function assertRigFieldOps(ops:readonly PatchOp[]):void {
 }
 
 // ---- draft ----
-export const RIG_FIELDS_DRAFT_SCHEMA='rig-review-rig-fields-draft/1';
+const RIG_FIELDS_DRAFT_SCHEMA='rig-review-rig-fields-draft/1';
 export const fieldsDraftText=(edits:FieldEdits)=>JSON.stringify({schema:RIG_FIELDS_DRAFT_SCHEMA,edits:[...edits.values()]});
 /** Edits back from a draft, kept only where the field still holds the value the edit was made from. */
 export function fieldsDraftEdits(text:string,source:RigFieldsSource):Map<string,FieldEdit> {

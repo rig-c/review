@@ -6,7 +6,7 @@ export type SingleLayout=typeof singleLayouts[number];
 export type PairLayout=typeof pairLayouts[number];
 export type ComparisonLayout=SingleLayout|PairLayout;
 /** Review has no producer candidate handoff yet; this is stated, not drawn. */
-export const candidateUnavailable={state:'unavailable',reason:'no producer handoff'} as const;
+const candidateUnavailable={state:'unavailable',reason:'no producer handoff'} as const;
 export interface Eligibility<L extends ComparisonLayout> {
  mode:'single'|'compare';requested:L;effective:L|null;usable:L[];reasons:Partial<Record<L,string>>;candidate:typeof candidateUnavailable;
 }
@@ -17,7 +17,7 @@ export interface PairInputs {a:InputState;b:InputState;reference:InputState;doma
 
 const prose:Record<InputState['state'],string>={loaded:'',pending:'not rendered yet',absent:'not supplied',failed:'',['out-of-domain']:''};
 /** Named reason for an input that cannot be drawn. Codes are stable; detail is display text. */
-export function inputReason(name:'RIG'|'REFERENCE'|'A'|'B',input:InputState):string|null {
+function inputReason(name:'RIG'|'REFERENCE'|'A'|'B',input:InputState):string|null {
  if(input.state==='loaded')return null;
  if(input.state==='failed')return `${name}_FAILED: ${input.reason}`;
  if(input.state==='out-of-domain')return `${name}_OUT_OF_DOMAIN: ${input.reason}`;

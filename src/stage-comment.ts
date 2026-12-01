@@ -92,7 +92,7 @@ export function checkpointNoteComments(value: Pick<JobActValues['checkpoint'], '
 }
 export const commentModes=['setup','animate','compare'] as const;
 export type CommentMode=typeof commentModes[number];
-export const timeOnlyReason='frame is unavailable: no explicit producer frame index at this time (COMMENT_FRAME_UNAVAILABLE)' as const;
+const timeOnlyReason='frame is unavailable: no explicit producer frame index at this time (COMMENT_FRAME_UNAVAILABLE)' as const;
 export const timeOnlyBasis={schema:'rig-review-time-only/1',basis:'seconds',reason:timeOnlyReason} as const;
 export interface StageComment {
  schema:'rig-review-comment/1';mode:CommentMode;viewport:'rig'|'a'|'b'|'reference';

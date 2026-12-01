@@ -9,13 +9,13 @@ import type { CheckSummary } from './applied-context.ts';
 
 /** rig-c's `RigPhysicsConstraint` tuning fields (rig-c `src/rig.ts`; defaults 0.5 / 100 / 0.85 / 1 / 0 / 0 / 1). */
 export const TUNING_FIELDS = ['strength', 'damping', 'inertia', 'mass', 'wind', 'gravity', 'mix'] as const;
-export type TuningField = typeof TUNING_FIELDS[number];
+type TuningField = typeof TUNING_FIELDS[number];
 /** The components the panel toggles; rig-c stores each as a number (0 = off). `scaleX` and `shearX` are not offered. */
 export const COMPONENT_FIELDS = ['x', 'y', 'rotate'] as const;
 export type ComponentField = typeof COMPONENT_FIELDS[number];
 export type PhysicsField = TuningField | ComponentField;
 /** Slider extents; the number field beside each slider takes any finite value and the slider widens to hold it. */
-export const FIELD_RANGE: Readonly<Record<TuningField, { min: number; max: number; step: number }>> = {
+const FIELD_RANGE: Readonly<Record<TuningField, { min: number; max: number; step: number }>> = {
   strength: { min: 0, max: 1000, step: 1 }, damping: { min: 0, max: 1, step: 0.01 }, inertia: { min: 0, max: 1, step: 0.01 },
   mass: { min: 0, max: 5, step: 0.05 }, wind: { min: -20, max: 20, step: 0.1 }, gravity: { min: -20, max: 20, step: 0.1 }, mix: { min: 0, max: 1, step: 0.01 },
 };
@@ -77,7 +77,7 @@ export function tuningRows(configConstraints: unknown, modelDocument: unknown): 
 
 /** One pending edit: the patch op it becomes, with the field, the config's value before it and the constraint's name. */
 export interface PendingEdit { op: 'replace' | 'add'; path: string; value: number; name: string; configIndex: number; field: PhysicsField; from: number | null }
-export const pointerFor = (row: Pick<TuningRow, 'configIndex'>, field: PhysicsField) => formatPointer(['constraints', row.configIndex!, field]);
+const pointerFor = (row: Pick<TuningRow, 'configIndex'>, field: PhysicsField) => formatPointer(['constraints', row.configIndex!, field]);
 
 /**
  * The edit setting `field` of an editable row to `value`: `replace` when the config declares the field, `add` when it
@@ -109,7 +109,7 @@ export function componentValue(row: TuningRow, field: ComponentField, on: boolea
 }
 
 /** Which components a row moves (non-zero x, y, rotate), as a chain groups links: "rotate", "x+y", … */
-export const componentSignature = (row: TuningRow) => COMPONENT_FIELDS.filter(f => (row.values[f] ?? 0) !== 0).join('+') || 'none';
+const componentSignature = (row: TuningRow) => COMPONENT_FIELDS.filter(f => (row.values[f] ?? 0) !== 0).join('+') || 'none';
 
 export interface PhysicsChain { id: string; label: string; signature: string; links: TuningRow[] }
 /**
@@ -161,7 +161,7 @@ export function barLine(name: string, lines: readonly string[] | null, check: Ch
 
 /** The inspected build's stored check (#108, HQ ruling) as `GET /api/rebuild` returns it. */
 export interface InspectedCheckView { status: 'running' | 'checked' | 'refused' | 'failed'; lines: string[]; check: CheckSummary | null; line: string }
-export const INSPECTED_NOT_CHECKED = (name: string) => `${name}: not in check summary (the inspected build; review ran no check on it)`;
+const INSPECTED_NOT_CHECKED = (name: string) => `${name}: not in check summary (the inspected build; review ran no check on it)`;
 /**
  * BEFORE: the build that was on the stage when Apply was pressed. A scratch build: its own check lines. The inspected
  * build: the stored background check of it — labelled "check running…" while it runs (never a value), its line
@@ -218,7 +218,7 @@ export function nearestChain(chains: readonly PhysicsChain[], points: ReadonlyMa
 }
 
 /** The draft's record of the panel: the pending edits (in order) as the patch ops they become. */
-export const PHYSICS_DRAFT_SCHEMA = 'rig-review-physics-draft/1';
+const PHYSICS_DRAFT_SCHEMA = 'rig-review-physics-draft/1';
 export function draftText(edits: ReadonlyMap<string, PendingEdit>): string { return JSON.stringify({ schema: PHYSICS_DRAFT_SCHEMA, edits: [...edits.values()] }); }
 /** Edits back from a draft, kept only where the row still resolves (same name at the same index, still editable). */
 export function draftEdits(text: string, rows: readonly TuningRow[]): Map<string, PendingEdit> {

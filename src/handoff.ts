@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { findPackage, MODELING_PRODUCER_NOT_INSTALLED, PRODUCER_PACKAGE } from './producer.ts';
 
-export const HANDOFF_SCHEMA = 'rig-review-handoff/1';
+const HANDOFF_SCHEMA = 'rig-review-handoff/1';
 /** The fixed discovery order, as the refusal names it. */
 export const DISCOVERY_PLACES = ['config.json', 'rig/config.json', '../config.json (beside an opened out/)'] as const;
 export const HANDOFF_DECLARATION = 'rig-review open <dir> --config <path> [--parts <dir>] or the review.json "producer" block';
@@ -48,16 +48,16 @@ export const CONFIG_SKELETON_NAMES = ['stand_sides', 'stand_clasp'] as const;
  */
 export const DIRECTORY_INPUT_RECEIPT = 'receipt.json';
 /** What `rig-parts rig` writes into its --out and remesh reads from --rig: the rig spec, its motion, the mesh report and the part images. */
-export const RIG_FILES = ['rig.json', 'motion.json', 'mesh_report.json'] as const;
+const RIG_FILES = ['rig.json', 'motion.json', 'mesh_report.json'] as const;
 const MAX_LISTED = 4096;
 /** #329: the fixed name a discovered handoff's source painting has beside its config. */
-export const DISCOVERED_PAINTING = 'painting.png';
+const DISCOVERED_PAINTING = 'painting.png';
 
 export interface HandoffDeclaration { config: string; parts?: string; source?: string; full?: string; head?: string; keypoints?: string }
 export type HandoffFlags = HandoffDeclaration;
 export const HANDOFF_FLAGS = ['config', 'parts', 'source', 'full', 'head', 'keypoints'] as const;
-export interface HandoffFile { path: string; sha256: string; directory?: string; spec?: string }
-export type ConfigReferenceKind = 'requirements' | 'file' | 'plate';
+interface HandoffFile { path: string; sha256: string; directory?: string; spec?: string }
+type ConfigReferenceKind = 'requirements' | 'file' | 'plate';
 export interface ConfigReference { at: string; value: string; set: (value: string) => void; kind: ConfigReferenceKind }
 /** The identity record: paths relative to the package root (`../` only for the discovered parent config), every hashed file. */
 export interface HandoffRecord {
@@ -113,7 +113,7 @@ export function locateInstalledParts(starts: readonly string[] = [process.cwd()]
   return found;
 }
 
-export function classifyConfigReference(at: string): ConfigReferenceKind | null {
+function classifyConfigReference(at: string): ConfigReferenceKind | null {
   if (at === 'requirements') return 'requirements';
   if (at === 'motion.animations_from' || at === 'generation.control.skeleton' || /^assemble\.occluders\[\d+\]\.image$/.test(at) || /^assemble\.edited_parts\.receipts\[\d+\]\.file$/.test(at)) return 'file';
   if (/^assemble\.occluders\[\d+\]\.plate$/.test(at)) return 'plate';

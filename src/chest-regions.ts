@@ -5,16 +5,16 @@
  */
 
 /** The generator's coordinate grid: every point is a multiple of 1/256 crop pixel. */
-export const CHEST_REGION_GRID = 256;
-export const CHEST_REGIONS_SPEC = 'family-chest-regions/1';
+const CHEST_REGION_GRID = 256;
+const CHEST_REGIONS_SPEC = 'family-chest-regions/1';
 /** An export holds 1–8 regions, the same set Apply · Rebuild accepts (#118); the public examples hold two. */
 export const CHEST_REGIONS_MAX = 8;
 
 export type CropPoint = [number, number];
-export type ChestSegment = string | [string, [number, number], [number, number]];
-export interface ChestPolygonRegion { name: string; bone: string; shape: 'polygon'; points: CropPoint[]; spacing: number; band: number }
+type ChestSegment = string | [string, [number, number], [number, number]];
+interface ChestPolygonRegion { name: string; bone: string; shape: 'polygon'; points: CropPoint[]; spacing: number; band: number }
 /** The examples' `config.json` circle (key order as there): core radius r at full weight, linear falloff over band. */
-export interface ChestCircleRegion { name: string; shape: 'circle'; cx: number; cy: number; r: number; bone: string; spacing: number; band: number }
+interface ChestCircleRegion { name: string; shape: 'circle'; cx: number; cy: number; r: number; bone: string; spacing: number; band: number }
 export type ChestRegion = ChestPolygonRegion | ChestCircleRegion;
 /**
  * The producer's contour block (@rig-c/parts, `meshes.<part>.contour`): `maxEdge`, `stray` and `bridges` are optional
@@ -22,8 +22,8 @@ export type ChestRegion = ChestPolygonRegion | ChestCircleRegion;
  * island refuses (the one-island rule). `bridges` has one value, `true`; the producer refuses `false`. So a document
  * carries each of the three only when it is declared, and review never writes a default for one (#318).
  */
-export interface ChestContour { tolerance: number; margin: number; spacing: number; maxEdge?: number; stray?: number; bridges?: true; regions: ChestRegion[] }
-export interface ChestMesh { contour: ChestContour; r?: number; segments?: ChestSegment[] }
+interface ChestContour { tolerance: number; margin: number; spacing: number; maxEdge?: number; stray?: number; bridges?: true; regions: ChestRegion[] }
+interface ChestMesh { contour: ChestContour; r?: number; segments?: ChestSegment[] }
 export interface ChestRegionsDocument {
   spec: typeof CHEST_REGIONS_SPEC;
   coordinates: string;
@@ -32,7 +32,7 @@ export interface ChestRegionsDocument {
   sourceRule?: string;
 }
 
-export interface ChestRegionInput {
+interface ChestRegionInput {
   name: string;
   bone: string;
   center: [number, number];
@@ -177,7 +177,7 @@ function inside(p: CropPoint, polygon: CropPoint[]): boolean {
   return hit;
 }
 /** Distance between two closed polygons; 0 when their edges cross or one contains the other. */
-export function polygonDistance(a: CropPoint[], b: CropPoint[]): number {
+function polygonDistance(a: CropPoint[], b: CropPoint[]): number {
   if (inside(a[0]!, b) || inside(b[0]!, a)) return 0;
   let best = Infinity;
   for (let i = 0; i < a.length; i++) {
@@ -197,15 +197,15 @@ export function polygonDistance(a: CropPoint[], b: CropPoint[]): number {
  * vertex (`RIG_CONTOUR_REGIONS_OVERLAP`, a vertex weighted by two falloffs); without a mesh this geometric test
  * is the stricter side of that rule: it can refuse a pair the generator would accept, never the reverse.
  */
-export function regionsOverlap(a: { points: CropPoint[]; band: number }, b: { points: CropPoint[]; band: number }): boolean {
+function regionsOverlap(a: { points: CropPoint[]; band: number }, b: { points: CropPoint[]; band: number }): boolean {
   return polygonDistance(a.points, b.points) < a.band + b.band;
 }
 /** Two circles are tested exactly (centre distance minus both cores); any other pair through polygons. */
-export function chestRegionsOverlap(a: ChestRegion, b: ChestRegion): boolean {
+function chestRegionsOverlap(a: ChestRegion, b: ChestRegion): boolean {
   if (a.shape === 'circle' && b.shape === 'circle') return Math.hypot(b.cx - a.cx, b.cy - a.cy) - a.r - b.r < a.band + b.band;
   return regionsOverlap({ points: regionPoints(a), band: a.band }, { points: regionPoints(b), band: b.band });
 }
-export const regionPoints = (region: ChestRegion): CropPoint[] => region.shape === 'circle' ? ellipsePolygon([region.cx, region.cy], [region.r, region.r]) : region.points;
+const regionPoints = (region: ChestRegion): CropPoint[] => region.shape === 'circle' ? ellipsePolygon([region.cx, region.cy], [region.r, region.r]) : region.points;
 
 /** Python's `round` (half to even), which the example's rebuild script applies before clamping. */
 export function pythonRound(value: number): number {

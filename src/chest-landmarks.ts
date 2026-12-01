@@ -18,7 +18,7 @@
  * `src/rig.ts`): rig = part image + (box.x − 4, box.y − 4). `partToRig` / `rigToPart` are that translation.
  */
 
-export const BUST_SPEC_FIELDS = ['apex_r', 'apex_l', 'cleavage', 'alpha', 'clearance', 'bone_r', 'bone_l', 'spacing'] as const;
+const BUST_SPEC_FIELDS = ['apex_r', 'apex_l', 'cleavage', 'alpha', 'clearance', 'bone_r', 'bone_l', 'spacing'] as const;
 /** The producer's defaults (parts `DEFAULT_BUST_*`). */
 export const BUST_DEFAULTS = { alpha: 0.22, clearance: 3.8, spacing: 14, bone_r: 'boob_r', bone_l: 'boob_l' } as const;
 /** The transparent margin the producer pads every part image with (parts `src/rig.ts` `PAD`). */
@@ -31,7 +31,7 @@ export interface BustLandmarks { apex_r: RigPoint; apex_l: RigPoint; cleavage?: 
 /** Circle derivation and standalone Apply require all three points. */
 export interface BustSpec extends BustLandmarks { cleavage: RigPoint }
 /** A derived region in the config's circle shape (key order as parts writes it). */
-export interface DerivedBustRegion { name: 'bust_r' | 'bust_l'; shape: 'circle'; cx: number; cy: number; r: number; spacing: number; band: number; bone: string }
+interface DerivedBustRegion { name: 'bust_r' | 'bust_l'; shape: 'circle'; cx: number; cy: number; r: number; spacing: number; band: number; bone: string }
 export interface BustDerivation {
   regions: [DerivedBustRegion, DerivedBustRegion];
   /** The unrounded cleavage distances, the rounded outer radii and the apex distance the refusal reads. */

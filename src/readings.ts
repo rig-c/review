@@ -12,7 +12,7 @@ import { parseSchedule, ScheduleError, standingSchedule, type EnvironmentSchedul
 export const READINGS_SCHEMA = 'rig-review-readings/1';
 /** The first `rig-c` release with all five readings (its CHANGELOG: 2.63.0, "render: --overlaps names which slot covers which"). */
 export const READINGS_SINCE = '2.63.0';
-export const MAX_READINGS = 8;
+const MAX_READINGS = 8;
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 
 export type ReadingRequest =
@@ -22,7 +22,7 @@ export type ReadingRequest =
   | { kind: 'seam'; a: string; b: string }
   | { kind: 'angle-range'; bone: string; relative: string };
 export type ReadingKind = ReadingRequest['kind'];
-export const READING_KINDS: readonly ReadingKind[] = ['folds', 'pass-through', 'seam', 'overlaps', 'angle-range'];
+const READING_KINDS: readonly ReadingKind[] = ['folds', 'pass-through', 'seam', 'overlaps', 'angle-range'];
 /** The world the physics answers while the readings are posed: the Environment block's wind and gravity as they stand (x right, y down). */
 export interface ReadingEnvironment { wind: [number, number]; gravity: [number, number] }
 /** #112: with "Use for readings" on, the Environment block's exported `rigc-environment/1` schedule goes in its place. */
@@ -40,7 +40,7 @@ const pair = (value: unknown, field: string): [number, number] => {
   return [x, y];
 };
 
-export function parseReading(value: unknown, field: string): ReadingRequest {
+function parseReading(value: unknown, field: string): ReadingRequest {
   const v = record(value, field);
   switch (v.kind) {
     case 'folds': case 'overlaps': exactly(v, ['kind'], field); return { kind: v.kind };
@@ -78,7 +78,7 @@ export function readingLabel(r: ReadingRequest): string {
   }
 }
 /** The flag as `rigc render --help` states it. */
-export function readingFlag(r: ReadingRequest): string[] {
+function readingFlag(r: ReadingRequest): string[] {
   switch (r.kind) {
     case 'folds': return ['--folds'];
     case 'overlaps': return ['--overlaps'];
@@ -108,9 +108,9 @@ export function readingRefusal(lines: readonly string[], exitCode: number): stri
   return firstRefusal(lines) ?? `rigc render exited ${exitCode} without a named refusal`;
 }
 
-export interface ReadingWorst { frame: number; figure: string; line: string }
+interface ReadingWorst { frame: number; figure: string; line: string }
 export interface ReadingItem { pair: string; frames: number[]; worst: ReadingWorst | null }
-export type ReadingStatus = 'read' | 'refused' | 'failed';
+type ReadingStatus = 'read' | 'refused' | 'failed';
 export interface ReadingResult {
   reading: ReadingRequest; label: string; status: ReadingStatus;
   /** The set's sampling rate from frames.json; a frame's time is frame / fps (rigc's own `time` fields agree). */
@@ -127,7 +127,7 @@ export interface ReadingResult {
 
 const TAG: Record<ReadingKind, string> = { folds: 'folds', 'pass-through': 'pass', seam: 'seam', overlaps: 'overlap', 'angle-range': 'angle' };
 /** The reading's printed rows with rigc's `  ..    <tag>    ` column removed. */
-export function readingLines(kind: ReadingKind, lines: readonly string[]): string[] {
+function readingLines(kind: ReadingKind, lines: readonly string[]): string[] {
   const tag = new RegExp(`^\\s*\\.\\.\\s+${TAG[kind]}\\s+(.*)$`);
   return lines.flatMap(l => { const m = tag.exec(l); return m ? [m[1]!.trimEnd()] : []; });
 }
@@ -140,7 +140,7 @@ const q = (s: string) => JSON.stringify(s);
 const find = (rows: readonly string[], ...parts: string[]) => rows.find(l => parts.every(p => l.includes(p))) ?? '';
 
 /** Frames and the worst frame of one reading, from its JSON (or, for angle-range, its printed line). */
-export function readingFrames(r: ReadingRequest, json: unknown, rows: readonly string[]): { frames: number[]; worst: ReadingWorst | null; items: ReadingItem[]; source: 'json' | 'line' } {
+function readingFrames(r: ReadingRequest, json: unknown, rows: readonly string[]): { frames: number[]; worst: ReadingWorst | null; items: ReadingItem[]; source: 'json' | 'line' } {
   const doc = obj(json);
   switch (r.kind) {
     case 'folds': {

@@ -12,13 +12,13 @@ type Source = CanvasImageSource;
 import type {PaintingRectangle} from '../src/parts-comparison.ts';
 
 /** Sentinel backgrounds: colours no art is expected to hold, so a sliver of empty canvas is plain. */
-export const SENTINELS: Readonly<Record<string, string>> = { green: '#00ff00', magenta: '#ff00ff', black: '#000000', white: '#ffffff' };
-export const BACKGROUNDS = ['green', 'magenta', 'black', 'white', 'checker'] as const;
+const SENTINELS: Readonly<Record<string, string>> = { green: '#00ff00', magenta: '#ff00ff', black: '#000000', white: '#ffffff' };
 /** The footprint tint and its opacity: cyan at half, so over green it is (0,255,128) and over art it mixes with the art. */
-export const FOOTPRINT_RGB: readonly [number, number, number] = [0, 255, 255], FOOTPRINT_ALPHA = 0.5;
-export const CHECKER = 8;
+const FOOTPRINT_RGB: readonly [number, number, number] = [0, 255, 255];
+export const FOOTPRINT_ALPHA = 0.5;
+const CHECKER = 8;
 
-export function paintBackground(ctx: Ctx, w: number, h: number, bg: string): void {
+function paintBackground(ctx: Ctx, w: number, h: number, bg: string): void {
   if (bg === 'checker') {
     for (let y = 0; y < h; y += CHECKER) for (let x = 0; x < w; x += CHECKER) { ctx.fillStyle = ((x + y) / CHECKER) % 2 ? '#bdbdbd' : '#ffffff'; ctx.fillRect(x, y, CHECKER, CHECKER); }
     return;
@@ -28,7 +28,7 @@ export function paintBackground(ctx: Ctx, w: number, h: number, bg: string): voi
 }
 
 /** Alpha as grey (white = opaque) over the whole box; the source is drawn on transparent first. */
-export function paintAlphaOnly(ctx: Ctx, source: Source, sx: number, sy: number, w: number, h: number): void {
+function paintAlphaOnly(ctx: Ctx, source: Source, sx: number, sy: number, w: number, h: number): void {
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(source, sx, sy, w, h, 0, 0, w, h);
   const data = ctx.getImageData(0, 0, w, h), px = data.data;
@@ -48,7 +48,7 @@ export function paintPart(ctx: Ctx, item: Box, image: Source, options: { bg: str
   else { paintBackground(ctx, w, h, options.bg); ctx.drawImage(image, 0, 0); }
   paintFootprints(ctx,item,options.fronts,options.makeCanvas);
 }
-export function paintFootprints(ctx:Ctx,item:Box,fronts:readonly {box:Box;image:Source}[],makeCanvas:(w:number,h:number)=>HTMLCanvasElement):void {
+function paintFootprints(ctx:Ctx,item:Box,fronts:readonly {box:Box;image:Source}[],makeCanvas:(w:number,h:number)=>HTMLCanvasElement):void {
   if (!fronts.length) return;
   const {w,h}=item;
   const mask = makeCanvas(w, h), m = mask.getContext('2d')!;
@@ -128,13 +128,4 @@ export function paintAssembly(ctx:Ctx,w:number,h:number,layers:readonly {box:Box
 export function pickAssembly<T extends Box>(layers:readonly {box:T;alpha:Uint8ClampedArray}[],x:number,y:number,hidden:ReadonlySet<string>=new Set()):T|null {
  for(let i=layers.length-1;i>=0;i--){const {box,alpha}=layers[i]!;if(hidden.has(box.name))continue;const px=Math.floor(x-box.x),py=Math.floor(y-box.y);if(px>=0&&py>=0&&px<box.w&&py<box.h&&alpha[py*box.w+px]!>0)return box;}
  return null;
-}
-/** Exposed native-alpha cell edges; decoration is separate from comparison pixels. */
-export function paintAssemblyOutline(ctx:Ctx,box:Box,alpha:Uint8ClampedArray):void {
- const at=(x:number,y:number)=>x>=0&&y>=0&&x<box.w&&y<box.h&&alpha[y*box.w+x]!>0;
- ctx.strokeStyle='#00bfff';ctx.lineWidth=1;ctx.beginPath();
- for(let y=0;y<box.h;y++)for(let x=0;x<box.w;x++)if(at(x,y)){
- const edge=(ax:number,ay:number,bx:number,by:number)=>{ctx.moveTo(box.x+ax,box.y+ay);ctx.lineTo(box.x+bx,box.y+by);};
- if(!at(x,y-1))edge(x,y,x+1,y);if(!at(x,y+1))edge(x,y+1,x+1,y+1);if(!at(x-1,y))edge(x,y,x,y+1);if(!at(x+1,y))edge(x+1,y,x+1,y+1);
- }ctx.stroke();
 }

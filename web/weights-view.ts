@@ -13,13 +13,13 @@ import type {OverlayPoint,OverlayProject,OverlayWeights} from './rig-overlays.ts
 
 export type WeightsMode='bone'|'max';
 /** Ramp stops, low → high, and the categorical bone colours of max influence: theme token names. */
-export const weightRampTokens=['--rv-weight-0','--rv-weight-half','--rv-weight-1'] as const;
-export const weightBoneTokens=['--rv-weight-bone-1','--rv-weight-bone-2','--rv-weight-bone-3','--rv-weight-bone-4','--rv-weight-bone-5','--rv-weight-bone-6'] as const;
-export const WEIGHTS_SOURCE_MISMATCH='WEIGHTS_SOURCE_MISMATCH';
-export const WEIGHTS_RIG_UNAVAILABLE='WEIGHTS_RIG_UNAVAILABLE';
+const weightRampTokens=['--rv-weight-0','--rv-weight-half','--rv-weight-1'] as const;
+const weightBoneTokens=['--rv-weight-bone-1','--rv-weight-bone-2','--rv-weight-bone-3','--rv-weight-bone-4','--rv-weight-bone-5','--rv-weight-bone-6'] as const;
+const WEIGHTS_SOURCE_MISMATCH='WEIGHTS_SOURCE_MISMATCH';
+const WEIGHTS_RIG_UNAVAILABLE='WEIGHTS_RIG_UNAVAILABLE';
 
 /** The selected slot's mesh at the setup pose: world vertices (one per stored vertex), triangles and identity. */
-export interface SetupMesh extends PlaySetupMesh {identity:{skin:string;attachment:string}|null}
+interface SetupMesh extends PlaySetupMesh {identity:{skin:string;attachment:string}|null}
 export type SetupMeshResult={ok:true;mesh:SetupMesh;weights:MeshWeights}|{ok:false;code:string};
 /**
  * The public setup identity names the target. Play owns its setup coordinates, topology, hull and deform.

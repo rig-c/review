@@ -23,7 +23,7 @@ export class CameraNode {
  releasePointerCapture(id:number){this.captured.delete(id);this.emit('lostpointercapture',{pointerId:id});}
  onclick:(()=>void)|null=null;onchange:(()=>void)|null=null;
 }
-export type CompareCameraState={view:ControlView;scales:{a:number;b:number};referenceTransform:string;positions:{a:Record<string,string>;b:Record<string,string>}};
+type CompareCameraState={view:ControlView;scales:{a:number;b:number};referenceTransform:string;positions:{a:Record<string,string>;b:Record<string,string>}};
 export interface CompareCameraHarness {
  nodes:Map<string,CameraNode>;viewport:ViewportController;frame(target:string,hidden?:boolean):CameraFrame|null;activate(target:string):void;
  mode(mode:string,side:string):void;edge():void;pan(target:string,dx:number,dy:number):void;zoom(factor:number,target?:string,point?:CameraPoint):void;

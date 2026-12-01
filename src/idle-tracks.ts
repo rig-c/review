@@ -13,19 +13,16 @@ import { formatPointer, parsePointer, type JsonValue, type PatchOp } from './con
 /** rig-parts `SINGLE_PROPS` (`src/config.ts`). */
 export const SINGLE_PROPS = ['rotate', 'translatex', 'translatey', 'scalex', 'scaley', 'shearx', 'sheary'] as const;
 export type SingleProp = typeof SINGLE_PROPS[number];
-/** rig-parts `KEYS_PER_PERIOD` and `IDLE_FPS` (`src/motion.ts`). */
-export const KEYS_PER_PERIOD = 8;
-export const IDLE_FPS = 12;
 /** rig-parts `periodFits` (`src/config.ts`): `duration / period` within this of a whole number. */
-export const PERIOD_SLACK = 1e-9;
+const PERIOD_SLACK = 1e-9;
 /** The periods the panel offers: `duration / n` for n = 1 … this. A typed period is still checked, never offered. */
-export const MAX_CYCLES_OFFERED = 12;
+const MAX_CYCLES_OFFERED = 12;
 /** rig-parts `BLINK` (`src/motion.ts`): the blink's fixed timing after `blink.t`, in seconds. */
-export const BLINK = { shut: 0.07, hold: 0.084, open: 0.16, browShut: 0.08, browHold: 0.084, browOpen: 0.2 } as const;
+const BLINK = { shut: 0.07, hold: 0.084, open: 0.16, browShut: 0.08, browHold: 0.084, browOpen: 0.2 } as const;
 /** rig-parts `blinkSpan`: the last blink key after `t`; without brows only the eyes' keys must fit inside the idle. */
-export const blinkSpan = (blink: { brows?: readonly string[] }) => blink.brows === undefined ? BLINK.shut + BLINK.hold + BLINK.open : Math.max(BLINK.shut + BLINK.hold + BLINK.open, BLINK.browShut + BLINK.browHold + BLINK.browOpen);
+const blinkSpan = (blink: { brows?: readonly string[] }) => blink.brows === undefined ? BLINK.shut + BLINK.hold + BLINK.open : Math.max(BLINK.shut + BLINK.hold + BLINK.open, BLINK.browShut + BLINK.browHold + BLINK.browOpen);
 /** rig-parts `CONTROL_SUFFIX`: under `--idle-keys ctl` a keyed bone a mesh is weighted to is keyed on `<bone>_ctl`. */
-export const CONTROL_SUFFIX = '_ctl';
+const CONTROL_SUFFIX = '_ctl';
 /** The check bars (and check's `loop:` line) the readout shows before and after an Apply. */
 export const IDLE_READOUT_BARS = ['CHAIN_LAG', 'TIP_OVER_ROOT', 'BREATH_VISIBLE', 'loop'] as const;
 /** Slider extents for the panel; every number field takes any finite value. */
@@ -34,10 +31,10 @@ export const AMP_RANGE: Readonly<Record<SingleProp, { min: number; max: number; 
   scalex: { min: -0.05, max: 0.05, step: 0.001 }, scaley: { min: -0.05, max: 0.05, step: 0.001 }, shearx: { min: -10, max: 10, step: 0.1 }, sheary: { min: -10, max: 10, step: 0.1 },
 };
 
-export interface SingleTrack { bone: string; prop: SingleProp; amp: number; period: number; phase: number; base?: number }
+interface SingleTrack { bone: string; prop: SingleProp; amp: number; period: number; phase: number; base?: number }
 export interface ChainTrack { chain: string; amps: number[]; period: number; phase: number; lag: number }
 export type IdleTrack = SingleTrack | ChainTrack;
-export interface IdleBlink { t: number; eyes: string[]; brows?: string[]; squash: number; brow_drop?: number; [key: string]: JsonValue | undefined }
+interface IdleBlink { t: number; eyes: string[]; brows?: string[]; squash: number; brow_drop?: number; [key: string]: JsonValue | undefined }
 export const isChain = (track: IdleTrack): track is ChainTrack => 'chain' in track;
 
 /** The handoff config's idle as written: duration, tracks (each as written), blink, and the bones and chains it declares. */
@@ -114,7 +111,7 @@ export function periodOffers(duration: number, max = MAX_CYCLES_OFFERED): { cycl
 /** rig-parts `pyRound` for the numbers its lines print (`toFixed` rounding; an exact binary tie is not reproduced). */
 const round6 = (x: number) => Number(x.toFixed(6));
 /** The producer's refusal line without its `FAIL  ` lead and its `(see rig-parts guide …)` tail: `CODE: object — detail`. */
-export const producerLine = (code: string, object: string, detail: string) => `${code}: ${object} — ${detail}`;
+const producerLine = (code: string, object: string, detail: string) => `${code}: ${object} — ${detail}`;
 
 /** The patched config's track order: the kept tracks in config order, then the added ones (the ops apply in that order). */
 export const orderedEntries = (state: IdleState) => [...state.entries.filter(e => e.origin !== null).sort((a, b) => a.origin! - b.origin!), ...state.entries.filter(e => e.origin === null)];
@@ -287,7 +284,7 @@ export function stateFromOps(source: IdleSource, ops: readonly PatchOp[]): IdleS
 export function entryChanged(source: IdleSource, entry: IdleEntry): boolean { return entry.origin === null || !same(source.tracks[entry.origin], entry.track); }
 
 /** The draft's record of the panel: the pending ops (nothing about the preview). */
-export const IDLE_DRAFT_SCHEMA = 'rig-review-idle-draft/1';
+const IDLE_DRAFT_SCHEMA = 'rig-review-idle-draft/1';
 export const idleDraftText = (ops: readonly PatchOp[]) => JSON.stringify({ schema: IDLE_DRAFT_SCHEMA, ops });
 /** The state a draft records, or the config's own when the draft is absent, foreign or no longer applies. */
 export function idleDraftState(text: string, source: IdleSource): IdleState {
@@ -349,13 +346,13 @@ export function previewTarget(bone: string, prop: string, keying: IdleKeying, mo
 
 export type LocalChannel = 'rotation' | 'x' | 'y' | 'scaleX' | 'scaleY' | 'shearX' | 'shearY';
 /** The bone local a property keys (play's `BoneLocals`). */
-export const CHANNEL: Readonly<Record<SingleProp, LocalChannel>> = { rotate: 'rotation', translatex: 'x', translatey: 'y', scalex: 'scaleX', scaley: 'scaleY', shearx: 'shearX', sheary: 'shearY' };
+const CHANNEL: Readonly<Record<SingleProp, LocalChannel>> = { rotate: 'rotation', translatex: 'x', translatey: 'y', scalex: 'scaleX', scaley: 'scaleY', shearx: 'shearX', sheary: 'shearY' };
 /** play's `LOCAL_CHANNELS`: a channel a bone does not state. */
 export const SETUP_DEFAULT: Readonly<Record<LocalChannel, number>> = { rotation: 0, x: 0, y: 0, scaleX: 1, scaleY: 1, shearX: 0, shearY: 0 };
 /** A keyed value as the bone local it poses (the Spine runtime's timelines, setup blend): a scale multiplies the setup, the rest add. */
-export const localValue = (prop: SingleProp, setup: number, v: number) => prop === 'scalex' || prop === 'scaley' ? setup * v : setup + v;
+const localValue = (prop: SingleProp, setup: number, v: number) => prop === 'scalex' || prop === 'scaley' ? setup * v : setup + v;
 /** A property with no track: the bone holds its setup value. */
-export const STILL: Readonly<Record<SingleProp, number>> = { rotate: 0, translatex: 0, translatey: 0, scalex: 1, scaley: 1, shearx: 0, sheary: 0 };
+const STILL: Readonly<Record<SingleProp, number>> = { rotate: 0, translatex: 0, translatey: 0, scalex: 1, scaley: 1, shearx: 0, sheary: 0 };
 
 export interface PreviewWrite { bone: string; channel: LocalChannel; prop: SingleProp; sine: { amp: number; period: number; phase: number; base: number } | null }
 export interface PreviewPlan { writes: PreviewWrite[]; refusals: string[]; tracks: number }

@@ -12,7 +12,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-export const RIG = { w: 64, h: 64 };
+const RIG = { w: 64, h: 64 };
 export const BACK_DEFECT = { name: 'back_defect', x: 0, y: 8, w: 30, h: 32 };
 export const BACK_CONTROL = { name: 'back_control', x: 30, y: 8, w: 30, h: 32 };
 export const FRONT = { name: 'front', x: 14, y: 14, w: 26, h: 20 };

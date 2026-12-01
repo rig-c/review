@@ -37,7 +37,7 @@ export function isWriterText(text: string): boolean {
   try { return writerText(JSON.parse(text)) === text; } catch { return false; }
 }
 
-export const BASELINE_REACH_SCHEMA = 'rig-review-baseline-reach/1';
+const BASELINE_REACH_SCHEMA = 'rig-review-baseline-reach/1';
 export interface BaselineReach {
   schema: typeof BASELINE_REACH_SCHEMA;
   /** Inspected documents (package-relative) that are not the writer's text, in `rig.json`, `motion.json`, `mesh_report.json` order. */
@@ -61,7 +61,7 @@ export interface BaselineReach {
 type Json = unknown;
 const isObject = (v: Json): v is Record<string, Json> => !!v && typeof v === 'object' && !Array.isArray(v);
 /** Structural equality of two parsed JSON values (object key order ignored). */
-export function jsonEqual(a: Json, b: Json): boolean {
+function jsonEqual(a: Json, b: Json): boolean {
   if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => jsonEqual(x, b[i]));
   if (!isObject(a) || !isObject(b)) return false;
@@ -139,13 +139,13 @@ export async function baselineReach(baselineDir: string, inspectedDir: string, b
 
 const list = (items: readonly string[], max = 4) => items.length <= max ? items.join(', ') : `${items.slice(0, max).join(', ')} and ${items.length - max} more`;
 /** The re-serialisation advice for a document that is not the writer's text (the producer's own row says: use the files as rig wrote them). */
-export const WRITER_TEXT_ADVICE = 'use the files as rig wrote them, or re-serialise them in a copy of the package exactly as rig writes them (JSON with one space of indent and a closing newline) and open the copy';
+const WRITER_TEXT_ADVICE = 'use the files as rig wrote them, or re-serialise them in a copy of the package exactly as rig writes them (JSON with one space of indent and a closing newline) and open the copy';
 
 /**
  * One sentence per op, the cause first:
  *   whole-rig edits refuse (EDIT_BASELINE_MISMATCH); physics and idle edits (retune) …; remesh …; a mesh edit ….
  */
-export function reachText(r: Omit<BaselineReach, 'text'>, show: (rel: string) => string = rel => rel): string {
+function reachText(r: Omit<BaselineReach, 'text'>, show: (rel: string) => string = rel => rel): string {
   const parts: string[] = [];
   const written = (names: readonly string[]) => r.notWriterText.filter(p => names.some(n => p === show(n)));
   const remeshWritten = written(['rig.json', 'mesh_report.json']), retuneWritten = written(['rig.json', 'motion.json']);

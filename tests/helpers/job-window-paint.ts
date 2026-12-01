@@ -19,7 +19,7 @@ export const KNOWN_PARTS_VIEWPORT_LAYOUT: PartsViewportOracleLayout = {
     rightAdjacent: [739, 706, 1426, 928],
 };
 
-export interface RegionPixelCount {
+interface RegionPixelCount {
     readonly box: HalfOpenBox;
     readonly width: number;
     readonly height: number;

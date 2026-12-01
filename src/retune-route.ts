@@ -28,7 +28,7 @@ export type PatchRoute = 'retune' | 'rig';
  * under it. `/constraints` → rig.json `constraints` and `invariants.detached`; `/motion/duration`, `/motion/tracks` and the
  * blink's `t`, `squash` and `brow_drop` → motion.json `animations.idle`.
  */
-export const RETUNE_PATHS: readonly (readonly string[])[] = [
+const RETUNE_PATHS: readonly (readonly string[])[] = [
   ['constraints'],
   ['motion', 'duration'],
   ['motion', 'tracks'],

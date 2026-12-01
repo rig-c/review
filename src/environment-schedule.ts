@@ -16,17 +16,17 @@
  */
 import { breezeAt, gustEnvelope, gustPeriod, type WindSnapshot } from './environment.ts';
 
-export const ENVIRONMENT_SPEC = 'rigc-environment/1';
+const ENVIRONMENT_SPEC = 'rigc-environment/1';
 /** The grid the schedule is sampled on: `rigc render`'s default fps and `rig-parts check`'s IDLE_FPS. */
 export const SCHEDULE_FPS = 12;
 /** At most this many steps (50 s at 12 fps, ~36 KiB of JSON); a longer clip is refused by name. */
-export const MAX_SCHEDULE_STEPS = 600;
+const MAX_SCHEDULE_STEPS = 600;
 /** The first `@rig-c/parts` release whose `check` reads `--environment` (its CHANGELOG: 1.48.0, parts#538). */
 export const CHECK_ENVIRONMENT_SINCE = '1.48.0';
 /** The runtime's world before the first step (rig-c `src/environment.ts`). */
-export const RUNTIME_WORLD = { wind: [1, 0] as [number, number], gravity: [0, 1] as [number, number] };
+const RUNTIME_WORLD = { wind: [1, 0] as [number, number], gravity: [0, 1] as [number, number] };
 
-export interface EnvironmentStep { t: number; wind?: [number, number]; gravity?: [number, number] }
+interface EnvironmentStep { t: number; wind?: [number, number]; gravity?: [number, number] }
 export interface EnvironmentSchedule { spec: typeof ENVIRONMENT_SPEC; steps: EnvironmentStep[] }
 export class ScheduleError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
 
@@ -44,7 +44,7 @@ export function windAt(s: WindSnapshot, t: number): number {
   return s.base + gentle + gust;
 }
 /** Whether the wind changes in time (breeze or a repeating gust): the sampled form. */
-export const windVaries = (s: WindSnapshot) => s.breeze || (s.repeat && s.gustPeak > 0);
+const windVaries = (s: WindSnapshot) => s.breeze || (s.repeat && s.gustPeak > 0);
 /**
  * The largest difference between the panel's wind and the schedule's held value inside one frame interval:
  * max |dw/dt| / fps, with |breeze'| <= 2·2.2 + 0.8·5.1 and |gust'| <= peak·π / duration. 0 for the step form.
@@ -54,7 +54,7 @@ export function scheduleTolerance(s: WindSnapshot, fps = SCHEDULE_FPS): number {
   return ((s.breeze ? 2 * 2.2 + 0.8 * 5.1 : 0) + (s.repeat ? s.gustPeak * Math.PI / s.gustDuration : 0)) / fps;
 }
 
-export type ScheduleForm = 'step' | 'sampled';
+type ScheduleForm = 'step' | 'sampled';
 export interface WindScheduleExport { schedule: EnvironmentSchedule; form: ScheduleForm; tolerance: number; fps: number; duration: number }
 /**
  * The panel's settings and gravity (the slider's value, applied as [0, g]) as a schedule over a clip of `duration`

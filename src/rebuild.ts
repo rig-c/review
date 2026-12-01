@@ -42,16 +42,16 @@ import { cleanArgs, mapText, motionSummary, parseRetargetRequest, retargetArgs, 
 import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
 import type { JoinedProject } from './joined-project.ts';
 
-export const REBUILD_SCHEMA = 'rig-review-rebuild/1';
+const REBUILD_SCHEMA = 'rig-review-rebuild/1';
 const MAX_REGIONS = CHEST_REGIONS_MAX, MAX_POINTS = 256, MAX_LINES = 4000, GRID = 256;
 
 export interface ProducerInputs { config: string; parts: string; rig: string; configText: string; configHash: string; handoff: HandoffRecord | null; requirements?: { source: string; sha256: string } }
 const sha256 = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 /** Without any handoff, Apply refuses by this name and says which flag declares one. */
-export const modelingHandoffMissing = (reason: string | null) => `MODELING_HANDOFF_MISSING: no producer handoff — declare it with ${HANDOFF_DECLARATION}${reason ? ` (${reason})` : ''}`;
+const modelingHandoffMissing = (reason: string | null) => `MODELING_HANDOFF_MISSING: no producer handoff — declare it with ${HANDOFF_DECLARATION}${reason ? ` (${reason})` : ''}`;
 /** Neutral status shown on `/api/rebuild` and the page when opened with `--view-only` and no producer handoff (#305). */
-export const VIEW_ONLY_HANDOFF_STATUS = 'view only, no producer handoff';
+const VIEW_ONLY_HANDOFF_STATUS = 'view only, no producer handoff';
 /** What remesh needs from the handoff, or the line naming what is missing. */
 export function handoffGap(handoff: Handoff): string | null {
   if (!handoff.parts) return `MODELING_INPUT_UNAVAILABLE: ${handoff.record.missing.join(', ')}`;
@@ -323,7 +323,7 @@ export async function verifyHandoffReadiness(p: ReviewPackage, starts: readonly 
 }
 
 /** The config's `constraints` list as written, or null when it has none. */
-export function configConstraints(configText: string): unknown[] | null {
+function configConstraints(configText: string): unknown[] | null {
   const list = object(JSON.parse(configText), 'config').constraints;
   return Array.isArray(list) ? list : null;
 }
@@ -332,7 +332,7 @@ export function configConstraints(configText: string): unknown[] | null {
  * The idle the Idle tracks panel edits (#104): the config's motion as written (shapes read by `idleSource`) and where
  * the inspected idle keys each track (`idleKeying`, read off the handoff rig's rig.json and motion.json).
  */
-export async function idleStatus(inputs: Pick<ProducerInputs, 'configText' | 'rig'>): Promise<IdleStatus> {
+async function idleStatus(inputs: Pick<ProducerInputs, 'configText' | 'rig'>): Promise<IdleStatus> {
   const read = async (name: string): Promise<unknown> => { try { return JSON.parse(await readFile(join(inputs.rig, name), 'utf8')); } catch { return null; } };
   return { source: idleSource(JSON.parse(inputs.configText)), keying: idleKeying(await read('rig.json'), await read('motion.json')) };
 }
@@ -342,7 +342,7 @@ export type ProducerRegion =
   | { name: string; bone: string; shape: 'polygon'; points: [number, number][]; spacing: number; band: number };
 export interface ContourPart { name: string; regions: unknown[]; entry: Record<string, unknown> }
 /** The config's `bones` list as written (#109), or null when it states none. */
-export function configBonesList(configText: string): unknown[] | null {
+function configBonesList(configText: string): unknown[] | null {
   const list = object(JSON.parse(configText), 'config').bones;
   return Array.isArray(list) ? list : null;
 }
@@ -350,7 +350,7 @@ export function configBonesList(configText: string): unknown[] | null {
  * The config's sections the Rig fields block edits (#110), as written: `regions`, `motion.blink`, `stops`, `bones` and
  * `turn` (an absent section is left out). The block reads them with `rigFieldsSource` (`src/rig-fields.ts`).
  */
-export function configFields(configText: string): Record<string, unknown> {
+function configFields(configText: string): Record<string, unknown> {
   const config = object(JSON.parse(configText), 'config'), motion = config.motion, out: Record<string, unknown> = {};
   for (const key of ['regions', 'stops', 'bones', 'turn']) if (config[key] !== undefined) out[key] = config[key];
   if (motion && typeof motion === 'object' && !Array.isArray(motion) && (motion as Record<string, unknown>).blink !== undefined) out.motion = { blink: (motion as Record<string, unknown>).blink };
@@ -373,7 +373,7 @@ export function configCuts(configText: string): Record<string, unknown> {
   return out;
 }
 /** #115: why a build-routed Apply cannot run here (the handoff declares no painting and full run), or null. */
-export const buildGap = (handoff: Handoff | null) => (handoff && handoff.source && handoff.full ? null : BUILD_SOURCE_UNAVAILABLE);
+const buildGap = (handoff: Handoff | null) => (handoff && handoff.source && handoff.full ? null : BUILD_SOURCE_UNAVAILABLE);
 /** Every `meshes.<part>` entry as written (#106: the Mesh panel starts from the config's own entry). */
 export function configMeshes(configText: string): Record<string, unknown> {
   const meshes = object(JSON.parse(configText), 'config').meshes;
@@ -401,7 +401,7 @@ const finite = (value: unknown, field: string, min = -Infinity, exclusive = fals
 const onGrid = (value: number, field: string) => { if (!Number.isInteger(value * GRID)) bad(`${field} is off the 1/${GRID} px grid`); return value; };
 
 /** One designated region in the producer's config shape. Geometry beyond types and the grid is the producer's to judge. */
-export function parseProducerRegion(value: unknown, field: string, bones: readonly string[] | null): ProducerRegion {
+function parseProducerRegion(value: unknown, field: string, bones: readonly string[] | null): ProducerRegion {
   const v = object(value, field), keys = Object.keys(v).sort().join(',');
   const name = v.name, bone = v.bone;
   if (typeof name !== 'string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(name)) bad(`${field}.name`);
@@ -470,7 +470,7 @@ export function bustEntryText(configText: string, part: string, bust: BustSpec):
 export function designationId(input: { sourceHash: string; configHash: string; part: string; entry: string; producer: string; compiler: string }): string {
   return sha256(JSON.stringify([REBUILD_SCHEMA, input.sourceHash, input.configHash, input.part, input.entry, input.producer, input.compiler]));
 }
-export const rebuildRoot = (stateDir: string, sourceHash: string) => join(stateDir, 'rebuild', sourceHash);
+const rebuildRoot = (stateDir: string, sourceHash: string) => join(stateDir, 'rebuild', sourceHash);
 export const rebuildDir = (stateDir: string, sourceHash: string, id: string) => join(rebuildRoot(stateDir, sourceHash), id);
 /**
  * #166: where the applied records' earlier builds wait for an undo — outside the scratch root, so the scratch root still
@@ -480,9 +480,9 @@ export const rebuildDir = (stateDir: string, sourceHash: string, id: string) => 
 export const keptRoot = (stateDir: string, sourceHash: string) => join(stateDir, 'rebuild-kept', sourceHash);
 export const MAX_KEPT_BUILDS = 8;
 /** The undo refusal: the predecessor cannot be restored byte for byte, and review does not guess. */
-export const UNDO_PREDECESSOR_CHANGED = 'UNDO_PREDECESSOR_CHANGED';
+const UNDO_PREDECESSOR_CHANGED = 'UNDO_PREDECESSOR_CHANGED';
 /** One applied record of the session's stack (#166): the request as sent (to re-run it), its inputs and its build by hash. */
-export interface AppliedEntry {
+interface AppliedEntry {
   id: string; body: unknown; configHash: string;
   producer: { package: string; version: string }; compiler: { package: string; version: string };
   files: Record<string, string>; modelHash: string;
@@ -492,7 +492,7 @@ export interface AppliedEntry {
 /** `GET /api/rebuild/history`: the applied records in order, the last one on the stage; `kept`: its build is still on disk. */
 export interface AppliedHistory { schema: 'rig-review-applied-history/1'; depth: number; records: { id: string; kind: 'regions' | 'patch' | 'delta' | 'retarget' | 'animation'; op: string; what: string; modelHash: string; kept: boolean; check?: CheckSummary | null; failedBarLines?: string[] }[] }
 
-export type RebuildStatus = 'running' | 'built' | 'refused' | 'failed';
+type RebuildStatus = 'running' | 'built' | 'refused' | 'failed';
 export interface RebuildBuild { model: string; modelUrl: string; modelHash: string; files: Record<string, string> }
 export interface RebuildJob {
   files?: FilesDiff | null;
@@ -583,11 +583,11 @@ export async function clothTargets(producerRoot: string | null, configText: stri
   catch (e) { if (e instanceof ClothTargetsError) throw new RebuildError(CLOTH_TARGETS_INVALID, e.message.slice(CLOTH_TARGETS_INVALID.length + 2)); throw e; }
 }
 /** A written config that differs from its input outside the drafted sections is not built (bar 1, #111). */
-export const CLOTH_WRITTEN_OUTSIDE_DRAFTED = 'CLOTH_WRITTEN_OUTSIDE_DRAFTED';
+const CLOTH_WRITTEN_OUTSIDE_DRAFTED = 'CLOTH_WRITTEN_OUTSIDE_DRAFTED';
 /** #112: the exported schedule an Apply's check reads, as written into the scratch directory, and what the job records of it. */
 export interface ApplyWorld { text: string; record: { sha256: string; steps: number } }
 /** `{patch, environment}`'s schedule: parsed as data and re-serialized, so its hash is the exported bytes'. */
-export function parseApplyWorld(value: unknown): ApplyWorld {
+function parseApplyWorld(value: unknown): ApplyWorld {
   try { const schedule = parseSchedule(value), text = scheduleText(schedule); return { text, record: { sha256: sha256(text), steps: schedule.steps.length } }; }
   catch (e) { if (e instanceof ScheduleError) throw new RebuildError('REBUILD_REQUEST_INVALID', `environment: ${e.message}`); throw e; }
 }
@@ -607,9 +607,9 @@ export interface AssembledView {
   parts: { changed: string[]; unchanged: number; partsJson: { count: number; paths: string[] } } | null;
 }
 /** The scratch error map's served name (`/rebuild/<id>/<name>`), read from `<dir>/out/recomposite_error_rig.png`. */
-export const RECOMPOSITE_ERROR_MAP = 'recomposite/recomposite_error_rig.png';
+const RECOMPOSITE_ERROR_MAP = 'recomposite/recomposite_error_rig.png';
 /** A build's refusal before it runs: the handoff declares no painting or See-through run for assemble to read. */
-export const BUILD_SOURCE_UNAVAILABLE = 'MODELING_INPUT_UNAVAILABLE: source painting and See-through runs — rig-parts build reassembles the parts from the painting (--source) and the runs (--full, --head) before the rig, and the handoff declares none; declare them with rig-review open <dir> --config <path> --source <png> --full <dir> [--head <dir>] or the review.json "producer" block';
+const BUILD_SOURCE_UNAVAILABLE = 'MODELING_INPUT_UNAVAILABLE: source painting and See-through runs — rig-parts build reassembles the parts from the painting (--source) and the runs (--full, --head) before the rig, and the handoff declares none; declare them with rig-review open <dir> --config <path> --source <png> --full <dir> [--head <dir>] or the review.json "producer" block';
 
 /**
  * #114: a retarget Apply's job — `rig-pose clean` (unless skipped), `rig-pose retarget` onto the handoff rig into
@@ -631,7 +631,7 @@ export interface RetargetJob {
   build: RebuildBuild | null;
 }
 /** Deterministic: the package, the config bytes, the record's bytes and both tool versions. No clock. */
-export function retargetId(input: { sourceHash: string; configHash: string; record: RetargetRecord; producer: string; compiler: string }): string {
+function retargetId(input: { sourceHash: string; configHash: string; record: RetargetRecord; producer: string; compiler: string }): string {
   return sha256(JSON.stringify([REBUILD_SCHEMA, 'retarget', input.sourceHash, input.configHash, retargetRecordText(input.record), input.producer, input.compiler]));
 }
 /** A pose reference the retarget can read: a `rig-pose-sequence/1` the package declares. */
@@ -689,7 +689,7 @@ function parseAnimationArgs(args: unknown): string[] {
   }
   return [...list];
 }
-export function parseAnimationRequest(input: unknown): AnimationRequest {
+function parseAnimationRequest(input: unknown): AnimationRequest {
   const v = object(input, 'animation'), keys = Object.keys(v).sort().join(',');
   if (keys !== 'animationsFromHash,configHash,ops' && keys !== 'animationsFromHash,args,configHash,ops') bad('expected {configHash, animationsFromHash, ops, args?}');
   if (typeof v.configHash !== 'string' || !/^[a-f0-9]{64}$/.test(v.configHash)) bad('configHash');
@@ -810,7 +810,7 @@ export interface RebuildOptions {
   draft?: DraftRebuildOption;
 }
 /** #173: a density strip's scratch — one folder per package, holding at most the one strip on screen. */
-export const stripRoot = (stateDir: string, sourceHash: string) => join(stateDir, 'density-strip', sourceHash);
+const stripRoot = (stateDir: string, sourceHash: string) => join(stateDir, 'density-strip', sourceHash);
 export const defaultStripConcurrency = () => Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2)));
 export const boundedStripConcurrency = (value = defaultStripConcurrency()) => Number.isFinite(value) ? Math.min(4, Math.max(1, Math.floor(value))) : defaultStripConcurrency();
 /** parts#617: the input check is reusable only over the same inspected directories, bytes, options and tools. */
@@ -819,7 +819,7 @@ interface StripInputCheck {
   path: string; record: boolean; recorded?: () => void; problem?: string;
 }
 /** Deterministic: the package, the config bytes, every candidate's patch bytes in order and both tool versions. */
-export function stripId(input: { sourceHash: string; configHash: string; patches: readonly ConfigPatch[]; producer: string; compiler: string }): string {
+function stripId(input: { sourceHash: string; configHash: string; patches: readonly ConfigPatch[]; producer: string; compiler: string }): string {
   return sha256(JSON.stringify([DENSITY_STRIP_SCHEMA, input.sourceHash, input.configHash, input.patches.map(patchText), input.producer, input.compiler]));
 }
 /** `GET /api/density-strip/<id>`: the strip, one row per candidate in the request's order, and the two labels. */
@@ -828,7 +828,7 @@ export interface DensityStripView {
   concurrency: number; configHash: string; producer: { package: string; version: string }; compiler: { package: string; version: string };
   wallMs: number | null; rows: StripRow[]; labels: { fewest: number | null; widest: number | null };
 }
-export const baselineDir = (stateDir: string, key: string) => join(stateDir, 'baseline', key);
+const baselineDir = (stateDir: string, key: string) => join(stateDir, 'baseline', key);
 
 const tool = (t: InstalledTool) => ({ package: t.package, version: t.version });
 async function exists(path: string): Promise<boolean> { try { await lstat(path); return true; } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false; throw e; } }
@@ -895,7 +895,7 @@ async function opCarried(op: CarryingOp, spec: string, world: ApplyWorld | null,
 }
 
 /** #185: the most files, and the deepest nesting, a config-named run directory may hold to be hashed into the build inputs. */
-export const MAX_NAMED_DIR_FILES = 4096, MAX_NAMED_DIR_DEPTH = 8;
+const MAX_NAMED_DIR_FILES = 4096, MAX_NAMED_DIR_DEPTH = 8;
 /**
  * #185: a config-named run directory (an alternate's `full` / `head`) as one digest: every regular file under it, at most
  * `MAX_NAMED_DIR_DEPTH` levels down and `MAX_NAMED_DIR_FILES` in all, each resolved and held inside the package root and

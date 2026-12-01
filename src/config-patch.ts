@@ -8,8 +8,8 @@ import { createHash } from 'node:crypto';
 
 export const CONFIG_PATCH_SCHEMA = 'rig-review-config-patch/1';
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
-export type PatchOpName = 'replace' | 'add' | 'remove';
-export const PATCH_OPS: readonly PatchOpName[] = ['replace', 'add', 'remove'];
+type PatchOpName = 'replace' | 'add' | 'remove';
+const PATCH_OPS: readonly PatchOpName[] = ['replace', 'add', 'remove'];
 /**
  * `name` (#103), optional: the `name` the entry at `/<list>/<index>` holds in the config the patch was made against — an
  * edit card that addresses a named list entry by index records the name too, and the server refuses the patch
@@ -18,7 +18,7 @@ export const PATCH_OPS: readonly PatchOpName[] = ['replace', 'add', 'remove'];
 export interface PatchOp { op: PatchOpName; path: string; value?: JsonValue; name?: string }
 /** `rig` rebuilds the whole rig from the patched config; `remesh` re-fits one part from its patched `meshes.<part>` entry. */
 export type PatchCmd = 'rig' | 'remesh';
-export const PATCH_CMDS: readonly PatchCmd[] = ['rig', 'remesh'];
+const PATCH_CMDS: readonly PatchCmd[] = ['rig', 'remesh'];
 export interface ConfigPatch {
   schema: typeof CONFIG_PATCH_SCHEMA;
   config_sha256: string;
@@ -26,7 +26,7 @@ export interface ConfigPatch {
   producer: { name: string; version: string };
   op: { cmd: PatchCmd; args: string[] };
 }
-export const MAX_PATCH_OPS = 256;
+const MAX_PATCH_OPS = 256;
 /** Flags a patch may pass to the producer op: no path, no command, every value from a closed set. */
 export const PATCH_FLAGS: Readonly<Record<string, readonly string[]>> = { '--idle-keys': ['ctl', 'direct'], '--page-edges': ['pot', 'free'], '--pack-shape': ['rect', 'polygon'] };
 const PART = /^[A-Za-z0-9_-]{1,64}$/;
@@ -122,7 +122,7 @@ const INDEX = /^(0|[1-9][0-9]*)$/;
  * a `bones` chain and a `stops` entry by `chain`), and since #115 `/assemble/cuts/<i>` (named by its `into`),
  * `/assemble/patches/<i>` (by `name`) and `/limbs/<limb>/segments/<k>` (by its `part`). Null for any other pointer.
  */
-export function namedEntry(tokens: readonly string[]): { list: string[]; index: number; keys: string[] } | null {
+function namedEntry(tokens: readonly string[]): { list: string[]; index: number; keys: string[] } | null {
   if (tokens[0] === 'assemble' && (tokens[1] === 'cuts' || tokens[1] === 'patches')) return tokens.length >= 3 && INDEX.test(tokens[2]!) ? { list: tokens.slice(0, 2), index: Number(tokens[2]), keys: [tokens[1] === 'cuts' ? 'into' : 'name'] } : null;
   if (tokens[0] === 'limbs') return tokens.length >= 4 && tokens[2] === 'segments' && INDEX.test(tokens[3]!) ? { list: tokens.slice(0, 3), index: Number(tokens[3]), keys: ['part'] } : null;
   if (tokens.length < 2 || !INDEX.test(tokens[1]!)) return null;

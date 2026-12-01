@@ -16,7 +16,7 @@ import {idlePreviewAdjust,type BoneSetup} from './preview.ts';
 export type {BoneSetup} from './preview.ts';
 
 /** play's `BoneAdjust`, as the panel writes it. */
-export type IdleAdjust=BoneAdjust;
+type IdleAdjust=BoneAdjust;
 export interface IdlePanelDeps {
  apply:(ops:PatchOp[],keys:'ctl'|'direct'|null)=>Promise<void>;
  reset:()=>Promise<void>;
@@ -53,7 +53,7 @@ export interface IdlePanel {
 }
 
 const shown=(value:number|undefined)=>value===undefined?'—':String(Number(value.toPrecision(6)));
-export const PREVIEW_LABEL='preview — Apply decides';
+const PREVIEW_LABEL='preview — Apply decides';
 /** Degrees of amplitude per pane pixel dragged on a chain handle. */
 const DEG_PER_PX=0.02;
 const THUMB=14;

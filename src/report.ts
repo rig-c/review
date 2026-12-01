@@ -1,7 +1,7 @@
 import type { FrameClock } from './frame-clock.ts';
 /** Read-only rig-pose findings. Frame indices never imply a sampling rate. */
 export const reportFields = ['switches','raised','short','endOn','cleaned.holds','cleaned.seams','feet.jumps','feet.supports','landings','shear','artRange','uncovered','flips','turns','range','holds'] as const;
-export type ReportField = typeof reportFields[number];
+type ReportField = typeof reportFields[number];
 export interface ReportTarget { kind:'bone'|'slot'; name:string }
 export interface ReportEvent {
   id:string; source:{path:string;pointer:string}; field:ReportField;
@@ -13,7 +13,7 @@ export interface ReportEvent {
   provenance:{joint?:string;point?:string;chain?:string;chains?:string[];side?:string;set?:string;attachment?:string;line?:string;joints?:string[]};
   details:Record<string,unknown>;
 }
-export interface ReportCategory { field:ReportField; state:'events'|'empty'; events:ReportEvent[] }
+interface ReportCategory { field:ReportField; state:'events'|'empty'; events:ReportEvent[] }
 export interface ReportSeeds { spec:'rig-pose-report/1';path:string;animation?:string;rig?:string;frameCount?:number;durationSeconds?:number;clock:FrameClock|null;categories:ReportCategory[] }
 
 function fail(field:string,expected:string):never { throw new Error(`${field}: expected ${expected}`); }

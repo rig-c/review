@@ -18,15 +18,15 @@ import { assertNamedFilesHeld, producerInputs, RebuildError, scratchConfigText }
 import { assertBoneOps, BoneAnchorError, compareOrigins, proposeLines, type OriginRow } from './bone-anchors.ts';
 import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
 
-export const BONES_CHECK_SCHEMA = 'rig-review-bones-check/1';
+const BONES_CHECK_SCHEMA = 'rig-review-bones-check/1';
 export const BONES_CHECK_LIMIT = 64 * 1024;
 const MAX_LINES = 2000;
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 /** What `propose --from-config` needs beyond the handoff config and parts, refused by name when the handoff lacks it. */
 export const BONES_SOURCE_UNAVAILABLE = 'MODELING_INPUT_UNAVAILABLE: source painting — propose --from-config reads the painting (--source) and the handoff declares none; declare it with rig-review open <dir> --config <path> --source <png> --full <dir> or the review.json "producer" block';
-export const proposeArgs = (r: { parts: string; source: string; config: string; out: string }): string[] => ['propose', '--parts', r.parts, '--source', r.source, '--out', r.out, '--from-config', r.config];
-export const compareArgs = (left: string, right: string): string[] => ['compare', '--left', left, '--right', right];
+const proposeArgs = (r: { parts: string; source: string; config: string; out: string }): string[] => ['propose', '--parts', r.parts, '--source', r.source, '--out', r.out, '--from-config', r.config];
+const compareArgs = (left: string, right: string): string[] => ['compare', '--left', left, '--right', right];
 
 export interface BonesLintResult {
   status: 'ran' | 'unavailable';
@@ -36,7 +36,7 @@ export interface BonesLintResult {
   /** The count line, a named refusal verbatim, or the unavailable line. */
   line: string;
 }
-export interface BonesCompareResult { exitCode: number; wallMs: number; origins: OriginRow[]; summary: string[]; line: string }
+interface BonesCompareResult { exitCode: number; wallMs: number; origins: OriginRow[]; summary: string[]; line: string }
 export interface BonesCheckResult {
   schema: typeof BONES_CHECK_SCHEMA; status: 'checked';
   request: { configHash: string; opsSha256: string; ops: PatchOp[] };
@@ -45,7 +45,7 @@ export interface BonesCheckResult {
 }
 
 /** `{ops, configHash}` only; each op a Bones-block op (`assertBoneOps`), typed as a config patch op. */
-export function parseBonesCheck(input: unknown): { ops: PatchOp[]; configHash: string } {
+function parseBonesCheck(input: unknown): { ops: PatchOp[]; configHash: string } {
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).sort().join(',') !== 'configHash,ops') throw new RebuildError('REBUILD_REQUEST_INVALID', 'expected exactly {ops, configHash}');
   const v = input as Record<string, unknown>;
   if (typeof v.configHash !== 'string' || !/^[a-f0-9]{64}$/.test(v.configHash)) throw new RebuildError('REBUILD_REQUEST_INVALID', 'configHash');

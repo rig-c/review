@@ -9,8 +9,8 @@ export type OverlayProject=(x:number,y:number)=>OverlayPoint;
 export interface BoneOverlaySpec {name:string;parent?:string;length?:number}
 export interface RigOverlaySettings {images:boolean;mesh:boolean;bones:boolean;meshOpacity:number}
 export interface OverlayPlayer extends Pick<RigPlayer,'posedFrame'|'bone'> {}
-export interface OverlayLine {from:OverlayPoint;to:OverlayPoint;slot?:string}
-export interface OverlayBone {name:string;point:OverlayPoint;xAxis:OverlayPoint;yAxis:OverlayPoint}
+interface OverlayLine {from:OverlayPoint;to:OverlayPoint;slot?:string}
+interface OverlayBone {name:string;point:OverlayPoint;xAxis:OverlayPoint;yAxis:OverlayPoint}
 /** `meshTriangles`: per slot, the triangles the mesh layer draws from the captured pose (#106 bar 1 reads it). */
 export interface RigOverlayGeometry {selection:OverlayLine[];mesh:OverlayLine[];meshTriangles:Record<string,number>;bones:OverlayLine[];joints:OverlayBone[];warnings:string[];captured:{mesh:boolean;bones:boolean}}
 export interface OverlaySnapshot {

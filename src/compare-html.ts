@@ -105,7 +105,7 @@ export function extractSharedWorkspaceMarkup(content: string = rigWorkspaceMarku
   return out;
 }
 
-export function assertNoDuplicateIds(html: string, label = 'Compare markup'): void {
+function assertNoDuplicateIds(html: string, label = 'Compare markup'): void {
   const seen = new Set<string>();
   for (const m of html.matchAll(/\bid="([^"]+)"/g)) {
     const id = m[1]!;

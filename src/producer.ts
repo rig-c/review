@@ -9,10 +9,10 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 export const PRODUCER_PACKAGE = '@rig-c/parts';
-export const PRODUCER_BIN = 'rig-parts';
+const PRODUCER_BIN = 'rig-parts';
 export const COMPILER_PACKAGE = '@rig-c/core';
 const LEGACY_COMPILER_PACKAGE = 'rig-c';
-export const COMPILER_BIN = 'rigc';
+const COMPILER_BIN = 'rigc';
 /** The first `@rig-c/parts` release with `rig-parts remesh` (its CHANGELOG: 1.40.0, "remesh: re-fit one part of a gated rig"). */
 export const REMESH_SINCE = '1.40.0';
 /**
@@ -23,7 +23,7 @@ export const REMESH_SINCE = '1.40.0';
 export const REMESH_DELTA_SINCE = '1.43.0';
 export const MODELING_PRODUCER_NOT_INSTALLED = `MODELING_PRODUCER_NOT_INSTALLED: ${PRODUCER_PACKAGE} is not installed beside the package or beside review, and review does not install it — bun add -d ${PRODUCER_PACKAGE}`;
 export const modelingProducerTooOld = (found: string, required: string, what = 'rig-parts remesh') => `MODELING_PRODUCER_TOO_OLD ${found} ${required}: ${what} needs ${PRODUCER_PACKAGE} ${required} or later — bun add -d ${PRODUCER_PACKAGE}@latest`;
-export const MODELING_COMPILER_NOT_INSTALLED = `MODELING_COMPILER_NOT_INSTALLED: ${COMPILER_PACKAGE} is not installed beside ${PRODUCER_PACKAGE}, which gates its rigs with it — reinstall ${PRODUCER_PACKAGE} (bun add -d ${PRODUCER_PACKAGE})`;
+const MODELING_COMPILER_NOT_INSTALLED = `MODELING_COMPILER_NOT_INSTALLED: ${COMPILER_PACKAGE} is not installed beside ${PRODUCER_PACKAGE}, which gates its rigs with it — reinstall ${PRODUCER_PACKAGE} (bun add -d ${PRODUCER_PACKAGE})`;
 
 export interface InstalledTool { package: string; version: string; root: string; bin: string }
 export type ProducerResolution = { ok: true; producer: InstalledTool; compiler: InstalledTool } | { ok: false; error: string };
@@ -46,7 +46,7 @@ function findCompiler(starts: readonly string[], exists: (path: string) => boole
 }
 
 /** `X.Y.Z` → [X, Y, Z]; anything else is null (a pre-release tag is not compared, it is refused as unread). */
-export function parseVersion(text: unknown): [number, number, number] | null {
+function parseVersion(text: unknown): [number, number, number] | null {
   const match = typeof text === 'string' ? /^(\d+)\.(\d+)\.(\d+)$/.exec(text.trim()) : null;
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
 }
@@ -131,7 +131,7 @@ export async function runTool(bin: string, args: readonly string[], options: { c
 
 /** #108: the compiler alone (its readings need no producer op) — beside `@rig-c/parts` when that resolves, else walking up from each start. */
 export const READINGS_COMPILER_NOT_INSTALLED = `READINGS_COMPILER_NOT_INSTALLED: ${COMPILER_PACKAGE} is not installed beside the package, beside ${PRODUCER_PACKAGE} or beside review, and review does not install it — bun add -d ${COMPILER_PACKAGE}`;
-export const readingsCompilerTooOld = (found: string, required: string) => `READINGS_COMPILER_TOO_OLD ${found} ${required}: rigc render's readings (--folds, --pass-through, --seam, --overlaps, --angle-range) need ${COMPILER_PACKAGE} ${required} or later — bun add -d ${COMPILER_PACKAGE}@latest`;
+const readingsCompilerTooOld = (found: string, required: string) => `READINGS_COMPILER_TOO_OLD ${found} ${required}: rigc render's readings (--folds, --pass-through, --seam, --overlaps, --angle-range) need ${COMPILER_PACKAGE} ${required} or later — bun add -d ${COMPILER_PACKAGE}@latest`;
 export function resolveCompiler(starts: readonly string[], since: string, exists: (path: string) => boolean = existsSync): { ok: true; compiler: InstalledTool } | { ok: false; error: string } {
   const pair = resolveProducer(starts, exists);
   let compiler: InstalledTool | { error: string } | null = pair.ok ? pair.compiler : null;
@@ -147,10 +147,10 @@ export function resolveCompiler(starts: readonly string[], since: string, exists
  * package, then from review's working directory — and the `rigc` beside it, which gates and poses its retarget and
  * compiles its scratch motion here. Refused by name when absent; review never installs it.
  */
-export const POSE_PACKAGE = '@rig-c/pose';
-export const POSE_BIN = 'rig-pose';
-export const RETARGET_PRODUCER_NOT_INSTALLED = `RETARGET_PRODUCER_NOT_INSTALLED: ${POSE_PACKAGE} is not installed beside the package or beside review, and review does not install it — bun add -d ${POSE_PACKAGE}`;
-export const RETARGET_COMPILER_NOT_INSTALLED = `RETARGET_COMPILER_NOT_INSTALLED: ${COMPILER_PACKAGE} is not installed beside ${POSE_PACKAGE}, which gates and poses its retarget with it — reinstall ${POSE_PACKAGE} (bun add -d ${POSE_PACKAGE})`;
+const POSE_PACKAGE = '@rig-c/pose';
+const POSE_BIN = 'rig-pose';
+const RETARGET_PRODUCER_NOT_INSTALLED = `RETARGET_PRODUCER_NOT_INSTALLED: ${POSE_PACKAGE} is not installed beside the package or beside review, and review does not install it — bun add -d ${POSE_PACKAGE}`;
+const RETARGET_COMPILER_NOT_INSTALLED = `RETARGET_COMPILER_NOT_INSTALLED: ${COMPILER_PACKAGE} is not installed beside ${POSE_PACKAGE}, which gates and poses its retarget with it — reinstall ${POSE_PACKAGE} (bun add -d ${POSE_PACKAGE})`;
 export function resolvePose(starts: readonly string[], exists: (path: string) => boolean = existsSync): ProducerResolution {
   const manifest = findPackage(POSE_PACKAGE, starts, exists);
   if (!manifest) return { ok: false, error: RETARGET_PRODUCER_NOT_INSTALLED };

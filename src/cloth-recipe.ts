@@ -12,7 +12,7 @@ import { formatPointer, jsonDiff, parsePointer, type JsonValue, type PatchOp } f
 /** The first `@rig-c/parts` release whose `propose --cloth --write-config` splices bones, constraints and tracks entry by entry (its CHANGELOG: 1.49.1, parts#552). */
 export const CLOTH_WRITE_SINCE = '1.49.1';
 /** The config section a cloth patch edits. */
-export const CLOTH_PATH = 'cloth';
+const CLOTH_PATH = 'cloth';
 /** Decision 1 (#111): without the declared keypoints the draft moves the body bones, so a cloth Apply is refused before anything runs. */
 export const CLOTH_KEYPOINTS_UNDECLARED = 'CLOTH_KEYPOINTS_UNDECLARED: a cloth recipe Apply runs rig-parts propose, which places the body bones from the figure\'s keypoints; without them the draft moves the body bones the config states — declare the keypoint file with rig-review open <dir> --config <path> --keypoints <file> or the review.json "producer" block\'s "keypoints"';
 /** A cloth patch holds only `/cloth` ops: what else the patch edits would be routed and gated differently. */
@@ -24,7 +24,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const under = (tokens: readonly string[], prefix: readonly string[]) => prefix.length <= tokens.length && prefix.every((t, i) => tokens[i] === t);
 
 /** True when the op's pointer lies under `/cloth` (the whole block included). */
-export const isClothOp = (op: Pick<PatchOp, 'path'>) => parsePointer(op.path)[0] === CLOTH_PATH;
+const isClothOp = (op: Pick<PatchOp, 'path'>) => parsePointer(op.path)[0] === CLOTH_PATH;
 /** `cloth` when every op is a cloth op, `mixed` when some are, else `none`. */
 export function clothPatchKind(ops: readonly Pick<PatchOp, 'path'>[]): 'cloth' | 'mixed' | 'none' {
   const n = ops.filter(isClothOp).length;
@@ -172,7 +172,7 @@ export function recipeOps(config: unknown, tag: string, next: Record<string, Jso
 }
 
 /** One chain of links as the config states it: its name and its points then its tip, in rig px. */
-export interface ClothChain { chain: string; points: [number, number][] }
+interface ClothChain { chain: string; points: [number, number][] }
 /** Per tag: the parts the recipe drafts on (by See-through tag, plus any part the recipe names) and their chains' links. */
 export interface ClothTagView { tag: string; parts: string[]; chains: ClothChain[] }
 const point = (p: unknown): [number, number] | null => Array.isArray(p) && p.length === 2 && p.every(n => typeof n === 'number' && Number.isFinite(n)) ? [p[0] as number, p[1] as number] : null;
@@ -211,8 +211,8 @@ export function clothLinks(config: unknown, partsJson: unknown, tags: readonly s
  * The sections `propose --write-config` splices (rig-parts `PROPOSAL_CONFIG_SECTIONS`, and of `motion` only `tracks`,
  * AUTHORING *The config written*): a written config may differ from its input only at or under these.
  */
-export const DRAFTED_PREFIXES: readonly (readonly string[])[] = [['bones'], ['constraints'], ['meshes'], ['regions'], ['limbs'], ['motion', 'tracks'], ['turn'], ['proposed_rig_scale']];
-export const MAX_WRITTEN_PATHS = 200;
+const DRAFTED_PREFIXES: readonly (readonly string[])[] = [['bones'], ['constraints'], ['meshes'], ['regions'], ['limbs'], ['motion', 'tracks'], ['turn'], ['proposed_rig_scale']];
+const MAX_WRITTEN_PATHS = 200;
 /** Bar 1: every JSON Pointer at which the written config differs from its input, and those outside the drafted sections. */
 export interface WrittenDiff { count: number; paths: string[]; outside: string[]; sections: string[] }
 export function writtenDiff(input: unknown, written: unknown): WrittenDiff {

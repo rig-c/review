@@ -21,17 +21,17 @@ import { barLine, READOUT_BARS } from './physics-tuning.ts';
 import { CHECK_ENVIRONMENT_SINCE, parseSchedule, ScheduleError, scheduleText } from './environment-schedule.ts';
 import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
 
-export const ENVIRONMENT_CHECK_SCHEMA = 'rig-review-environment-check/1';
+const ENVIRONMENT_CHECK_SCHEMA = 'rig-review-environment-check/1';
 export const ENVIRONMENT_CHECK_LIMIT = 64 * 1024;
 const MAX_LINES = 4000;
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export class EnvironmentCheckError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
-export type EnvironmentCheckBuild = 'inspected' | 'scratch';
+type EnvironmentCheckBuild = 'inspected' | 'scratch';
 export interface EnvironmentCheckRequest { build: EnvironmentCheckBuild; text: string }
 /** `{build, schedule}` only: the schedule as data (re-serialized here, so its hash is the exported bytes'), never a path. */
-export function parseEnvironmentCheckRequest(input: unknown): EnvironmentCheckRequest {
+function parseEnvironmentCheckRequest(input: unknown): EnvironmentCheckRequest {
   if (!isRecord(input) || Object.keys(input).sort().join(',') !== 'build,schedule') throw new EnvironmentCheckError('ENVIRONMENT_CHECK_REQUEST_INVALID', 'expected exactly {build, schedule}');
   if (input.build !== 'inspected' && input.build !== 'scratch') throw new EnvironmentCheckError('ENVIRONMENT_CHECK_REQUEST_INVALID', 'build must be inspected or scratch');
   try { return { build: input.build, text: scheduleText(parseSchedule(input.schedule)) }; }
@@ -43,12 +43,12 @@ export const environmentCheckArgs = (r: { rig: string; parts: string; out: strin
 
 /** What check.json records under `--environment` (parts#538): the path as given, the bytes' sha256, the step count. */
 export interface CheckEnvironmentRecord { path: string; sha256: string; steps: number }
-export function checkEnvironmentRecord(checkJson: unknown): CheckEnvironmentRecord | null {
+function checkEnvironmentRecord(checkJson: unknown): CheckEnvironmentRecord | null {
   const e = isRecord(checkJson) && isRecord(checkJson.environment) ? checkJson.environment : null;
   return e && typeof e.path === 'string' && typeof e.sha256 === 'string' && Number.isSafeInteger(e.steps) ? { path: e.path, sha256: e.sha256, steps: e.steps as number } : null;
 }
 /** check's `environment: <path>, rigc-environment/1, <n> step(s), sha256 <16 hex> — …` line, verbatim (trimmed). */
-export const environmentLineOf = (lines: readonly string[]) => lines.map(l => l.trim()).find(l => /^environment: \S.*rigc-environment\/1, \d+ step\(s\), sha256 [0-9a-f]{16}/.test(l)) ?? null;
+const environmentLineOf = (lines: readonly string[]) => lines.map(l => l.trim()).find(l => /^environment: \S.*rigc-environment\/1, \d+ step\(s\), sha256 [0-9a-f]{16}/.test(l)) ?? null;
 
 export interface EnvironmentCheckJob {
   schema: typeof ENVIRONMENT_CHECK_SCHEMA; id: string; status: 'running' | 'checked' | 'refused' | 'failed';
@@ -71,7 +71,7 @@ export interface EnvironmentCheckOptions {
   stateDir: string; starts: readonly string[]; unchanged: () => Promise<void>;
   latest: () => { id: string; spec: string } | null;
 }
-export const environmentCheckRoot = (stateDir: string, sourceHash: string) => join(stateDir, 'environment-check', sourceHash);
+const environmentCheckRoot = (stateDir: string, sourceHash: string) => join(stateDir, 'environment-check', sourceHash);
 
 /** One check at a time per review instance; finished jobs stay readable by id, and a stored result is read back. */
 export function createEnvironmentCheck(p: ReviewPackage, options: EnvironmentCheckOptions) {

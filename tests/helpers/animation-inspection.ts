@@ -11,7 +11,7 @@ export async function inspectionControl(){
 }
 export const properties:LocalProperty[]=['rotation','x','y','scaleX','scaleY','shearX','shearY'];
 export const bytes=(v:readonly number[])=>Buffer.from(new Float64Array(v).buffer);
-export function adjacent(t:number,up:boolean){if(t===0)return up?Number.MIN_VALUE:0;const d=new DataView(new ArrayBuffer(8));d.setFloat64(0,t);d.setBigUint64(0,d.getBigUint64(0)+(up?1n:-1n));return d.getFloat64(0);}
+function adjacent(t:number,up:boolean){if(t===0)return up?Number.MIN_VALUE:0;const d=new DataView(new ArrayBuffer(8));d.setFloat64(0,t);d.setBigUint64(0,d.getBigUint64(0)+(up?1n:-1n));return d.getFloat64(0);}
 export function fixedTimes(keys:{time:number}[],duration:number){
  const times=new Set([0,duration]);for(const [i,k]of keys.entries()){
   for(const t of [k.time,Math.fround(k.time)])for(const x of [adjacent(t,false),t,adjacent(t,true)])if(x>=0&&x<=duration)times.add(x);

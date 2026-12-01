@@ -1,9 +1,9 @@
 /** Inspection-only protocol. Source identity and human review decisions are not commands. */
 import {singleLayouts,pairLayouts,type ComparisonLayout,type Eligibility} from './comparison-eligibility.ts';
 export type ControlMode='single'|'compare';
-export type ControlCameraTarget='rig'|'a'|'b'|'reference';
-export interface ControlCamera {zoom:number;pan:{x:number;y:number}}
-export interface ControlLayers {images:boolean;meshes:boolean;bones:boolean}
+type ControlCameraTarget='rig'|'a'|'b'|'reference';
+interface ControlCamera {zoom:number;pan:{x:number;y:number}}
+interface ControlLayers {images:boolean;meshes:boolean;bones:boolean}
 /** Observed camera coordinates, independent of viewport-specific CSS pan. */
 export interface ControlNumericCamera {
  space:'world'|'image';center:{x:number;y:number};zoom:number;
@@ -56,7 +56,7 @@ export type ControlCommand=
  |{type:'animation';name:string}|{type:'time';seconds:number}|({type:'layers'}&ControlLayers);
 export interface ControlRequest {schema:'rig-review-control-command/1';requestId:string;pageId:string;instanceKey:string;sourceHash:string;expectedRevision:number;command:ControlCommand}
 export interface ControlDelivery {commandId:string;request:ControlRequest}
-export type ControlOutcome='queued'|'dispatched'|'applied'|'rejected'|'failed'|'superseded'|'outcome-unknown';
+type ControlOutcome='queued'|'dispatched'|'applied'|'rejected'|'failed'|'superseded'|'outcome-unknown';
 export interface ControlReceipt {commandId:string;requestId:string;pageId:string;status:ControlOutcome;error?:string;revision:number;inspection:ControlInspection|null}
 export function controlObject(v:unknown,keys:readonly string[],name:string):Record<string,unknown>{
  if(!v||typeof v!=='object'||Array.isArray(v)||Object.getPrototypeOf(v)!==Object.prototype)throw new Error(`${name}: expected object`);

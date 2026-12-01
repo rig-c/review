@@ -22,7 +22,7 @@ import { jobHash } from '../../src/job-api.ts';
  */
 export const SYNTHETIC_RECORD_FIXTURE_MARKER = 'SYNTHETIC_REVIEW_561_RECORD_FIXTURE' as const;
 
-export const DEFAULT_SYNTHETIC_PARTS: RecordPartsIdentity = Object.freeze({
+const DEFAULT_SYNTHETIC_PARTS: RecordPartsIdentity = Object.freeze({
   name: '@rig-c/parts',
   version: '2.25.1',
   integrity: 'sha512-synthetic-parts-integrity',

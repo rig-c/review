@@ -9,7 +9,7 @@
  * With bounds, a label whose point is outside them (a joint panned or zoomed off the canvas, its glyph clipped) is not
  * placed at all, pinned or not (#186): a tag and leader for a joint that is not drawn would be a phantom annotation.
  */
-export interface LabelPoint {x:number;y:number}
+interface LabelPoint {x:number;y:number}
 export interface LabelInput {at:LabelPoint;width:number;pinned?:boolean;side?:'left'|'right'}
 export interface LabelBox {x:number;y:number;w:number;h:number}
 export interface PlacedLabel {box:LabelBox;/** False: drawn only when pinned (hover / selection). */visible:boolean;/** The box left its home slot; draw a leader to the point. */moved:boolean}

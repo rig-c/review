@@ -17,7 +17,7 @@ import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
 const sha256 = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 async function exists(path: string): Promise<boolean> { try { await lstat(path); return true; } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false; throw e; } }
 
-export interface ReadingsBuildRun { build: ReadingBuild; id: string; modelHash: string; results: ReadingResult[] }
+interface ReadingsBuildRun { build: ReadingBuild; id: string; modelHash: string; results: ReadingResult[] }
 export interface ReadingsJob {
   schema: typeof READINGS_SCHEMA; id: string; status: 'running' | 'done' | 'failed'; error: string | null;
   request: ReadingsRequest;
@@ -31,12 +31,12 @@ export interface ReadingsOptions {
   /** The session's latest built scratch build: its id, its build directory and its model hash. */
   latest: () => { id: string; build: string; modelHash: string } | null;
 }
-export const readingsRoot = (stateDir: string, sourceHash: string) => join(stateDir, 'readings', sourceHash);
+const readingsRoot = (stateDir: string, sourceHash: string) => join(stateDir, 'readings', sourceHash);
 /** Deterministic: the reading, the animation, the schedule passed (or none), the compiler and the build's model bytes. */
-export const readingKey = (r: ReadingRequest, animation: string, schedule: unknown, compiler: string, modelHash: string) => sha256(JSON.stringify([READINGS_SCHEMA, readingLabel(r), animation, schedule, compiler, modelHash]));
+const readingKey = (r: ReadingRequest, animation: string, schedule: unknown, compiler: string, modelHash: string) => sha256(JSON.stringify([READINGS_SCHEMA, readingLabel(r), animation, schedule, compiler, modelHash]));
 
 /** One reading on one build: reuse its stored result, or run `rigc render` and keep its JSON beside the result. */
-export async function runReading(r: ReadingRequest, animation: string, candidate: string, dir: string, key: string, compiler: InstalledTool, schedule: unknown): Promise<ReadingResult> {
+async function runReading(r: ReadingRequest, animation: string, candidate: string, dir: string, key: string, compiler: InstalledTool, schedule: unknown): Promise<ReadingResult> {
   const resultFile = join(dir, 'result.json');
   try { const stored = JSON.parse(await readFile(resultFile, 'utf8')) as { key: string; result: ReadingResult }; if (stored.key === key) return stored.result; } catch { /* not run yet */ }
   await rm(dir, { recursive: true, force: true });

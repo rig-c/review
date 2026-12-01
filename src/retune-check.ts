@@ -24,9 +24,9 @@ export const RETUNE_CHECK_SINCE = '1.49.0';
 /** The same release for `remesh.json` (one change carried both, parts#541). */
 export const REMESH_CHECK_SINCE = '1.49.0';
 /** retune's provenance file, at the revision's root (parts `RETUNE_FILE`). */
-export const RETUNE_FILE = 'retune.json';
+const RETUNE_FILE = 'retune.json';
 /** remesh's provenance file, at the revision's root (parts `PROVENANCE_FILE`). */
-export const REMESH_FILE = 'remesh.json';
+const REMESH_FILE = 'remesh.json';
 export const RETUNE_CHECK_STALE = 'RETUNE_CHECK_STALE';
 export const REMESH_CHECK_STALE = 'REMESH_CHECK_STALE';
 
@@ -42,7 +42,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const BAR = /^[A-Z][A-Z0-9_]+$/;
 const STATUSES = new Set(['PASS', 'FAIL', 'SKIP', 'WARN', 'CLEAR', 'REPORTED', 'UNCLASSIFIED']);
 
-export interface RetuneRevisionRow { path: string; bytes: number; sha256: string }
+interface RetuneRevisionRow { path: string; bytes: number; sha256: string }
 export interface CarriedCheck { pass: boolean; line: string; status: Record<string, string> }
 
 /**

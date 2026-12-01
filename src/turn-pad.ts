@@ -1,6 +1,6 @@
 /** Inspection dials, not keys. Read the compiled slider's mapping; never invent a degree range. */
 import {normalizedDial,type BoneAdjust,type TurnAxis,type TurnDial} from '@rig-c/play';
-export {discoverTurnDials,normalizedDial,type TurnAxis,type TurnDial} from '@rig-c/play';
+export {discoverTurnDials,type TurnAxis,type TurnDial} from '@rig-c/play';
 export interface TurnSnapshot {schema:'rig-review-turn/1';values:Partial<Record<TurnAxis,number>>;held:boolean;smoothing:number}
 const object=(v:unknown):Record<string,any>|null=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,any>:null;
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);

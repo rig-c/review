@@ -49,7 +49,7 @@ export async function partsDifferenceJobFixture(options: {
   } catch (error) {await f.close(); throw error;}
 }
 
-export const previousDraftScratch = join(homedir(), 'Library/Caches/rig-lanes/review-914');
+const previousDraftScratch = join(homedir(), 'Library/Caches/rig-lanes/review-914');
 export const previousDraftRasterSize = {width: 32, height: 24};
 // Literal expected pixels independent of Review's renderer. Including both-alpha-zero
 // hidden RGB, a lost silhouette, and an alpha-only change rules out the painting loop.

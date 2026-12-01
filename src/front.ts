@@ -1,7 +1,7 @@
 import {interviewRequest} from './interview-routes.ts';
 import {LIVE_PATH} from './live-lifecycle.ts';
 import {LOCAL_COMMENTS_ROUTE,PACKAGE_COMMENTS_BODY_LIMIT} from './local-comments.ts';
-export const defaultFrontPort=4318; // Foreground `review <dir>` keeps 4317.
+const defaultFrontPort=4318; // Foreground `review <dir>` keeps 4317.
 export function frontPort(value?:number):number{const raw=value??(process.env.RIG_REVIEW_FRONT_PORT===undefined?defaultFrontPort:Number(process.env.RIG_REVIEW_FRONT_PORT));if(!Number.isSafeInteger(raw)||raw<(value===0?0:1)||raw>65535)throw new Error('FRONT_PORT: RIG_REVIEW_FRONT_PORT expects an integer 1..65535');return raw;}
 interface Route {mutation:boolean;limit:number;timeoutMs:number;control:boolean;live?:boolean}
 /** Closed allowlist per method. Agent control endpoints, open-status and anything unlisted are refused. */

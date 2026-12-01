@@ -5,8 +5,8 @@
 import {readStoredSetupMesh,setupModel,type SetupMeshCodes,type WeightInfluence} from './setup-mesh.ts';
 export const WEIGHTS_MODEL_UNAVAILABLE='WEIGHTS_MODEL_UNAVAILABLE';
 export const WEIGHTS_SELECT_SLOT='WEIGHTS_SELECT_SLOT';
-export const WEIGHTS_NO_MESH='WEIGHTS_NO_MESH';
-export const WEIGHTS_MODEL_INVALID='WEIGHTS_MODEL_INVALID';
+const WEIGHTS_NO_MESH='WEIGHTS_NO_MESH';
+const WEIGHTS_MODEL_INVALID='WEIGHTS_MODEL_INVALID';
 
 export type {WeightInfluence} from './setup-mesh.ts';
 export interface MeshWeights {
@@ -24,7 +24,7 @@ export interface MeshWeights {
 export type WeightsResult={ok:true;weights:MeshWeights}|{ok:false;code:string};
 
 /** The weights block's refusals over the shared setup-space reader (`src/setup-mesh.ts`). */
-export const WEIGHTS_CODES:SetupMeshCodes=Object.freeze({unavailable:WEIGHTS_MODEL_UNAVAILABLE,select:WEIGHTS_SELECT_SLOT,noMesh:WEIGHTS_NO_MESH,invalid:WEIGHTS_MODEL_INVALID,subject:'weights are',selectText:'select one mesh slot in the parts list'});
+const WEIGHTS_CODES:SetupMeshCodes=Object.freeze({unavailable:WEIGHTS_MODEL_UNAVAILABLE,select:WEIGHTS_SELECT_SLOT,noMesh:WEIGHTS_NO_MESH,invalid:WEIGHTS_MODEL_INVALID,subject:'weights are',selectText:'select one mesh slot in the parts list'});
 
 /** The compiled model document, or the refusal that names why there is none (bar 2: a package without one). */
 export const weightsModel=(model:unknown)=>setupModel(model,WEIGHTS_CODES);
@@ -49,7 +49,7 @@ export function dominantInfluence<T extends Pick<WeightInfluence,'bone'|'weight'
 }
 
 /** `#rrggbb` (or `#rgb`) → [r, g, b]; null for anything else. */
-export function parseHex(value:string):[number,number,number]|null {
+function parseHex(value:string):[number,number,number]|null {
  const m=/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim());if(!m)return null;
  const h=m[1]!.length===3?[...m[1]!].map(c=>c+c).join(''):m[1]!;
  return [0,2,4].map(i=>parseInt(h.slice(i,i+2),16)) as [number,number,number];

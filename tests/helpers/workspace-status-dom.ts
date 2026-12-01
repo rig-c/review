@@ -24,7 +24,7 @@ export async function mountedRigStatus(){
 }
 const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 /** Generic test-host serialization, never a handwritten footer or application rendering path. */
-export function serializeStatusDom(node:any):string {
+function serializeStatusDom(node:any):string {
  if(node.nodeType===3)return escape(node.nodeValue);
  const attrs=new Map<string,string>(node.attrs);if(node.id)attrs.set('id',node.id);if(node.className)attrs.set('class',node.className);
  return '<'+node.tagName.toLowerCase()+[...attrs].map(([name,value])=>' '+name+'="'+escape(value)+'"').join('')+'>'+node.childNodes.map(serializeStatusDom).join('')+'</'+node.tagName.toLowerCase()+'>';

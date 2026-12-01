@@ -11,12 +11,12 @@
  */
 import { firstRefusal } from './producer.ts';
 
-export const REQUIREMENTS_SPEC = 'spine-parts-requirements/1';
+const REQUIREMENTS_SPEC = 'spine-parts-requirements/1';
 export const REQUIREMENTS_RUN_SCHEMA = 'rig-review-requirements/1';
 export const REQUIREMENTS_CONTEXT_SCHEMA = 'rig-review-requirements-context/1';
 /** Request body cap, file text cap and requirement count cap. */
 export const REQUIREMENTS_LIMIT = 64 * 1024;
-export const MAX_REQUIREMENTS = 64;
+const MAX_REQUIREMENTS = 64;
 /** The six kinds the producer's reader reads, in its order. */
 export const REQUIREMENT_KINDS = ['contact', 'follow', 'aim', 'range', 'stretch', 'seam'] as const;
 export type RequirementKind = (typeof REQUIREMENT_KINDS)[number];
@@ -33,7 +33,7 @@ export const KIND_FIELDS: Record<RequirementKind, readonly string[]> = {
 export const REQUIREMENT_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 export type BonePoint = 'origin' | 'tip';
-export type TargetRef = { bone: string; point: BonePoint } | { stage: [number, number] };
+type TargetRef = { bone: string; point: BonePoint } | { stage: [number, number] };
 interface Common { name: string; animation: string }
 export type Requirement =
   | (Common & { kind: 'contact'; bone: string; point: BonePoint; target: TargetRef; within_px: number })
@@ -102,7 +102,7 @@ export function parseRequirementsRequest(input: unknown): RequirementsRequest {
 /** `rig-parts check --rig <rig> --out out --requirements requirements.json [--parts <parts>]`; every path the server's. */
 export const requirementsCheckArgs = (r: { rig: string; parts: string | null; out: string; requirements: string }): string[] => ['check', '--rig', r.rig, '--out', r.out, ...(r.parts ? ['--parts', r.parts] : []), '--requirements', r.requirements];
 
-export type RequirementStatus = 'PASS' | 'FAIL' | 'NOT MEASURABLE';
+type RequirementStatus = 'PASS' | 'FAIL' | 'NOT MEASURABLE';
 export interface WorstFrame { frame: number; time: number | null; text: string }
 /** One requirement's row: what check measured, the figure the bar is read against, and the worst frame. */
 export interface RequirementRow {

@@ -1,19 +1,13 @@
 import { accessGate } from './open-protocol.ts';
 import { boundBytes, interviewSetWithoutContext, readProject } from './interview-project.ts';
 
-export const interviewHeaders = {
+const interviewHeaders = {
   'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
   'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const json = (value: unknown, status = 200) => Response.json(value, {status, headers:interviewHeaders});
 
-export const interviewRefusals = [
-  'INTERVIEW_UNAVAILABLE', 'INTERVIEW_SOURCE_MISMATCH', 'INTERVIEW_CHOICE_INVALID',
-  'INTERVIEW_CHOICE_CONSTRAINT', 'INTERVIEW_CHOICE_REQUIRED', 'INTERVIEW_OPTIONS_INVALID',
-  'INTERVIEW_CONTEXT_KIND_UNSUPPORTED',
-  'INTERVIEW_OPTIONS_FILE', 'INTERVIEW_OPTIONS_STALE', 'INTERVIEW_PICKS_OUTPUT',
-] as const;
 export function interviewRequest(path: string) {
   return path === '/api/interview' ||
     /^\/api\/interview\/image\/[a-f0-9]{64}\/(0|[1-9]\d*)$/.test(path);

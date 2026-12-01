@@ -65,7 +65,7 @@ export interface BonesPanel {
  restore():void;clear():void;sync():void;dispose():void;
 }
 /** Overlay colours: theme token names. */
-export const boneTokens={line:'--rv-bone-line',origin:'--rv-bone-origin',point:'--rv-bone-point',tip:'--rv-bone-tip',pending:'--rv-bone-pending',selected:'--rv-bone-selected',ink:'--rv-bone-ink',labelBg:'--rv-bone-label-bg'} as const;
+const boneTokens={line:'--rv-bone-line',origin:'--rv-bone-origin',point:'--rv-bone-point',tip:'--rv-bone-tip',pending:'--rv-bone-pending',selected:'--rv-bone-selected',ink:'--rv-bone-ink',labelBg:'--rv-bone-label-bg'} as const;
 /** The anchor under the pointer (canvas px), within 9 px; the nearest wins. */
 export function hitAnchor(points:readonly {path:string;at:OverlayPoint}[],p:OverlayPoint):string|null {
  let best:string|null=null,distance=9;

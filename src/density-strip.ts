@@ -7,12 +7,12 @@
  * bar the part is measured on as a ratio against its floor or ceiling) and the verdict (PASS, or the refusal verbatim).
  * The two labels ("fewest triangles passing", "widest margin among ties") name rows; nothing here applies one.
  */
-import { applyConfigPatch, type ConfigPatch, type JsonValue } from './config-patch.ts';
+import type { ConfigPatch, JsonValue } from './config-patch.ts';
 import { assertMeshPatch, MeshEntryError, meshMode, type MeshCounts } from './mesh-entry.ts';
 
 export const DENSITY_STRIP_SCHEMA = 'rig-review-density-strip/1';
 /** At most this many values per strip (the card's N ≤ 5); at least two (one value is an Apply). */
-export const MAX_STRIP_VALUES = 5, MIN_STRIP_VALUES = 2;
+const MAX_STRIP_VALUES = 5, MIN_STRIP_VALUES = 2;
 /** `POST /api/density-strip`: five patches of at most 64 KiB each (the Apply body bound). */
 export const DENSITY_STRIP_LIMIT = MAX_STRIP_VALUES * 64 * 1024;
 /** The density field a strip runs over, by the entry's mode. */
@@ -94,10 +94,6 @@ export function refineValues(a: number, b: number, n: number, integer: boolean):
   if (out.length < MIN_STRIP_VALUES) throw new DensityStripError('DENSITY_STRIP_VALUES', `between ${lo} and ${hi} there are fewer than ${MIN_STRIP_VALUES} ${integer ? 'whole ' : ''}values to try`);
   return out;
 }
-/** The entry with its density field at `value` (every other field as the base entry holds it, in its order). */
-export const entryAt = (entry: Record<string, JsonValue>, field: DensityField, value: number): JsonValue =>
-  applyConfigPatch(entry, [{ op: 'replace', path: densityPath(field).map(k => '/' + k).join(''), value }]);
-
 /** One bar the part is measured on, as the producer's check printed it: its figure against the bar's floor or ceiling. */
 export interface StripBar { bar: string; status: string; key: string; value: number; bound: number; kind: 'floor' | 'ceiling'; ratio: number; margin: number }
 export interface StripFigures {
@@ -113,7 +109,7 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * The check lines a candidate's figures are read from: the producer op's own check of its revision (remesh prints it
  * as `[check-revision] …`, #174) when the job carries it, else the lines of the check review ran (no bracket prefix).
  */
-export function revisionCheckLines(lines: readonly string[]): string[] {
+function revisionCheckLines(lines: readonly string[]): string[] {
   const tagged = lines.filter(l => l.startsWith('[check-revision]')).map(l => l.slice('[check-revision]'.length));
   return tagged.length ? tagged : lines.filter(l => !/^\s*\[/.test(l) && !l.startsWith('review:'));
 }
@@ -183,7 +179,7 @@ export function candidateRow(input: { value: number; id: string; entry: JsonValu
   };
 }
 /** The narrowest margin of a row over every bar it is measured on (> 1: every bar met with room), or null with none. */
-export const rowMargin = (row: Pick<StripRow, 'bars'>): number | null => (row.bars.length ? Math.min(...row.bars.map(b => b.margin)) : null);
+const rowMargin = (row: Pick<StripRow, 'bars'>): number | null => (row.bars.length ? Math.min(...row.bars.map(b => b.margin)) : null);
 /**
  * The two labels, by row index: the passing row with the fewest triangles, and — when several passing rows tie on that
  * count — the one among them with the widest narrowest margin. Labels only: nothing here applies a row.

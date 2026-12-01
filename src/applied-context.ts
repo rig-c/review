@@ -22,7 +22,7 @@ import { MESH_EDIT_BASIS, MESH_EDIT_MAX_OPS, MESH_EDIT_SCHEMA } from './mesh-edi
 import { assertRetargetRecord, RETARGET_LINE_CODES, type MotionSummary, type RetargetLine, type RetargetRecord } from './retarget.ts';
 import { parseAnimationSourceOp, type AnimationSourceOp } from './animation-ops.ts';
 
-export const APPLIED_REGIONS_SCHEMA = 'rig-review-applied/1';
+const APPLIED_REGIONS_SCHEMA = 'rig-review-applied/1';
 export const APPLIED_PATCH_SCHEMA = 'rig-review-applied/2';
 export const APPLIED_DELTA_SCHEMA = 'rig-review-applied/3';
 export const APPLIED_RETARGET_SCHEMA = 'rig-review-applied/4';
@@ -53,7 +53,7 @@ export interface CheckSummary {
    */
   source?: 'retune' | 'remesh' | 'check';
 }
-export interface Tool { package: string; version: string }
+interface Tool { package: string; version: string }
 export interface AppliedPatch {
   stageInputHash?: string;
   schema: typeof APPLIED_PATCH_SCHEMA;
@@ -81,7 +81,7 @@ export interface AppliedPatch {
   environment?: { sha256: string; steps: number };
 }
 /** #111: a cloth recipe Apply — the route the written config took, the keypoint file propose read and the written diff. */
-export interface AppliedCloth { route: 'build' | 'rig'; keypoints: { path: string; sha256: string }; written: { count: number; paths: string[] } }
+interface AppliedCloth { route: 'build' | 'rig'; keypoints: { path: string; sha256: string }; written: { count: number; paths: string[] } }
 function parseCloth(v: unknown, field: string): AppliedCloth {
   const c = exact(v, 'keypoints,route,written', field);
   if (c.route !== 'build' && c.route !== 'rig') throw new Error(`${field}.route: "build" or "rig"`);
@@ -93,7 +93,7 @@ function parseCloth(v: unknown, field: string): AppliedCloth {
 }
 /** #115: what a `rig-parts build` Apply measured, recorded per Apply. `wallMs` is the build's own wall clock (assemble → rig → check). */
 export interface AppliedAssembled { wallMs: number | null; recomposite: { before: Record<string, number> | null; after: Record<string, number> | null }; partsChanged: string[]; seamPairs: string[] }
-export const MAX_SEAM_PAIR_LINES = 64;
+const MAX_SEAM_PAIR_LINES = 64;
 const RECOMPOSITE_KEYS = 'error_px,hole_count,mean_abs,uncovered_error_px,within_share';
 function parseAssembled(v: unknown, field: string): void {
   const a = exact(v, 'partsChanged,recomposite,seamPairs,wallMs', field);
@@ -156,7 +156,7 @@ export interface AppliedAnimation {
   environment?: { sha256: string; steps: number };
 }
 /** One producer document against the inspected one: `count` differing JSON Pointers, the first `MAX_DIFF_PATHS` listed. */
-export interface DocumentDiff { file: ProducerDocument; count: number; paths: string[] }
+interface DocumentDiff { file: ProducerDocument; count: number; paths: string[] }
 /** #125: the documents in `PRODUCER_DOCUMENTS` order (a document neither side has is left out) and the images by hash. */
 export interface FilesDiff { documents: DocumentDiff[]; images: { changed: number; unchanged: number; names: string[] } }
 const count = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
@@ -185,7 +185,7 @@ export function filesDiffText(files: FilesDiff): string {
   const images = changed ? `${changed} image(s) changed, ${unchanged} unchanged` : `${unchanged} images unchanged`;
   return [...differs, ...(same.length ? [`${same.join(', ')} unchanged`] : []), images].join(' · ');
 }
-export interface MeshCounts { vertices: number; triangles: number; hull: number }
+interface MeshCounts { vertices: number; triangles: number; hull: number }
 const meshCounts = (v: unknown, field: string) => {
   const c = exact(v, 'hull,triangles,vertices', field);
   if (![c.vertices, c.triangles, c.hull].every(n => Number.isSafeInteger(n) && (n as number) >= 0)) throw new Error(`${field}: vertices, triangles and hull are whole numbers`);
