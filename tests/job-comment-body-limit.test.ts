@@ -2,7 +2,7 @@ import {expect, test} from 'bun:test';
 import {Database} from 'bun:sqlite';
 import {join} from 'node:path';
 import {readFile, writeFile} from 'node:fs/promises';
-import {jobFixture, syntheticJobParts, growJobRigFixture} from './helpers/job-api-fixture.ts';
+import {jobFixture, syntheticJobParts, growJobRigFixture, padSyntheticPng} from './helpers/job-api-fixture.ts';
 import {rigStillInput} from './helpers/job-rig-still.ts';
 import {syntheticPinnedFeedback} from './helpers/job-pinned-comments.ts';
 import {jobHash, parseCommentOnlyAct, createJobHostPorts, jobBodyLimit} from '../src/job-api.ts';
@@ -251,6 +251,7 @@ for (const count of [1, 6, 12]) test(`#790 ${count} pointed Parts comments respe
     expect(jobHash(f.session.readActExport(act.actId, false))).toBe(hash);
     const fetched = await (await f.call({...f.base(), verb: 'fetch-act', actId: act.actId},
       f.session.writerGrant().fetchCapability)).json();
+    // jscpd:ignore-start -- multi-consumer act-hash assertions mirror #1350 rig-comment consumer sweep for parts comments
     expect(jobHash(JSON.stringify(fetched.value))).toBe(hash);
     const nextResponse = await f.call({...f.base(), verb: 'next', after: null, waitMs: 0});
     const nextText = await nextResponse.text(), next = JSON.parse(nextText);
@@ -262,6 +263,7 @@ for (const count of [1, 6, 12]) test(`#790 ${count} pointed Parts comments respe
       fetch: (async (url: string | URL | Request, init?: RequestInit) => f.ports.handleJobApi(new Request(url, init))) as typeof fetch,
     });
     expect(jobHash(JSON.stringify(JSON.parse(nextOutput[0]!).value.events.find((entry: {type: string}) => entry.type === 'act').act))).toBe(hash);
+    // jscpd:ignore-end
 
     const chunks: Uint8Array[] = [];
     await jobCommand(['fetch-act', f.origin + '/jobs/' + f.session.jobId, '--act', act.actId], {
@@ -360,15 +362,7 @@ function singleRegionPng(length: number): Buffer {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     image.data[i] = i % 4 === 3 ? 255 : seed >>> 24;
   }
-  const bytes = PNG.sync.write(image), chunk = Buffer.alloc(length - bytes.length, 120);
-  chunk.writeUInt32BE(chunk.length - 12, 0); chunk.write('tEXt', 4); chunk.write('pad\0', 8);
-  let crc = 0xffffffff;
-  for (const byte of chunk.subarray(4, -4)) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
-  }
-  chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, chunk.length - 4);
-  return Buffer.concat([bytes.subarray(0, -12), chunk, bytes.subarray(-12)]);
+  return padSyntheticPng(PNG.sync.write(image), length);
 }
 
 // The already-written large-region regression retained when the broader measurement was withdrawn.

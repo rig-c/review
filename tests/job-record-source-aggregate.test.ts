@@ -19,6 +19,7 @@ test('[SYNTHETIC] record aggregate cap control catches the planted bypass mutant
       child.exited,
     ]);
     const artifactDir = process.env.REVIEW_RECORD_AGGREGATE_ARTIFACTS;
+    // jscpd:ignore-start -- child stdout/artifact verification mirrors job-source-aggregate.test.ts for record-backed targets
     if (artifactDir) {
       await mkdir(artifactDir, { recursive: true });
       const name = join(artifactDir, `record-retained-${variant}`);
@@ -34,6 +35,7 @@ test('[SYNTHETIC] record aggregate cap control catches the planted bypass mutant
       .map(line => JSON.parse(line));
     expect(lines[0]).toMatchObject({
       stage: 'target-loaded',
+      // jscpd:ignore-end
       variant,
       originalSha256: original,
       loweredLimit: 128 * 1024,

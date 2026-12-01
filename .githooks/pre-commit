@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-for tool in ./node_modules/.bin/eslint ./node_modules/.bin/knip; do
+for tool in ./node_modules/.bin/eslint ./node_modules/.bin/knip ./node_modules/.bin/jscpd; do
   if [ ! -x "$tool" ]; then
     echo "pre-commit: $tool not found; run 'bun install --frozen-lockfile' first." >&2
     exit 1
@@ -28,4 +28,5 @@ if [ "${#files[@]}" -gt 0 ]; then
   ./node_modules/.bin/eslint --no-warn-ignored -- "${files[@]}"
 fi
 
-exec ./node_modules/.bin/knip
+./node_modules/.bin/knip
+exec ./node_modules/.bin/jscpd

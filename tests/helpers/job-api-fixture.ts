@@ -319,3 +319,17 @@ async function collect606Durable(f: Awaited<ReturnType<typeof jobFixture>>, kind
       reopenedActBytes:reopened.readActExport(seeded.actId,false).toString()};
   } finally {reopened?.dispose();session.dispose();}
 }
+
+export function padSyntheticPng(bytes: Buffer, length: number): Buffer {
+  const chunk = Buffer.alloc(length - bytes.length, 120);
+  chunk.writeUInt32BE(chunk.length - 12, 0);
+  chunk.write('tEXt', 4);
+  chunk.write('pad\0', 8);
+  let crc = 0xffffffff;
+  for (const byte of chunk.subarray(4, -4)) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, chunk.length - 4);
+  return Buffer.concat([bytes.subarray(0, -12), chunk, bytes.subarray(-12)]);
+}

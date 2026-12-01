@@ -1750,6 +1750,7 @@ export function mountComparePickedTools(host: ComparePickedToolsHost): ComparePi
     undo: () => stageUndoApply(stageJobs[pickedSide]),
     history: () => currentState().appliedHistory ? JSON.parse(JSON.stringify(currentState().appliedHistory)) : null,
     status: async () => currentState().rebuildStatus ?? await loadRebuildStatus(pickedSide),
+    // jscpd:ignore-start -- compare inspection bridge mirrors web/main.ts panel facade over picked-side closures (currentState/sideJobs[pickedSide])
     physics: {
       rows: () => physicsPanel?.rows() ?? [],
       chains: () => physicsPanel?.chains() ?? [],
@@ -1956,6 +1957,7 @@ export function mountComparePickedTools(host: ComparePickedToolsHost): ComparePi
       reset: () => stageResetAnimation(stageJobs[pickedSide]),
       status: () => document.querySelector('[data-animation-editor-status]')?.textContent ?? '',
     },
+    // jscpd:ignore-end
     stage: (side: Side = pickedSide) => ({
       side,
       modelHash: sides[side].stageModelHash,

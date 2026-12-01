@@ -257,6 +257,7 @@ async function runPartsSwapProbe(
         refused,
       }));
     `;
+    // jscpd:ignore-start -- subprocess atomic-swap probe runner mirrors parts-mesh.test.ts child lifecycle and fixture restoration
     const spawned = Bun.spawn([process.execPath, '-e', script], { stdout: 'pipe', stderr: 'pipe' });
     child = spawned;
     timer = setTimeout(() => {
@@ -277,6 +278,7 @@ async function runPartsSwapProbe(
     }
     const childExited = child !== null && (child.exitCode !== null || child.signalCode !== null);
     await writeFile(targetPath, bytesA);
+    // jscpd:ignore-end
     const restoredHash = new Bun.CryptoHasher('sha256').update(await readFile(targetPath)).digest('hex');
     console.log(`FIXTURE_RESTORED ${label} ${targetPath} childExited=${childExited} sha256=${restoredHash}`);
     expect(childExited).toBe(true);

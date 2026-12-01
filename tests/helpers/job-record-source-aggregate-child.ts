@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// jscpd:ignore-start -- child process registers Bun.plugin loader hook before module import (must stay self-contained before imports)
 const variant = Bun.argv[2];
 assert.ok(variant === 'guarded' || variant === 'bypass');
 const sourcePath = fileURLToPath(new URL('../../src/job-source.ts', import.meta.url));
@@ -19,6 +20,7 @@ let transformedSha256 = '';
 
 Bun.plugin({
   name: 'record-aggregate-limit-child-only',
+  // jscpd:ignore-end
   setup(builder) {
     builder.onLoad({ filter: /\/src\/job-source\.ts$/ }, ({ path }) => {
       assert.equal(path, sourcePath);

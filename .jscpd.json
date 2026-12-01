@@ -1,0 +1,18 @@
+{
+  "path": ["."],
+  "pattern": "{src,web,scripts,tests}/**",
+  "minLines": 10,
+  "minTokens": 100,
+  "ignore": [
+    "**/node_modules/**",
+    "tests/fixtures/**",
+    "**/.review-state/**",
+    "**/artifacts/**",
+    "**/coverage/**",
+    "**/report/**"
+  ],
+  "reporters": ["console"],
+  "exitCode": 1,
+  "failOnEmpty": true,
+  "noTips": true
+}

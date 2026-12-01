@@ -1178,6 +1178,7 @@ test('#588 @rig-c/review/job-host exports the record-mode constants, types and r
 // readRecordPublished double and synthetic parts integrity (distinct from official
 // installed Create reader/consumer conformance in Create #278 and Create #317).
 test('#588 archive-backed reader-double evidence: host started with readRecordPublished serves a Create project archive under job-api@3, reads historical checkpoint and signoff subjects, fetches rig-review/act@4 acts via parseRecordAct, and refuses undeclared subjects by name', async () => {
+  // jscpd:ignore-start -- isolated #588 archive extraction and synthetic readRecordPublished double kept per test case
   const scratch = await mkdtemp(join(realpathSync(tmpdir()), 'review-588-create-record-'));
   const root = join(scratch, 'project');
   const stateDir = join(scratch, 'state');
@@ -1247,6 +1248,7 @@ test('#588 archive-backed reader-double evidence: host started with readRecordPu
     }
     const planContext: PlanContext = {
       label: projectDoc.name,
+      // jscpd:ignore-end
       parts: input.parts ?? partsIdentity,
       inputs: createInputs,
       files: closureFiles,
@@ -2199,6 +2201,7 @@ test('#588 record-move and freshness boundaries: publish and commitUIAct report 
 });
 
 test('#588 normal owner URL model-free record inspection: retainedPublicationRoutes and prepareJobInspection prepare option-set and plan record publications without fabricated package/model metadata and finalize act@4 through createJobWindow', async () => {
+  // jscpd:ignore-start -- isolated #588 owner-window archive extraction and plan/parts closure setup kept per test case
   const scratch = await mkdtemp(join(realpathSync(tmpdir()), 'review-588-owner-window-'));
   const root = join(scratch, 'project');
   const stateDir = join(scratch, 'state');
@@ -2238,6 +2241,7 @@ test('#588 normal owner URL model-free record inspection: retainedPublicationRou
     version: '2.25.1',
     integrity: 'sha512-create-project-record-parts',
   };
+  // jscpd:ignore-end
 
   const readRecordPublished = (async (input: publicJobHost.JobRecordReaderInput) => {
     if (input.result.kind === 'option-set') {

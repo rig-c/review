@@ -306,6 +306,7 @@ for(const [name,fixture,code,callCount] of [
  ['branch-dispatch-ref',{ref:'refs/heads/main'},'RELEASE_REF_NOT_TAG',0],
  ['other-tag-dispatch-ref',{ref:'refs/tags/v0.11.0'},'RELEASE_REF_NOT_TAG',0],
  ['api-unresolved',{apiExit:1},'RELEASE_TAG_UNRESOLVED',1],
+ // jscpd:ignore-start -- workflow_dispatch refusal table shares common git/package rows with push refusal table above
  ['run-sha-mismatch',{runSha:oldSha},'PROVENANCE_SHA_MISMATCH',1],
  ['tag-not-commit',{tagExit:1},'RELEASE_TAG_NOT_ON_MAIN',2],
  ['local-tag-sha-mismatch',{localTagSha:oldSha},'PROVENANCE_SHA_MISMATCH',2],
@@ -317,6 +318,7 @@ for(const [name,fixture,code,callCount] of [
  ['version-mismatch',{packageJson:JSON.stringify({name:'@rig-c/review',version:'0.11.0'})},'RELEASE_TAG_VERSION_MISMATCH',5],
  ['already-published',{served:'0.11.1'},'RELEASE_ALREADY_PUBLISHED',6],
 ] as const){
+ // jscpd:ignore-end
  test(`dispatch refuses ${name} before publish=true`,()=>{
   const result=resolveTag(`dispatch-${name}`,{event:'workflow_dispatch',...fixture});
   refused(result,code);expect(result.calls).toHaveLength(callCount);

@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from 'bun:test';
 import { createJobHostPorts, jobBodyLimit, parseJobRequest, parseJobSubject, jobHash, requestDigest } from '../src/job-api.ts';
 import { JOB_ACT_SCHEMA, JOB_API_SCHEMA, jobActDeliveryLimit, jobRawActMediaType, jobResponseBodyLimit, type JobLegacyAct } from '../src/job-contract.ts';
 import { parseJobCLI, jobCommand } from '../src/job-cli.ts';
-import { jobFixture } from './helpers/job-api-fixture.ts';
+import { jobFixture, padSyntheticPng } from './helpers/job-api-fixture.ts';
 import { Database } from 'bun:sqlite';
 import { join } from 'node:path';
 import * as fs from 'node:fs';
@@ -701,20 +701,6 @@ test('#557 R11 failed PNG read emits empty stdout and preserves consumer-owned f
   }
 });
 
-function padSyntheticPng(bytes: Buffer, length: number): Buffer {
-  const chunk = Buffer.alloc(length - bytes.length, 120);
-  chunk.writeUInt32BE(chunk.length - 12, 0);
-  chunk.write('tEXt', 4);
-  chunk.write('pad\0', 8);
-  let crc = 0xffffffff;
-  for (const byte of chunk.subarray(4, -4)) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
-  }
-  chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, chunk.length - 4);
-  return Buffer.concat([bytes.subarray(0, -12), chunk, bytes.subarray(-12)]);
-}
-
 test('#557 backend actual HTTP front reads a legacy 8 MiB capture request and exports both historical representations', async () => {
   const f = await fixture();
   const {input, bytes} = await rigStillInput(f);
@@ -956,6 +942,7 @@ for (const fault of ['ebadf', 'eio', 'einval'] as const) {
       expect(await readdir(directory)).toEqual([]);
 
       await writeFile(join(directory, sha256 + '.png'), bytes);
+      // jscpd:ignore-start -- second fetch-act call asserts preexisting destination PNG inode is untouched on fsync failure
       const preexistingIno = statSync(join(directory, sha256 + '.png')).ino;
       await expect(jobCommand(['fetch-act', f.origin + '/jobs/' + f.session.jobId, '--act', act.actId,
         '--still-out', directory], {
@@ -970,6 +957,7 @@ for (const fault of ['ebadf', 'eio', 'einval'] as const) {
       expect(writes).toBe(0);
       expect(Buffer.concat(chunks)).toHaveLength(0);
       expect(await readdir(directory)).toEqual([sha256 + '.png']);
+      // jscpd:ignore-end
       expect(statSync(join(directory, sha256 + '.png')).ino).toBe(preexistingIno);
       expect((await readFile(join(directory, sha256 + '.png'))).equals(bytes)).toBe(true);
     } finally {

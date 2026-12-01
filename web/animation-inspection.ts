@@ -98,6 +98,12 @@ export interface AnimationSideState {
 export const ANIMATION_APPLY_ISOLATION_NOTE =
  'An animation Apply builds from the handoff config.json and animations_from file into scratch (rig-parts rig → rigc build → rig-parts check), so it does not carry another kind\'s Apply on the stage.';
 
+function requireReadyBuilder(gate:AnimationEditGate,builder:unknown,source:{available:boolean}|null):{error:string}|null{
+ if(!gate.editable)return {error:`${gate.code}: ${gate.reason??'animation is read-only'}`};
+ if(!builder||!source?.available)return {error:'ANIMATION_SOURCE_MISSING: animation source is not loaded'};
+ return null;
+}
+
 export class AnimationInspectionPanel {
  private baseInspection:AnimationInspection|null=null;
  private inspection:AnimationInspection|null=null;
@@ -902,20 +908,11 @@ export class AnimationInspectionPanel {
   op:AnimationSourceOp,
   opts:{skipTimelineDomRebuild?:boolean}={},
  ):{ok:true;ops:readonly AnimationSourceOp[]}|{ok:false;error:string}{
-  const gate=this.gateInfo();
-  if(!gate.editable){
-   const err=`${gate.code}: ${gate.reason??'animation is read-only'}`;
-   this.setEditorStatus(err,true);
-   return {ok:false,error:err};
-  }
-  if(!this.builder||!this.source?.available){
-   const err='ANIMATION_SOURCE_MISSING: animation source is not loaded';
-   this.setEditorStatus(err,true);
-   return {ok:false,error:err};
-  }
+  const bad=requireReadyBuilder(this.gateInfo(),this.builder,this.source);
+  if(bad){this.setEditorStatus(bad.error,true);return {ok:false,error:bad.error};}
   try{
    this.options.pause?.();
-   this.builder.apply(op);
+   this.builder!.apply(op);
    this.syncEffectiveInspection(true);
    this.renderEditorBar();
    if(opts.skipTimelineDomRebuild){
@@ -925,8 +922,8 @@ export class AnimationInspectionPanel {
     this.renderTimeline();
    }
    this.renderChannels();
-   this.setEditorStatus(`Applied ${op.op} on ${op.animation} track ${op.track} (${this.builder.ops.length} pending op(s), preview active).`,false);
-   return {ok:true,ops:this.builder.ops};
+   this.setEditorStatus(`Applied ${op.op} on ${op.animation} track ${op.track} (${this.builder!.ops.length} pending op(s), preview active).`,false);
+   return {ok:true,ops:this.builder!.ops};
   }catch(e){
    const msg=e instanceof Error?e.message:String(e);
    this.setEditorStatus(msg,true);
@@ -1039,17 +1036,8 @@ export class AnimationInspectionPanel {
  deleteSelection(
   selections?:ReadonlyArray<{track:number;key:number}>,
  ):{ok:true;ops:readonly AnimationSourceOp[]}|{ok:false;error:string}{
-  const gate=this.gateInfo();
-  if(!gate.editable){
-   const err=`${gate.code}: ${gate.reason??'animation is read-only'}`;
-   this.setEditorStatus(err,true);
-   return {ok:false,error:err};
-  }
-  if(!this.builder||!this.source?.available){
-   const err='ANIMATION_SOURCE_MISSING: animation source is not loaded';
-   this.setEditorStatus(err,true);
-   return {ok:false,error:err};
-  }
+  const bad=requireReadyBuilder(this.gateInfo(),this.builder,this.source);
+  if(bad){this.setEditorStatus(bad.error,true);return {ok:false,error:bad.error};}
   const targets=
    selections??
    this.selectedKeys
@@ -1062,15 +1050,15 @@ export class AnimationInspectionPanel {
   }
   try{
    this.options.pause?.();
-   this.builder.deleteSelection(this.animation,targets);
+   this.builder!.deleteSelection(this.animation,targets);
    this.selectedKey=null;
    this.selectedKeys=[];
    this.syncEffectiveInspection(true);
    this.renderEditorBar();
    this.renderTimeline();
    this.renderChannels();
-   this.setEditorStatus(`Deleted ${targets.length} selected key(s) (${this.builder.ops.length} pending op(s)).`,false);
-   return {ok:true,ops:this.builder.ops};
+   this.setEditorStatus(`Deleted ${targets.length} selected key(s) (${this.builder!.ops.length} pending op(s)).`,false);
+   return {ok:true,ops:this.builder!.ops};
   }catch(e){
    const msg=e instanceof Error?e.message:String(e);
    this.setEditorStatus(msg,true);
@@ -1082,27 +1070,18 @@ export class AnimationInspectionPanel {
   selections:ReadonlyArray<{track:number;key:number}>,
   deltaTime:number,
  ):{ok:true;ops:readonly AnimationSourceOp[]}|{ok:false;error:string}{
-  const gate=this.gateInfo();
-  if(!gate.editable){
-   const err=`${gate.code}: ${gate.reason??'animation is read-only'}`;
-   this.setEditorStatus(err,true);
-   return {ok:false,error:err};
-  }
-  if(!this.builder||!this.source?.available){
-   const err='ANIMATION_SOURCE_MISSING: animation source is not loaded';
-   this.setEditorStatus(err,true);
-   return {ok:false,error:err};
-  }
+  const bad=requireReadyBuilder(this.gateInfo(),this.builder,this.source);
+  if(bad){this.setEditorStatus(bad.error,true);return {ok:false,error:bad.error};}
   try{
    this.options.pause?.();
-   this.builder.moveSelection(this.animation,selections,deltaTime);
+   this.builder!.moveSelection(this.animation,selections,deltaTime);
    this.syncEffectiveInspection(true);
    this.renderEditorBar();
    this.syncTimelineKeysInPlace();
    this.syncKeyInspectorInPlace();
    this.renderChannels();
-   this.setEditorStatus(`Moved ${selections.length} selected key(s) by ${formatSeconds(deltaTime)} s (${this.builder.ops.length} pending op(s)).`,false);
-   return {ok:true,ops:this.builder.ops};
+   this.setEditorStatus(`Moved ${selections.length} selected key(s) by ${formatSeconds(deltaTime)} s (${this.builder!.ops.length} pending op(s)).`,false);
+   return {ok:true,ops:this.builder!.ops};
   }catch(e){
    const msg=e instanceof Error?e.message:String(e);
    this.setEditorStatus(msg,true);
@@ -1168,29 +1147,22 @@ export class AnimationInspectionPanel {
   return [];
  }
 
- toggleKeySelection(trackIndex:number,keyIndex:number,pointerHint?:string):boolean{
+ private resolveEditableKey(trackIndex:number,keyIndex:number){
   const gate=this.gateInfo();
-  if(!gate.editable){
-   this.setEditorStatus(`${gate.code}: ${gate.reason}`,true);
-   return false;
-  }
-  const clss=this.tracksInfo();
-  const cls=clss[trackIndex];
-  if(!cls){
-   this.setEditorStatus(`ANIMATION_TRACK_OUT_OF_RANGE: track ${trackIndex}`,true);
-   return false;
-  }
-  if(!cls.editable){
-   this.setEditorStatus(`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`,true);
-   return false;
-  }
-  const rawKeys=this.readDraftTrackKeys(trackIndex);
-  const k=rawKeys[keyIndex];
-  if(!k){
-   this.setEditorStatus(`ANIMATION_KEY_OUT_OF_RANGE: key ${keyIndex} on track ${trackIndex}`,true);
-   return false;
-  }
+  if(!gate.editable){this.setEditorStatus(`${gate.code}: ${gate.reason}`,true);return null;}
+  const cls=this.tracksInfo()[trackIndex];
+  if(!cls){this.setEditorStatus(`ANIMATION_TRACK_OUT_OF_RANGE: track ${trackIndex}`,true);return null;}
+  if(!cls.editable){this.setEditorStatus(`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`,true);return null;}
+  const k=this.readDraftTrackKeys(trackIndex)[keyIndex];
+  if(!k){this.setEditorStatus(`ANIMATION_KEY_OUT_OF_RANGE: key ${keyIndex} on track ${trackIndex}`,true);return null;}
   const inspTrack=this.inspection?.tracks.find(t=>t.kind==='bone'&&t.target===cls.target&&t.name===cls.property)??null;
+  return {cls,inspTrack,k};
+ }
+
+ toggleKeySelection(trackIndex:number,keyIndex:number,pointerHint?:string):boolean{
+  const resolved=this.resolveEditableKey(trackIndex,keyIndex);
+  if(!resolved)return false;
+  const {cls,inspTrack}=resolved;
   const pointer=pointerHint??inspTrack?.pointer??'';
   const current=this.selectedKeysInfo();
   const existingIdx=current.findIndex(s=>s.trackIndex===trackIndex&&s.keyIndex===keyIndex);
@@ -1256,32 +1228,13 @@ export class AnimationInspectionPanel {
  }
 
  selectKey(trackIndex:number,keyIndex:number):boolean{
-  const gate=this.gateInfo();
-  if(!gate.editable){
-   this.setEditorStatus(`${gate.code}: ${gate.reason}`,true);
-   return false;
-  }
-  const clss=this.tracksInfo();
-  const cls=clss[trackIndex];
-  if(!cls){
-   this.setEditorStatus(`ANIMATION_TRACK_OUT_OF_RANGE: track ${trackIndex}`,true);
-   return false;
-  }
-  if(!cls.editable){
-   this.setEditorStatus(`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`,true);
-   return false;
-  }
-  const rawKeys=this.readDraftTrackKeys(trackIndex);
-  const k=rawKeys[keyIndex];
-  if(!k){
-   this.setEditorStatus(`ANIMATION_KEY_OUT_OF_RANGE: key ${keyIndex} on track ${trackIndex}`,true);
-   return false;
-  }
+  const resolved=this.resolveEditableKey(trackIndex,keyIndex);
+  if(!resolved)return false;
+  const {cls,inspTrack,k}=resolved;
   const curTarget=this.selection.value();
   if(curTarget&&(curTarget.kind!==cls.targetKind||curTarget.name!==cls.target)){
    this.selection.select(null);
   }
-  const inspTrack=this.inspection?.tracks.find(t=>t.kind==='bone'&&t.target===cls.target&&t.name===cls.property)??null;
   const sel={animation:this.animation,trackIndex,keyIndex,pointer:inspTrack?.pointer??''};
   this.selectedKey=sel;
   this.selectedKeys=[sel];

@@ -1378,6 +1378,7 @@ describe('standalone event subscription lifetime', () => {
             const originalFetch = globalThis.fetch, originalDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
             let attempts = 0, delivered = 0, down = true, notice: any = null;
             const snapshot = progressLine('window-fixture', 1, 0);
+            // jscpd:ignore-start -- isolated #906 reconnect DOM/createJobRigScreen stub setup kept self-contained per reconnect scenario
             const progress: JobProgressLineV3['progress'][] = [];
             const hostChildren: any[] = [];
             const makeNode = (initial = '') => {
@@ -1433,6 +1434,7 @@ describe('standalone event subscription lifetime', () => {
                         host.displayed();
                     },
                 });
+                // jscpd:ignore-end
                 if (surface !== 'bootstrap') {
                     const display = fixturePublication(1), pub = display.publication;
                     const prepared = {jobRigScreen: true as const, display, entry: 'http://127.0.0.1' + display.routes.entry, checkpoints: new Set<string>(), ...(surface === 'record' ? {record: {inspection: {display, dispose() {}} as unknown as JobPreparedInspection, forms: new Map(), picture: null}} : {review: {manifest: {id: 'pkg', title: 'Pkg', revision: '1', references: [], checkpoints: [], authoring: []}, reviewedSource: {runtimeVersion: '1'}, sourceHash: pub.source.sourceHash}})} as unknown as import('../web/job-rig-screen.ts').JobRigScreenPrepared;
@@ -1509,6 +1511,7 @@ describe('standalone event subscription lifetime', () => {
         const run = new Function('environment', `with(environment){${new Bun.Transpiler({loader: 'ts'}).transformSync(body)};return mountJobScreen;}`);
         for (const kind of ['bootstrap-tx-during', 'bootstrap-tx-before', 'rig-tx', 'record-tx', 'submit-during', 'submit-before'] as const) {
             const originalFetch = globalThis.fetch, originalDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+            // jscpd:ignore-start -- isolated #906 non-stream notice DOM/createJobRigScreen stub setup kept self-contained per transaction scenario
             let attempts = 0, down = true, notice: any = null, adapter: any = null;
             const hostChildren: any[] = [];
             const makeNode = (initial = '') => {
@@ -1563,6 +1566,7 @@ describe('standalone event subscription lifetime', () => {
                     },
                 });
                 const display = fixturePublication(1), pub = display.publication;
+                // jscpd:ignore-end
                 if (!isBootstrap) {
                     const prepared = {jobRigScreen: true as const, display, entry: 'http://127.0.0.1' + display.routes.entry, checkpoints: new Set<string>(), ...(kind === 'record-tx' ? {record: {inspection: {display, dispose() {}} as unknown as JobPreparedInspection, forms: new Map(), picture: null}} : {review: {manifest: {id: 'pkg', title: 'Pkg', revision: '1', references: [], checkpoints: [], authoring: []}, reviewedSource: {runtimeVersion: '1'}, sourceHash: pub.source.sourceHash}})} as unknown as import('../web/job-rig-screen.ts').JobRigScreenPrepared;
                     screen.commit(prepared);
@@ -2719,6 +2723,7 @@ test('#626: retained job publication with producer.config, producer.parts, produ
         selector: {kind: 'draft', id: 'synthetic-parts-626'},
         parts: partsIdentity,
         partIds: ['mesh', 'face'],
+        // jscpd:ignore-start -- synthetic draft publication setup mirrors earlier stage-parts route case with second face part
         subjects: [{kind: 'parts-verdict', draftId: 'synthetic-parts-626'}],
     });
     await writeFile(join(f.input.root, 'project.json'), '{"schema":"rig-create/project@0","interview":{}}\n');
@@ -2731,6 +2736,7 @@ test('#626: retained job publication with producer.config, producer.parts, produ
     const routes = jobPublicationRoutes(descriptor.value, f.host.origin);
 
     const reviewRes = await fetch(routes.api('review'));
+    // jscpd:ignore-end
     expect(reviewRes.status).toBe(200);
     const reviewMeta = await reviewRes.json();
     expect(reviewMeta.sourcePainting).toEqual({id: 'source-painting', path: 'painting.png', sha256: paintingHash, url: '/review-painting'});

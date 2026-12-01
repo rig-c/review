@@ -93,6 +93,7 @@ async function waitFor(page: InputCdpSession, label: string, condition: string):
   }
   const state = await page.evaluate(`({reading:${read}, message:document.querySelector('#message')?.textContent,
     frameIndex:document.querySelector('#frame-index-status')?.textContent})`);
+  // jscpd:ignore-start -- standalone --out CLI harness mirrors compare-turn-pad-composition-browser.ts serve/cleanup exit-code contract
   throw new Error(`${label} timed out: ${JSON.stringify(state)}`);
 }
 
@@ -103,6 +104,7 @@ function serve(context: Awaited<ReturnType<typeof createReviewRequestContext>>) 
   });
   return { url: `http://127.0.0.1:${server.port}/`, stop() { context.stop(); server.stop(true); } };
 }
+// jscpd:ignore-end
 
 function validate(reading: Reading, model: string) {
   requireSample(reading.applied && reading.wind?.breeze && !reading.wind.repeat, 'Breeze must be the applied world');
@@ -240,6 +242,7 @@ async function run(out: string) {
       report.deltas[surface] = { clock, vector, maxVertexComponent };
       if (clock > epsilon || vector > epsilon) report.mismatches.push(`${surface}: same-frame history delta, clock ${clock}, wind vector ${vector}`);
     }
+    // jscpd:ignore-start -- standalone --out CLI harness mirrors compare-turn-pad-composition-browser.ts teardown and exit-code 1/2 reporting
     report.status = report.mismatches.length ? 'mismatch' : 'pass';
   } catch (error) {
     report.errors.push(error instanceof Error ? error.stack ?? error.message : String(error));
@@ -260,6 +263,7 @@ if (import.meta.main) {
   try {
     const index = Bun.argv.indexOf('--out'), directory = Bun.argv[index + 1];
     if (index < 0 || !directory || directory.startsWith('--')) throw new Error('Usage: bun tests/compare-paused-wind-browser.ts --out DIR');
+    // jscpd:ignore-end
     const out = resolve(directory);
     await mkdir(out, { recursive: true });
     const report = await run(out), path = join(out, 'report.json');

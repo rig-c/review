@@ -200,6 +200,7 @@ test('sealed diff admits exact hash values at arbitrary object and array depths 
   const s = await fixture(), {current, previous} = s.previousDraft.composites;
   const schema = 'rig-parts-draft-diff/1', depth = 24_000;
   const bytes = Buffer.from(`{"schema":"${schema}","opaque":${'['.repeat(depth)}{"pair":["${current.sha256}",{"value":"${previous.sha256}"}]}${']'.repeat(depth)}}`);
+  // jscpd:ignore-start -- deep-nesting sealed-diff test asserts identical publish/retained seal invariants as top-level diff case
   const context = withDiff(s, bytes);
   s.f.setContext(context);
   const publication = await s.f.publish(), retained = s.f.session.retainedSource(publication.publicationId);
@@ -207,6 +208,7 @@ test('sealed diff admits exact hash values at arbitrary object and array depths 
   expect(publication.source.previousDraft).toEqual(context.previousDraft);
   expect(retained.seals).toContainEqual(diff);
   expect(readPreviousDraftBytes(retained.snapshotRoot, diff, 'diff')).toEqual(bytes);
+  // jscpd:ignore-end
 });
 
 test('sealed diff admits equal spec and schema markers', async () => {
