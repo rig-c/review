@@ -488,7 +488,7 @@ function normalizeHtmlKey(html: string): string {
   return html.replace(/\s+/g, ' ').trim();
 }
 
-const CONTEXT_LOWER_KEYS = new Set([
+export const CONTEXT_LOWER_KEYS = new Set([
   'back',
   'bone',
   'box',

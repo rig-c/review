@@ -1,6 +1,6 @@
 import { enCatalog } from '../../web/catalog-en.ts';
 import { koCatalog } from '../../web/catalog-ko.ts';
-import { isExemptElement, tr } from '../../web/i18n.ts';
+import { CONTEXT_LOWER_KEYS, isExemptElement, tr } from '../../web/i18n.ts';
 
 interface WebStringExemption {
   readonly file: string;
@@ -518,8 +518,6 @@ interface KoreanDomContext {
   readonly id?: string;
   readonly cls?: string;
 }
-
-const CONTEXT_LOWER_KEYS = new Set('back bone box from front root silhouette slot tip to turbulence vs'.split(' '));
 
 const SINGLE_WORD_FIELD_IDS = new Set([
   'strength',
