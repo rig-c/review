@@ -1,4 +1,4 @@
-import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/compare-html.ts';
+import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/rig-workspace-markup.ts';
 import {compareWorkspaceMarkup} from '../web/compare-markup.ts';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';

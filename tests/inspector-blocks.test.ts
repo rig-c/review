@@ -1,4 +1,5 @@
-import { rigWorkspaceMarkup, rigReviewDialogMarkup, renderCompareHtml } from '../src/compare-html.ts';
+import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/rig-workspace-markup.ts';
+import { renderCompareHtml } from '../src/compare-html.ts';
 import {expect,test} from 'bun:test';
 import {readFile,readdir} from 'node:fs/promises';
 import {bindInspectorBlocks,activeBlocksUI,restoreActiveBlocksUI,parseActiveBlocks,inspectorBlocksKey} from '../web/inspector-blocks.ts';

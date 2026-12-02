@@ -1,5 +1,5 @@
 import {boxesIntersect} from '../web/label-placement.ts';
-import {rigWorkspaceMarkup,sharedCommentMarkup} from '../src/compare-html.ts';
+import {rigWorkspaceMarkup,sharedCommentMarkup} from '../src/rig-workspace-markup.ts';
 import {compareWorkspaceMarkup} from '../web/compare-markup.ts';
 import {expect,test} from 'bun:test';
 import { readFile, readdir, mkdir, mkdtemp, writeFile, readFile as read, rm } from 'node:fs/promises';

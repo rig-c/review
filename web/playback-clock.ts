@@ -57,3 +57,12 @@ export function cueDue(at: number, previous: number, next: PlaybackAdvance, dura
  if (next.wrapped) return (previous < at && at <= duration) || at <= next.time;
  return (previous < at && at <= next.time) || (previous === 0 && at === 0 && next.steps.length > 0);
 }
+
+/** Watch one decoded reference timestamp. The caller owns seek ordering and acceptance. */
+export function requestDecodedReferenceTime(video: HTMLVideoElement, report: (time: number) => void): () => void {
+ let handle: number | null = video.requestVideoFrameCallback((_now, metadata) => {
+  handle = null;
+  report(metadata.mediaTime);
+ });
+ return () => { if (handle !== null) video.cancelVideoFrameCallback(handle); };
+}

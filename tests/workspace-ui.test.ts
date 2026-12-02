@@ -4,7 +4,7 @@ import {createRigViewControls} from './helpers/rig-view-controls.ts';
 import {composedRigMarkup} from './helpers/workspace-status-dom.ts';
 import {getLanguage,getLanguagePreference,getLinkLanguage,setLanguagePreference,setLinkLanguage,t} from '../web/i18n.ts';
 import {mountRigInspector,mountBottomPanel,mountActBar,type ActSaveKind} from '../web/inspector-blocks.ts';
-import { rigWorkspaceMarkup, rigReviewDialogMarkup, rigLayerControlsMarkup, sharedCommentMarkup } from '../src/compare-html.ts';
+import { rigWorkspaceMarkup, rigReviewDialogMarkup, rigLayerControlsMarkup, sharedCommentMarkup } from '../src/rig-workspace-markup.ts';
 import {expect,test} from 'bun:test';
 import {workspaceResizeRange,workspaceResizeTarget,bindWorkspaceUI} from '../web/workspace-ui.ts';
 import { bindInspectorTabs } from '../web/view-controls.ts';

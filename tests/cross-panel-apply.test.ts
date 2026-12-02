@@ -23,7 +23,8 @@ import {
   APPLIED_RETARGET_SCHEMA,
   parseAppliedContext,
 } from '../src/applied-context.ts';
-import { rigWorkspaceMarkup,rigReviewDialogMarkup,renderCompareHtml } from '../src/compare-html.ts';
+import { rigWorkspaceMarkup,rigReviewDialogMarkup } from '../src/rig-workspace-markup.ts';
+import { renderCompareHtml } from '../src/compare-html.ts';
 import { loadCompare } from '../src/compare.ts';
 import { startCompareServer } from '../src/compare-server.ts';
 import { CONFIG_PATCH_SCHEMA, type ConfigPatch, type PatchOp } from '../src/config-patch.ts';
