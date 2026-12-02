@@ -4302,6 +4302,9 @@ function refreshPairMode():void {
  }
  projectPairParts();refreshAnimationInspection();
  if(boundaryChanged){presentOrderedPose();redrawOverlay(true);}
+ if(boundaryChanged&&mode==='compare'&&transport?.trace&&!el('message').classList.contains('error')){
+  message('Inspecting both rigs at the actual reference video time.');
+ }
  persistence?.save();
 }
 function pairPaneLabels(trace:CompareTrace|null):void {
