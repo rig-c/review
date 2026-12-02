@@ -2,7 +2,7 @@ import {randomBytes, randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {readFile, unlink} from 'node:fs/promises';
 import {appRoot, buildWeb, entryHtml} from './build.ts';
-import {createReviewRequestContext} from './server.ts';
+import {bindLocalServer, createReviewRequestContext} from './server.ts';
 import {createCompareRequestContext} from './compare-server.ts';
 import {createLiveLifecycle, type UpgradableServer} from './live-lifecycle.ts';
 import {prepareOpenTarget} from './open.ts';
@@ -262,17 +262,16 @@ export async function startOpenWorkspace(options: OpenWorkspaceOptions) {
         }
       }
     }
-    const server = Bun.serve({hostname: '127.0.0.1', port: options.port, websocket: live.websocket,
-      async fetch(request, server) {
-        try {return await route(request, server) as Response;}
-        catch (error) {
-          const message = error instanceof Error ? error.message : '';
-          if (message === 'FRONT_BODY_LIMIT') return refused('WORKSPACE_BODY_LIMIT', 413);
-          if (message === 'FRONT_BODY_TIMEOUT') return refused('WORKSPACE_BODY_TIMEOUT', 408);
-          if (message === 'FRONT_JSON_REQUIRED' || error instanceof SyntaxError) return refused('WORKSPACE_REQUEST_INVALID', 400);
-          return refused(/^WORKSPACE_[A-Z_]+$/.test(message) ? message : 'WORKSPACE_REQUEST_REFUSED');
-        }
-      }});
+    const server = bindLocalServer(options.port, live, async (request, _port, server) => {
+      try {return await route(request, server);}
+      catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (message === 'FRONT_BODY_LIMIT') return refused('WORKSPACE_BODY_LIMIT', 413);
+        if (message === 'FRONT_BODY_TIMEOUT') return refused('WORKSPACE_BODY_TIMEOUT', 408);
+        if (message === 'FRONT_JSON_REQUIRED' || error instanceof SyntaxError) return refused('WORKSPACE_REQUEST_INVALID', 400);
+        return refused(/^WORKSPACE_[A-Z_]+$/.test(message) ? message : 'WORKSPACE_REQUEST_REFUSED');
+      }
+    });
     rawStop = server.stop.bind(server);
     record = {schema: WORKSPACE_SCHEMA, incarnation, pid: process.pid, uid: process.getuid?.() ?? 0,
       origin: `http://127.0.0.1:${server.port}`, installation: appRoot, fingerprint: options.fingerprint,
