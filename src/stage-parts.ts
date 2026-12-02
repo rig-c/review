@@ -2,7 +2,7 @@
 import {join} from 'node:path';
 import {lstat,readFile} from 'node:fs/promises';
 import type {ReviewPackage} from './manifest.ts';
-import {loadPartsAtlas,loadPartsView,assertPartsUnchanged,partsViewJson,servedImage,verdictSource,readVerdict,exportPartsVerdict,type PartsViewPackage} from './parts-view.ts';
+import {loadPartsAtlas,loadPartsView,assertPartsUnchanged,partsViewJson,partsReadRequest,partsMediaBinding,verdictSource,readVerdict,exportPartsVerdict,type PartsViewPackage} from './parts-view.ts';
 import {serveReference,assertReviewUnchanged} from './reference.ts';
 import {digest} from './interview-project.ts';
 import {interviewStale,type JoinedProject} from './joined-project.ts';
@@ -32,10 +32,12 @@ export function stagePartsRoutes(packages:{single:ReviewPackage}|{a:ReviewPackag
   if(format&&(!verdictOptions?.joined.verdictDirectory||verdictOptions.viewOnly||(req.headers.get('X-Review-Stage-Build')??'inspected')!=='inspected')){
    return Response.json({error:'PARTS_VERDICT_READ_ONLY'},{status:409,headers});
   }
-  const match=('single' in packages?/^\/api\/stage-parts(?:\/(image|page)\/(\d+))?$/:/^\/api\/compare\/(a|b)\/stage-parts(?:\/(image|page)\/(\d+))?$/).exec(format?'/api/stage-parts':path);
-  if(!match)return null;
-  const key='single' in packages?'single':match[1] as 'a'|'b',p='single' in packages?packages.single:packages[key as 'a'|'b'];
-  const kind=match['single' in packages?1:2] as 'image'|'page'|undefined,index=match['single' in packages?2:3];
+  const side=path.startsWith('/api/compare/a/')?'a':'b';
+  const key='single' in packages?'single':side;
+  const read=format?null:partsReadRequest(path,key==='single'?'/api/stage-parts':`/api/compare/${key}/stage-parts`);
+  if(format?key!=='single':!read)return null;
+  const p='single' in packages?packages.single:packages[side];
+  const media=read?.kind==='metadata'?null:read;
   try{
    // Single-package Stage 1 uses the declared handoff's real separated parts, not the atlas names.
    const recorded=verdictOptions?.joined.draft;
@@ -80,11 +82,10 @@ export function stagePartsRoutes(packages:{single:ReviewPackage}|{a:ReviewPackag
      await assertReviewUnchanged(p);await assertPartsUnchanged(pkg);
      const currentModelSha256=digest(await readFile(modelPath).catch(()=>{throw new Error('STAGE_DRAFT_CHANGED');}));
      if(currentModelSha256!==modelSha256)throw new Error('STAGE_DRAFT_CHANGED');
-     if(kind){
-      const file=servedImage(pkg,kind,Number(index));
-      if(!file)return Response.json({error:'PARTS_IMAGE_UNAVAILABLE'},{status:404,headers});
-      const pinned=pkg.files.find(f=>f.abs===file)!;
-      imageResponse=await serveReference(req,file,pinned.sha256,headers);
+     if(media){
+      const binding=partsMediaBinding(pkg,media);
+      if(!binding)return Response.json({error:'PARTS_IMAGE_UNAVAILABLE'},{status:404,headers});
+      imageResponse=await serveReference(req,binding.path,binding.pinned!.sha256,headers);
      }
      await verdictOptions?.joined.assertCurrent();
      await assertReviewUnchanged(p);
@@ -110,9 +111,15 @@ export function stagePartsRoutes(packages:{single:ReviewPackage}|{a:ReviewPackag
     loaded.set(key,promise);
    }
    const pkg=await promise;if(!pkg.pages.length||!pkg.items.length)throw new Error('Atlas regions unavailable');
-   if(!kind&&!initializing){await assertReviewUnchanged(p);await assertPartsUnchanged(pkg);}
-   if(kind){const model=pkg.files[0]!;await serveReference(new Request(req.url,{method:'HEAD'}),model.abs,model.sha256,headers);}
-   if(kind){const file=servedImage(pkg,kind,Number(index));if(!file)return Response.json({error:'PARTS_IMAGE_UNAVAILABLE'},{status:404,headers});const pinned=pkg.files.find(f=>f.abs===file);if(!pinned)throw new Error('Unbound atlas page');return await serveReference(req,file,pinned.sha256,headers);}
+   if(media){
+    const model=pkg.files[0]!;
+    await serveReference(new Request(req.url,{method:'HEAD'}),model.abs,model.sha256,headers);
+    const binding=partsMediaBinding(pkg,media);
+    if(!binding)return Response.json({error:'PARTS_IMAGE_UNAVAILABLE'},{status:404,headers});
+    if(!binding.pinned)throw new Error('Unbound atlas page');
+    return await serveReference(req,binding.path,binding.pinned.sha256,headers);
+   }
+   if(!initializing){await assertReviewUnchanged(p);await assertPartsUnchanged(pkg);}
    return Response.json({...partsViewJson(pkg,{verdict:null,stale:null}),differenceAvailable:false,readOnly:true,inspectionSourceHash:p.sourceHash,draftUnavailable:stageDraftRefusals.STAGE_DRAFT_UNAVAILABLE},{headers});
   }catch(error){const code=error instanceof Error?error.message.split(':')[0]??'':'';
    if((format||verdictOptions)&& (code===interviewStale||stageVerdictRefusals.some(refusal=>refusal===code))){
