@@ -1,5 +1,6 @@
 import {CameraNode,openCompareCamera} from './helpers/compare-camera-687.ts';
 import {createRigViewControls} from './helpers/rig-view-controls.ts';
+import {sourceFunction} from './helpers/4b-source-probe.ts';
 import { createViewControls, labelledControl, actionButton, stageOrientation, syncStageLayout, idleAvailable, initialIdleAnimation, themePreference, automaticIdlePreview, idlePreviewOnOpen, bookmarkCameraKept, bindLayerShortcuts, describeLayerToggles, layerShortcuts, textEntryFocused } from '../web/view-controls.ts';
 import { rigWorkspaceMarkup, rigLayerControlsMarkup } from '../src/rig-workspace-markup.ts';
 import {createViewportController,createViewportState} from '../web/viewport-controller.ts';
@@ -225,20 +226,20 @@ test('inspection appearance applies source or Settings choices without touching 
 });
 
 test('tab switching captures the old panel before hiding and restores after showing, by mouse and keyboard',async()=>{
- const source=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8'),a=source.indexOf('export function bindInspectorTabs('),panels=[{dataset:{inspectorPanel:'view'},hidden:false},{dataset:{inspectorPanel:'rig'},hidden:true}],tabs=[{dataset:{inspector:'view'},setAttribute(){},tabIndex:0,focus(){}},{dataset:{inspector:'rig'},setAttribute(){},tabIndex:-1,focus(){}}];
+ const source=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8'),tabsSource=sourceFunction(source,'bindInspectorTabs'),panels=[{dataset:{inspectorPanel:'view'},hidden:false},{dataset:{inspectorPanel:'rig'},hidden:true}],tabs=[{dataset:{inspector:'view'},setAttribute(){},tabIndex:0,focus(){}},{dataset:{inspector:'rig'},setAttribute(){},tabIndex:-1,focus(){}}];
  const trace:string[]=[],document={querySelectorAll:(selector:string)=>selector==='[data-inspector]'?tabs:selector==='[data-mode]'?[]:panels};
- const bind=new Function('document',new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(a).replace('export function','function'))+';return bindInspectorTabs;')(document);
+ const bind=new Function('document',new Bun.Transpiler({loader:'ts'}).transformSync(tabsSource.replace('export function','function'))+';return bindInspectorTabs;')(document);
  bind(()=>trace.push('after:'+panels.map(p=>p.hidden).join(',')),()=>trace.push('before:'+panels.map(p=>p.hidden).join(',')));
  (tabs[1] as unknown as {onclick:()=>void}).onclick();expect(trace).toEqual(['before:false,true','after:true,false']);
  const key=Object.assign(new Event('keydown',{cancelable:true}),{key:'ArrowLeft'});(tabs[1] as unknown as {onkeydown:(event:Event)=>void}).onkeydown(key);expect(key.defaultPrevented).toBe(true);expect(trace.slice(2)).toEqual(['before:true,false','after:false,true']);
 });
 
 test('the header mode switch and the inspector tabs change together from one selected section',async()=>{
- const source=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8'),a=source.indexOf('export function bindInspectorTabs(');
+ const source=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8'),tabsSource=sourceFunction(source,'bindInspectorTabs');
  const node=(data:Record<string,string>,selected?:boolean)=>{const attrs=new Map<string,string>();if(selected!==undefined)attrs.set('aria-selected',String(selected));return {dataset:data,attrs,tabIndex:-1,hidden:false,setAttribute(k:string,v:string){attrs.set(k,v);},getAttribute(k:string){return attrs.get(k)??null;},focus(){}};};
  const tabs=['rig','playback','feedback'].map((name,i)=>node({inspector:name},i===0)),panels=['rig','playback','feedback'].map(name=>node({inspectorPanel:name})),modes=['rig','playback'].map(name=>node({mode:name}));
  const document={querySelectorAll:(selector:string)=>selector==='[data-inspector]'?tabs:selector==='[data-mode]'?modes:panels};
- const bind=new Function('document',new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(a).replace('export function','function'))+';return bindInspectorTabs;')(document);
+ const bind=new Function('document',new Bun.Transpiler({loader:'ts'}).transformSync(tabsSource.replace('export function','function'))+';return bindInspectorTabs;')(document);
  let changes=0;bind(()=>changes++);
  const pressed=()=>modes.map(m=>m.attrs.get('aria-pressed')),selected=()=>tabs.map(t=>t.attrs.get('aria-selected')),click=(item:object)=>(item as {onclick:()=>void}).onclick();
  expect(pressed()).toEqual(['true','false']);
@@ -251,11 +252,11 @@ test('the header mode switch and the inspector tabs change together from one sel
 });
 
 test('a header toggle that is itself the section selector uses aria-pressed and no tab semantics',async()=>{
- const source=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8'),a=source.indexOf('export function bindInspectorTabs(');
+ const source=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8'),tabsSource=sourceFunction(source,'bindInspectorTabs');
  const node=(data:Record<string,string>,pressed?:boolean)=>{const attrs=new Map<string,string>();if(pressed!==undefined)attrs.set('aria-pressed',String(pressed));return {dataset:data,attrs,tabIndex:-7,hidden:false,onkeydown:undefined as unknown,setAttribute(k:string,v:string){attrs.set(k,v);},getAttribute(k:string){return attrs.get(k)??null;},focus(){}};};
  const toggles=['rig','playback'].map((name,i)=>node({mode:name,inspector:name},i===0)),panels=['rig','playback'].map(name=>node({inspectorPanel:name}));
  const document={querySelectorAll:(selector:string)=>selector==='[data-inspector]'||selector==='[data-mode]'?toggles:panels};
- const bind=new Function('document',new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(a).replace('export function','function'))+';return bindInspectorTabs;')(document);
+ const bind=new Function('document',new Bun.Transpiler({loader:'ts'}).transformSync(tabsSource.replace('export function','function'))+';return bindInspectorTabs;')(document);
  let changes=0;bind(()=>changes++);(toggles[1] as unknown as {onclick:()=>void}).onclick();
  expect(toggles.map(t=>t.attrs.get('aria-pressed'))).toEqual(['false','true']);expect(toggles.some(t=>t.attrs.has('aria-selected'))).toBe(false);
  expect(panels.map(p=>p.hidden)).toEqual([true,false]);expect(toggles.map(t=>t.tabIndex)).toEqual([-7,-7]);expect(toggles.every(t=>t.onkeydown===undefined)).toBe(true);expect(changes).toBe(1);
@@ -632,12 +633,12 @@ test('#659 labelledControl preserves literal trailing space and supplied Node id
 
 
 test('#666 outer select, restore and disposal keep callback timing and current handler ownership',async()=>{
- const source=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8'),a=source.indexOf('export function bindInspectorTabs(');
+ const source=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8'),tabsSource=sourceFunction(source,'bindInspectorTabs');
  const node=(id:string)=>{const attrs=new Map([['aria-selected',String(id==='rig')]]);return {dataset:{inspector:id},tabIndex:0,onclick:null as unknown,onkeydown:null as unknown,setAttribute(k:string,v:string){attrs.set(k,v);},getAttribute(k:string){return attrs.get(k)??null;},focus(){}};};
  const tabs=['rig','playback','feedback'].map(node),panels=tabs.map(t=>({dataset:{inspectorPanel:t.dataset.inspector},hidden:t.dataset.inspector!=='rig'}));
  const mode={dataset:{mode:'playback'},onclick:null as unknown,pressed:'',setAttribute(_k:string,v:string){this.pressed=v;}};
  const document={querySelectorAll:(selector:string)=>selector==='[data-inspector]'?tabs:selector==='[data-mode]'?[mode]:panels};
- const bind=new Function('document',new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(a).replace('export function','function'))+';return bindInspectorTabs;')(document);
+ const bind=new Function('document',new Bun.Transpiler({loader:'ts'}).transformSync(tabsSource.replace('export function','function'))+';return bindInspectorTabs;')(document);
  const trace:string[]=[],binding=bind(()=>trace.push('after:'+panels.map(p=>p.hidden)),()=>trace.push('before:'+panels.map(p=>p.hidden)));
  binding.select('playback');expect(trace).toEqual(['before:false,true,true','after:true,false,true']);expect(binding.state()).toBe('playback');
  binding.select('playback');expect(trace.length).toBe(4); // Outer same-tab clicks still notify.
@@ -650,10 +651,10 @@ test('#666 outer select, restore and disposal keep callback timing and current h
 
 
 test('#671 scoped activation reveals already-selected tabs and keyboard destinations after focus, while restore and disposal never reveal',async()=>{
- const source=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8'),a=source.indexOf('export function bindInspectorTabs('),trace:string[]=[];
+ const source=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8'),tabsSource=sourceFunction(source,'bindInspectorTabs'),trace:string[]=[];
  const make=(id:string)=>{const attrs=new Map([['aria-selected',String(id==='rig')]]);return {id,onclick:null as unknown,onkeydown:null as unknown,tabIndex:0,setAttribute(k:string,v:string){attrs.set(k,v);},getAttribute(k:string){return attrs.get(k)??null;},focus(){trace.push('focus:'+id);}};};
  const buttons=['rig','playback'].map(make),panels=buttons.map(button=>({hidden:button.id!=='rig'}));
- const bind=new Function(new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(a).replace('export function','function'))+';return bindInspectorTabs;')();
+ const bind=new Function(new Bun.Transpiler({loader:'ts'}).transformSync(tabsSource.replace('export function','function'))+';return bindInspectorTabs;')();
  const binding=bind(()=>trace.push('changed'),()=>trace.push('before'),{tabs:buttons.map((button,index)=>({id:button.id,button,panels:[panels[index]],attribute:'aria-selected'})),panels,initialize:true,reveal:(id:string)=>trace.push('reveal:'+id)});
  binding.restore('playback');expect(trace).toEqual(['changed']);trace.length=0;
  (buttons[1]!.onclick as ()=>void)();expect(trace).toEqual(['reveal:playback']);

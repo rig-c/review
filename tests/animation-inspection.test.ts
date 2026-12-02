@@ -76,7 +76,7 @@ class AnimationActionNode extends EventTarget {
 }
 async function actualAnimationActions(document:{createElement(tag:string):AnimationActionNode}){
  const source=await Bun.file(new URL('../web/animation-inspection.ts',import.meta.url)).text();
- const controls=(await Bun.file(new URL('../web/view-controls.ts',import.meta.url)).text()).split('export type ThemePreference')[0]!.replaceAll('export const','const');
+ const controls=(await Bun.file(new URL('../web/view-controls.ts',import.meta.url)).text()).split('export type ThemePreference')[0]!.replace(/^import .*\n/gm,'').replaceAll('export const','const');
  const tree=source.slice(source.indexOf(' private renderTree(){'),source.indexOf(' /**',source.indexOf(' private renderTree(){'))).replace('private renderTree()','function renderTree()');
  const start=source.indexOf("     const mark=button('◆',e=>{");
  const marker=source.slice(start,source.indexOf("     mark.className='animation-key';",start));

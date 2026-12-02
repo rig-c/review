@@ -1,6 +1,9 @@
+import {rigDifferenceReason} from './parts-viewport-provider.ts';
+import {tr,setSourceText} from './i18n.ts';
+import {type PreviousBuildContext} from './rig-stage-context.ts';
+
 import {loadModel,RigPlayer,type ModelAssets} from '@rig-c/play';
 import type {JobPreviousBuild} from '../src/job-contract.ts';
-import {setSourceText} from './i18n.ts';
 
 interface Host {
  el:<T extends HTMLElement=HTMLElement>(id:string)=>T;
@@ -108,4 +111,72 @@ function buildLabel(id:string,caption:string,label:string):HTMLSpanElement {
  value.translate=false;value.textContent=label;value.className='previous-build-version';
  setSourceText(prefix,caption);badge.append(prefix,' ',value);
  return badge;
+}
+
+export function leavePreviousBuild(stage:PreviousBuildContext):void {
+ ++stage.previousBuildSelection;
+ if(!stage.previousBuildCamera)return;
+ const {camera,referenceGeneration:priorReference}=stage.previousBuildCamera;
+ stage.previousBuildView?.hide();
+ stage.viewport.cancelFit();
+ // Preserve a reference explicitly selected while the retained build was visible.
+ if(priorReference!==stage.referenceGeneration){
+  camera.referenceCenter=stage.viewport.state.referenceCenter;
+  delete camera.cameraFrames.reference;
+ }
+ Object.assign(stage.viewport.state,camera);
+ stage.previousBuildCamera=null;
+ if(stage.video&&stage.video.readyState>=1){
+  stage.holdVideoReference(stage.video,stage.referenceGeneration);
+  if(stage.playing&&stage.referenceInput.state==='loaded')void stage.video.play().catch(()=>{});
+ }
+ stage.renderTransport();
+ stage.comments?.refresh();
+}
+
+export async function choosePreviousBuild(stage:PreviousBuildContext):Promise<void> {
+ const previous=stage.previousBuildView;
+ if(!previous)return;
+ if(previous.active()){
+  const difference=stage.previousBuildEnteredFromDifference;
+  leavePreviousBuild(stage);
+  if(difference&&!rigDifferenceReason(stage))await stage.chooseInspectionView('difference');
+  else stage.renderLayout();
+  return;
+ }
+ const selection=++stage.previousBuildSelection;
+ stage.renderLayout();
+ try{
+  await previous.load();
+  await stage.waitForActive();
+  if(stage.disposed||selection!==stage.previousBuildSelection||stage.checkpointPair||stage.activeInterviewImages||stage.rigInput.state!=='loaded'||!stage.player)return;
+  if(stage.el('reference-viewport').querySelector('.stage-comment-composer')){
+   stage.message('COMMENT_BUSY: close the active editor or wait for the inspection to settle',true);
+   return;
+  }
+  stage.previousBuildEnteredFromDifference=!!stage.rigDifference;
+  stage.leaveRigDifference();
+  stage.previousBuildCamera={camera:structuredClone(stage.viewport.state),referenceGeneration: stage.referenceGeneration};
+  stage.viewport.state.activeCamera='rig';
+  previous.show(stage.player);
+  stage.video?.pause();
+  stage.renderLayout();
+  stage.renderTransport();
+  stage.comments?.refresh();
+ }catch(error){
+  if(stage.disposed||selection!==stage.previousBuildSelection)return;
+  leavePreviousBuild(stage);stage.renderLayout();stage.message(stage.errorText(error),true);
+ }
+}
+
+export function renderPreviousBuildLayout(stage:PreviousBuildContext):boolean {
+ const ready=stage.rigInput.state==='loaded';
+ stage.controls.setDisabled('previous-version',ready?null:tr(stage.layoutEligibility().reasons.rig??''));
+ if(!ready||!stage.previousBuildView?.active())return false;
+ stage.effectiveView='compare';
+ stage.el('reference-pane').hidden=stage.el('rig-pane').hidden=false;
+ stage.controls.setMode('previous-version');
+ stage.text('layout-state','Previous version');
+ stage.fitCamera();
+ return true;
 }

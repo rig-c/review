@@ -79,7 +79,7 @@ test('actual single restore adapter rejects unavailable selections before mutati
 async function openFormCoordinator(saved:LocalInspectionDraft,explicit:InspectionBookmark|null,options:{storage?:MemoryStorage;factory?:IDBFactory|null}={}){
  const source=await readFile(new URL('../web/inspection-persistence.ts',import.meta.url),'utf8');
  const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8'),pair=await readFile(new URL('../web/pair-transport.ts',import.meta.url),'utf8');
- const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replaceAll('export const','const');
+ const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replace(/^import .*\n/gm,'').replaceAll('export const','const');
  const inputs=source.slice(source.indexOf('export function captureInputs('),source.indexOf('function parseInputs(')).replaceAll('export function','function');
  const connect=source.slice(source.indexOf('export async function connectInspectionPersistence')).replace('export async function','async function');
  const ids=source.slice(source.indexOf('const viewInputIds='),source.indexOf('/** Restore once'));
@@ -212,7 +212,7 @@ async function openDraftReopenScenario(opts:{
  designation?:URL;
 }){
  const source=await readFile(new URL('../web/inspection-persistence.ts',import.meta.url),'utf8');
- const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replaceAll('export const','const');
+ const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replace(/^import .*\n/gm,'').replaceAll('export const','const');
  const inputs=source.slice(source.indexOf('export function captureInputs('),source.indexOf('function parseInputs(')).replaceAll('export function','function');
  let connect=source.slice(source.indexOf('export async function connectInspectionPersistence')).replace('export async function','async function');
  const ids=source.slice(source.indexOf('const viewInputIds='),source.indexOf('/** Restore once'));
@@ -866,7 +866,7 @@ test('#1225 legacy local drafts carrying status still load against status-free b
  saved.baseline='f'.repeat(64);
  saved.session=legacySession;
  const source=await readFile(new URL('../web/inspection-persistence.ts',import.meta.url),'utf8');
- const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replaceAll('export const','const');
+ const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replace(/^import .*\n/gm,'').replaceAll('export const','const');
  const inputs=source.slice(source.indexOf('export function captureInputs('),source.indexOf('function parseInputs(')).replaceAll('export function','function');
  const connect=source.slice(source.indexOf('export async function connectInspectionPersistence')).replace('export async function','async function');
  const ids=source.slice(source.indexOf('const viewInputIds='),source.indexOf('/** Restore once'));

@@ -1,5 +1,6 @@
 import {expect,test} from 'bun:test';
-import {readFile} from 'node:fs/promises';
+import {holdVideoReference} from '../web/reference-pane.ts';
+import type {ReferencePaneContext} from '../web/rig-stage-context.ts';
 import {singleEligibility,pairEligibility,videoReferenceAt,singleLayouts,pairLayouts,type InputState,type PairDomain,type SingleLayout} from '../src/comparison-eligibility.ts';
 import {controlComparison,parseControlComparison,parseControlInspection,type ControlInspection} from '../src/control.ts';
 
@@ -86,13 +87,17 @@ test('observed comparison is closed: requested, effective and reasons must agree
  const {comparison:_omitted,...legacy}=inspection;expect(parseControlInspection(legacy)).toEqual(legacy);
 });
 
-test('actual single video reference counts only after seeked at the held time with a decoded frame, and is never clamped',async()=>{
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8'),begin=source.indexOf('function setReferenceInput('),end=source.indexOf('function svgNode(',begin);if(begin<0||end<begin)throw new Error('single video reference boundary missing');
+test('actual single video reference counts only after seeked at the held time with a decoded frame, and is never clamped',()=>{
  class Media extends EventTarget {readyState=1;duration=2;position=0;seeks:number[]=[];get currentTime(){return this.position;}set currentTime(value:number){this.position=value;this.seeks.push(value);}settle(ready:number){this.readyState=ready;this.dispatchEvent(new Event('seeked'));}}
- const script=`function open(media){let time=0,referenceGeneration=1,video=media,referenceInput={state:'pending'};const messages=[];let renders=0;const message=(value,error)=>{messages.push(value);},renderLayout=()=>{renders++;};${source.slice(begin,end)};return {hold:at=>{time=at;holdVideoReference(media,referenceGeneration);},fail:()=>{referenceInput={state:'failed',reason:'decode'};},replace:()=>{referenceGeneration++;},state:()=>referenceInput,messages:()=>messages};}`;
- const transpiled=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(script);
- type App={hold(at:number):void;fail():void;replace():void;state():InputState;messages():string[]};
- const media=new Media(),app=new Function('videoReferenceAt',transpiled+';return open;')(videoReferenceAt)(media) as App;
+ const media=new Media(),notices:string[]=[];
+ const scope={time:0,referenceGeneration:1,video:media,referenceInput:{state:'pending'} as InputState,
+  message(value:string){notices.push(value);},renderLayout(){}};
+ const app={
+  hold(at:number){scope.time=at;holdVideoReference(scope as unknown as ReferencePaneContext,media as unknown as HTMLVideoElement,scope.referenceGeneration);},
+  fail(){scope.referenceInput={state:'failed',reason:'decode'};},
+  replace(){scope.referenceGeneration++;},
+  state:()=>scope.referenceInput,messages:()=>notices,
+ };
  app.hold(.5);expect(app.state()).toEqual({state:'pending'});expect(media.seeks).toEqual([.5]);
  media.settle(1);expect(app.state()).toEqual({state:'pending'});media.readyState=2;media.dispatchEvent(new Event('loadeddata'));expect(app.state()).toEqual({state:'loaded'});
  app.hold(3);expect(app.state().state).toBe('out-of-domain');expect(media.seeks).toEqual([.5]);expect(app.messages().at(-1)).toStartWith('REFERENCE_OUT_OF_DOMAIN: held time 3 s');

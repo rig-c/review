@@ -1,3 +1,5 @@
+import {type RigStageContext} from './rig-stage-context.ts';
+
 /** Existing compiled rig/reference rendering for the shared inspection viewport. */
 import type {ModelAssets,RigPlayer,PoseBounds,PosedFrame} from '@rig-c/play';
 import {formatZoomReadout,type CameraTarget,type ViewportProvider,type ViewportState,type ViewportController} from './viewport-controller.ts';
@@ -192,4 +194,17 @@ export function authoredPaneProjection(pane:HTMLElement,canvas:HTMLCanvasElement
  }
  const clip={x,y,width:width*scale,height:height*scale};
  return {worldToPane,paneToWorld,clip,camera,violation};
+}
+
+/** Rig world → rig-pane pixels for the current camera. */
+export function currentAuthoredProjection(stage:Pick<RigStageContext, 'el' | 'heldSceneCamera' | 'viewport'>){
+ const drawn=stage.heldSceneCamera();
+ if(!drawn)return null;
+ const pane=stage.el('rig-viewport');
+ return authoredPaneProjection(pane,drawn.canvas,stage.viewport.state.rigScale,stage.viewport.state.zoom,drawn.frame,drawn.projection);
+}
+
+export function rigProject(stage:Pick<RigStageContext, 'el' | 'heldSceneCamera' | 'viewport'>, authored=currentAuthoredProjection(stage)){
+ if(authored)return (x:number,y:number)=>authored.worldToPane({x,y});
+ const root=stage.el('rig-root');return (x:number,y:number)=>({x:parseFloat(root.style.left||'0')+x*stage.viewport.state.rigScale,y:parseFloat(root.style.top||'0')-y*stage.viewport.state.rigScale});
 }

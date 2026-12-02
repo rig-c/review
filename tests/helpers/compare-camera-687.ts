@@ -1,10 +1,9 @@
 import type {PoseBounds} from '@rig-c/play';
 import {readFile} from 'node:fs/promises';
-import {createViewportController,createViewportState,type ViewportController} from '../../web/viewport-controller.ts';
-import {createRigViewportProvider} from '../../web/rig-viewport-provider.ts';
+import {createViewportState,type ViewportController} from '../../web/viewport-controller.ts';
+import {bindRigStageViewport,renderOrderedLayout as presentRenderOrderedLayout} from '../../web/viewport-pair.ts';
 import {cameraSignature,type CameraFrame,type CameraPoint} from '../../web/camera-view.ts';
 import {restoredZoom,restoreTransaction,type InspectionBookmark} from '../../web/inspection-persistence.ts';
-import {syncStageLayout} from '../../web/view-controls.ts';
 import {requireCommonTime} from '../../src/compare-playhead.ts';
 import type {ControlView} from '../../src/control.ts';
 
@@ -33,8 +32,6 @@ export interface CompareCameraHarness {
 export async function openCompareCamera(initialFit=true,drawnBounds?:PoseBounds):Promise<CompareCameraHarness>{
  const source=await readFile(new URL('../../web/main.ts',import.meta.url),'utf8');
  const slice=(from:string,to:string)=>{const a=source.indexOf(from),b=source.indexOf(to,a);if(a<0||b<a)throw new Error('ordered viewport boundary missing: '+from);return source.slice(a,b);};
- const panes=slice('const pairPanes=', 'let previousBuildView:');
- const provider=slice('):createRigViewportProvider({fitLabel:', 'function preparePartsProvider(').slice(2).trim().replace(/;$/, '');
  const orderedLayout=slice('function renderOrderedLayout(', 'function refreshPairMode(');
  const adapters=slice('async function restorePairBookmark(', 'function pairControlState(')+slice('async function applyPairControl(', 'function pairCommentRefusal(');
  const setup=slice(' viewport.state.activeCamera=player?initialSide:', '  const restored=await connectPairPersistence();');
@@ -42,7 +39,7 @@ export async function openCompareCamera(initialFit=true,drawnBounds?:PoseBounds)
  if(layout<0||seek<layout)throw Error('pair layout must occur before the initial held seek');
  const startup=setup.slice(layout,setup.indexOf(' if(pairTransport.ready)'))+setup.slice(seek);
  const script=`function open(deps) {
-  const {createViewportController,createViewportState,createRigViewportProvider,makeNode,initialFit,drawnBounds,cameraSignature,restoredZoom,restoreTransaction,syncStageLayout,requireCommonTime}=deps;
+  const {bindRigStageViewport,createViewportState,presentRenderOrderedLayout,makeNode,initialFit,drawnBounds,cameraSignature,restoredZoom,restoreTransaction,requireCommonTime}=deps;
   const viewportState=createViewportState(), paired=true, managed=false, inputRoot={}, pairScales={a:1,b:1};
   let hiddenControlPlayback=false;
   const waitForActive=async()=>{};
@@ -59,17 +56,19 @@ export async function openCompareCamera(initialFit=true,drawnBounds?:PoseBounds)
   const video={videoWidth:1920,videoHeight:1080,style:{},muted:true},referenceSize={width:1920,height:1080};
   const playerFor=side=>({generation:1,slots:null,time:0,bounds:()=>side==='a'?drawnBounds:undefined,draw(){inspectionEvents.push(side+':draw');},renderer:{syncPixelRatio(){inspectionEvents.push(side+':ratio');}}});
   const pairPlayers={a:playerFor('a'),b:playerFor('b')},pairAssets={a:{stage:{x:-300,y:80,width:200,height:600}},b:{stage:{x:-200,y:90,width:300,height:580}}};
-  const player=pairPlayers.a,assets=pairAssets.a,view=()=>'',referenceGeneration=0,rigRaster={el,active:()=>false,pairedRig:()=>null};
+  const player=pairPlayers.a,assets=pairAssets.a;
   const parts={value:()=>selected,bounds:()=>selectedBounds,frame:()=>undefined,validate(){},select(value){selected=value;},assertIdentity(){}};
-  const layers={images:true,mesh:false,bones:false},turnPad=null,appearance=null,sceneBox=()=>null,rebuildFramingBoxes=new WeakMap();
+  const layers={images:true,mesh:false,bones:false},turnPad=null,appearance=null;
   const comments=null,pairReview={busy:false,dirty:false},captureInputs=()=>({}),restoreInputs=()=>{};
   const pairTransport={
    ready:true,eligibility:{effective:'compare',reasons:{}},time:null,trace:null,
    requireTime:time=>requireCommonTime(time,{start:0,end:2}),restoreAudio(){},pause(){},
    async seekTo(time){this.time=time;this.trace={reference:time};pairPlayers.a.draw();pairPlayers.b.draw();},
   };
-  ${panes}
-  const viewport=createViewportController(${provider},viewportState);
+  const stage={el,message,paired,partsCanvas:{width:0,height:0},partsOnly:false,pairPlayers,pairAssets,pairScales,pairData,pairMode,
+   get editSide(){return editSide;},video,player,assets,view:'',referenceGeneration:0,referenceSize,parts,text,redrawOverlay,
+   selectedSceneCamera:()=>null,heldSceneCamera:()=>null,pairTransport,controls,get fitCamera(){return fitCamera;}};
+  const {viewport}=bindRigStageViewport(stage,viewportState,{width:0,height:0},()=>null);
   viewport.renderNumericView=()=>{};
   const {fitCamera,paneFrame,setCameraSync,updateCamera,fitActiveCamera,zoomCamera,panCamera}=viewport;
   const pairBookmark=()=>({schema:'rig-review-inspection/1',binding:pairBinding(),animation:'idle',time:pairTransport.time,theme:'dark',layers:{images:true,meshes:false,bones:false},selection:{reference:'reference',mode,side:editSide,part:selected},view:viewport.numericView()});
@@ -86,5 +85,5 @@ export async function openCompareCamera(initialFit=true,drawnBounds?:PoseBounds)
    startInspection:async()=>{${startup}},resize:fitCamera,inspectionEvents};
  }`;
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(script);
- return new Function('deps',code+';return open(deps);')({createViewportController,createViewportState,createRigViewportProvider,makeNode:(width:number,height:number)=>new CameraNode(width,height),initialFit,drawnBounds,cameraSignature,restoredZoom,restoreTransaction,syncStageLayout,requireCommonTime});
+ return new Function('deps',code+';return open(deps);')({bindRigStageViewport,createViewportState,presentRenderOrderedLayout,makeNode:(width:number,height:number)=>new CameraNode(width,height),initialFit,drawnBounds,cameraSignature,restoredZoom,restoreTransaction,requireCommonTime});
 }

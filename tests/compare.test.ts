@@ -256,15 +256,18 @@ test.each(['a', 'b'] as const)('#1363 Compare producer pins on %s accept inclusi
 });
 
 test('Compare keeps eight canonical workspace regions in the shared entry composition, with missing and duplicate controls', async () => {
-  const [entry, main] = await Promise.all([
+  const [entry, main, panes] = await Promise.all([
     entryHtml('compare'),
     readFile(new URL('../web/main.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../web/viewport-pair.ts', import.meta.url), 'utf8'),
   ]);
   expect(entry).not.toContain('id="package-title"');
   expect(entry).not.toContain('id="inspector-rig"');
   expect(entry).toContain('<div id="app" data-review-screen="compare"></div>');
   expect(main).toContain("const paired=screenRoot.dataset.reviewScreen==='compare';");
-  expect(main).toContain("mountViewportPair(el('stage-layout'),{ordered:paired})");
+  expect(main).toContain('mountRigStagePanes(el,paired,()=>editSide)');
+  const stagePanes = panes.slice(panes.indexOf('export function mountRigStagePanes('), panes.indexOf('export function bindRigStageViewport('));
+  expect(stagePanes).toContain("mountViewportPair(el('stage-layout'),{ordered:paired})");
   const landmarks = {
     stageBars: 'id="chest-editor-bar"',
     stageHandles: 'id="idle-handles"',

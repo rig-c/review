@@ -1,7 +1,6 @@
-import {nativeDifferenceAlignment} from '../src/parts-comparison.ts';
 import {rigHost,type CheckpointPairView,type RigHost} from './rig-host.ts';
 import {cameraFromSignature,cameraSignature,clampZoom} from './camera-view.ts';
-import {advanceTake,applyTakeStep,bindScenePlates,loadScenePlates,takeSample,type TakeStep} from './scene-plates.ts';
+import {advanceTake,applyTakeStep,bindScenePlates,loadScenePlates,takeSample,type TakeStep,paintAuthoredRig,drawPlayer as presentDrawPlayer} from './scene-plates.ts';
 import type {SceneInspection} from '../src/scene-inspection.ts';
 import type {RecordSource} from '../src/job-contract.ts';
 import type {InterviewSubjectEntry} from '../src/joined-project.ts';
@@ -15,9 +14,8 @@ import {compareSeekStep,type CompareTrace} from '../src/compare-playhead.ts';
 import {partsIssueComments,parsePartsIssue,assertPartsIssueBinding,type PartsIssue} from '../src/parts-comment.ts';
 import type {JobRigMeshHost,JobRigMeshScreen} from './job-rig-screen.ts';
 import {settleAnimationFrames} from './workspace-layout.ts';
-import {captureRigRestStill,rigRestCanvas} from './job-rig-capture.ts';
-import {createPartsViewportProvider,bindPartsSubject,paintRigDifference,loadViewportImage,type PartsSubjectEntry,type PartsSubjectSession} from './parts-viewport-provider.ts';
-import {rigWorkspaceMarkup,rigReviewDialogMarkup as rigFeedbackMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/rig-workspace-markup.ts';
+import {bindPartsSubject,type PartsSubjectEntry,type PartsSubjectSession,leaveRigDifference as presentLeaveRigDifference} from './parts-viewport-provider.ts';
+import {rigWorkspaceMarkup,rigReviewDialogMarkup as rigFeedbackMarkup} from '../src/rig-workspace-markup.ts';
 import {bindDirectionPanel} from './direction-panel.ts';
 import type {DirectionInspection} from '../src/direction-inspection.ts';
 import {parseStageComment,parsePictureCommentLabel,feedbackContextComments,feedbackItemComments,projectComments,projectCommentLabels,timeOnlyBasis,requireFeedbackFrames,isTimeOnlyFeedback,type StageComment} from '../src/stage-comment.ts';
@@ -34,15 +32,14 @@ import {PartExplorer,loadPartModel,partBounds,partCatalog,type PartEntry} from '
 import {AnimationInspectionPanel} from './animation-inspection.ts';
 import {formatSeconds} from './format-seconds.ts';
 import {PartThumbnails,pageRegionTable} from './part-thumbnails.ts';
-import { CanvasRenderer, loadModel, RigPlayer, type BoneAdjust, type ModelAssets, type PoseBounds, type PosedFrame } from '@rig-c/play';
-import {bindSceneCamera,renderSceneCameraFrame,sceneCameraProjection,ComposedTakeError,SCENE_CAMERA_REPORT_MAX_BYTES,type BoundSceneCamera,type SceneCameraFrame} from '@rig-c/play/composed-take';
-import {createViewportController,createViewportState,type CameraTarget} from './viewport-controller.ts';
-import {authoredPaneProjection,createRigViewportProvider,rigPanCarry} from './rig-viewport-provider.ts';
-import {mountViewportPair,pairedViewportId,activeViewportElement} from './viewport-pair.ts';
-import {createPreviousBuildView} from './previous-build-view.ts';
+import { CanvasRenderer, loadModel, RigPlayer, type BoneAdjust, type ModelAssets, type PoseBounds } from '@rig-c/play';
+import {bindSceneCamera,sceneCameraProjection,ComposedTakeError,SCENE_CAMERA_REPORT_MAX_BYTES,type BoundSceneCamera,type SceneCameraFrame} from '@rig-c/play/composed-take';
+import {type CameraTarget} from './viewport-controller.ts';
+import {pairedViewportId,setView as presentSetView,chooseInspectionView as presentChooseInspectionView,layoutEligibility as presentLayoutEligibility,renderLayout as presentRenderLayout,movePairHandles as presentMovePairHandles,bindPairFocus as presentBindPairFocus,renderOrderedLayout as presentRenderOrderedLayout,pairPaneLabels as presentPairPaneLabels,bindRigNavigation,mountRigStagePanes,bindRigStageViewport} from './viewport-pair.ts';
+import {createPreviousBuildView,leavePreviousBuild as presentLeavePreviousBuild} from './previous-build-view.ts';
 import {rendererStatus} from './renderer-status.ts';
-import {panelMake,createRigLayerControls,createViewControls,inspectionViewSwitch,bindAppearance,syncStageLayout,bindInspectorTabs,initialIdleAnimation,automaticIdlePreview,idlePreviewOnOpen,bookmarkCameraKept,bindLayerShortcuts,describeLayerToggles,type ViewSwitchGroup} from './view-controls.ts';
-import {RigOverlays,type OverlayCircle,type OverlayRegion,type OverlaySnapshot} from './rig-overlays.ts';
+import {panelMake,inspectionViewSwitch,bindAppearance,syncStageLayout,bindInspectorTabs,initialIdleAnimation,automaticIdlePreview,idlePreviewOnOpen,bookmarkCameraKept,describeLayerToggles,unitScaleMessage as presentUnitScaleMessage,bindRigReferenceControls,bindRigSubjectControls,bindPartsViewControls,bindPartsNavigation,mountRigViewControls,describeNativeScale} from './view-controls.ts';
+import {RigOverlays,type OverlayCircle,type OverlayRegion,type OverlaySnapshot,redrawOverlay as presentRedrawOverlay} from './rig-overlays.ts';
 import {type MeshPanel} from './mesh-panel.ts';
 import {bindDensityStripJobs,type DensityStripPanel,type DensityStripViewLike} from './density-strip-panel.ts';
 import {assertMeshPatch,countsText,meshApplyOutcome,meshPatchOps,triangleAgreement,type MeshEntry} from '../src/mesh-entry.ts';
@@ -64,14 +61,14 @@ import type {RetargetFlags} from '../src/retarget.ts';
 import type {MeshEditDocument} from '../src/mesh-edit.ts';
 import {cropWorldMapping,type CropWorldMapping} from '../src/chest-regions.ts';
 import {mountWorkspaceShell,mountStatusBar,bindWorkspaceUI,bindHeaderModeAvailability,mountCommunicationDock,selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
-import {applyDomI18n,getLanguage,setSourceAttribute,setSourceText,sourceAttribute,sourceTextContent,onLanguageChange,t,tr} from './i18n.ts';
+import {applyDomI18n,setSourceAttribute,setSourceText,sourceTextContent,onLanguageChange,t,tr} from './i18n.ts';
 import {holdScrubBox,releaseScrubBox} from './scrub-box.ts';
 import {mountRigInspector,mountRigActControls,bindRigAct,mountCompareInspector,bindRigInspectorBlocks,disablePartsInspectorBlocks,bindRigInspectorTools,rigTransportControls,createRigSound,renderRigTransport,renderRigFrameTransport,renderInspectorDropNotices,activeBlocksUI,restoreActiveBlocksUI,type InspectorBlocks,type RigActState} from './inspector-blocks.ts';
 import {connectControl} from './control.ts';
 import {connectLiveWindow} from './live-connection.ts';
 import {pageInstanceAccess,readOnlyReason,type InstanceAccess} from './instance-access.ts';
 import {controlComparison,type ControlCommand,type ControlInspection,type ControlView} from '../src/control.ts';
-import {singleEligibility,videoReferenceAt,type InputState,type SingleLayout} from '../src/comparison-eligibility.ts';
+import {type InputState,type SingleLayout} from '../src/comparison-eligibility.ts';
 import {parseBookmark,connectInspectionPersistence,restoredZoom,restoreTransaction,captureInputs,restoreInputs,type InspectionBookmark,type InspectionBinding,type PersistenceConnection} from './inspection-persistence.ts';
 import {initialPlayerAnimation,keptAnimation} from '../src/animation-selection.ts';
 import {initialReviewSelection} from '../src/open-selection.ts';
@@ -83,7 +80,7 @@ import { frameAtTime, timeAtFrame, transportClock, type StageClock } from '../sr
 import { feedbackLastFrame, feedbackTargetNames, type FeedbackCatalog } from '../src/feedback-validation.ts';
 import { createReportView } from './report-view.ts';
 import type { StripInterval, StripRequest } from '../src/strip.ts';
-import {createWindModel,dragImpulse,environmentFor,loadModelDocument,environmentContext,environmentJson,type JoltStep,type WindSnapshot} from '../src/environment.ts';
+import {createWindModel,environmentFor,loadModelDocument,environmentContext,environmentJson,type JoltStep,type WindSnapshot} from '../src/environment.ts';
 import {readoutRows,type InspectedCheckView} from '../src/physics-tuning.ts';
 import {createReadingSeek,createReadingTickPlacement,readingsContext as buildReadingsContext,type ReadingsJobView,type ReadingsPanel,type ReadingsRefusal} from './readings-panel.ts';
 import {type ReadingsContext} from '../src/readings.ts';
@@ -97,10 +94,12 @@ import {refreshIdleRows,type BoneSetup,type IdlePanel} from './idle-panel.ts';
 import {composeStageAdjust,PhysicsPreview} from './preview.ts';
 import {advancePlayback,cueDue,requestDecodedReferenceTime} from './playback-clock.ts';
 import {type RigFieldsPanel} from './rig-fields-panel.ts';
-import {CLICK_SLOP_PX} from './stage-pick.ts';
 import {TURN_BONE} from '../src/rig-fields.ts';
 import {type LocalChannel} from '../src/idle-tracks.ts';
 import type {PatchOp} from '../src/config-patch.ts';
+import {setReferenceInput as presentSetReferenceInput,holdVideoReference as presentHoldVideoReference,readPose,readSequence,renderSequenceFrame as presentRenderSequenceFrame,showReference as presentShowReference,showCheckpointPair as presentShowCheckpointPair,syncCheckpointPair as presentSyncCheckpointPair,mountCheckpointPair as presentMountCheckpointPair,syncQuestionImage as presentSyncQuestionImage,checkpointPairLabels,type CheckpointPairMode,type CheckpointPairState,type PoseSequence,type RecordPicture} from './reference-pane.ts';
+import {currentAuthoredProjection as presentCurrentAuthoredProjection,rigProject as presentRigProject} from './rig-viewport-provider.ts';
+import {type RigStageContext,type AuthoredRigFrame,type RigDifferenceView} from './rig-stage-context.ts';
 
 /** Mount the existing composition again for a live publication; each instance owns its source-bound state. */
 export function mountRigScreen(options?:{root:HTMLElement;url:URL;access:InstanceAccess}):{dispose():void;suspend():void;resume():Promise<void>;ready:Promise<void>} {
@@ -155,9 +154,6 @@ const shortcutDom={
  addEventListener:document.addEventListener.bind(document),removeEventListener:document.removeEventListener.bind(document),
 };
 interface ReviewResponse { scene?:SceneInspection; direction?:DirectionInspection; recordSource?:RecordSource; setsHash?:string; referenceHashes?:Record<string,string>; initialAnimation?:string|null; manifest: ReviewManifest; referenceBinding?:ReferenceBinding; explicitReference?:{id:string;name:string;sha256:string;url:string}; sourcePainting?:{id:string;path:string;sha256:string;url:string}; sourceHash: string; reviewedSource: ReviewedSource; report: ReportSeeds | null; feedbackCatalog: FeedbackCatalog; assetsBase: string; capabilities: { interview?:true; preRig?:true; playback: boolean; modeling: false; motion: false; feedback: boolean; audio: boolean } }
-interface PoseReference { schema: 'rig-review-pose/1'; coordinateSystem: 'image-pixels-y-down'; width: number; height: number; joints: { id: string; x: number; y: number; parent?: string }[] }
-interface SequenceJoint { state: 'observed' | 'occluded' | 'missing' | 'inferred'; at?: [number, number]; score?: number }
-interface PoseSequence { spec: 'rig-pose-sequence/1'; space: { units: 'picture-px'; origin: 'top-left'; y: 'down' }; width: number; height: number; source?: string; frames: { t: number; people: { id: string; joints: Record<string, SequenceJoint> }[] }[]; camera?: { s: number; tx: number; ty: number; inliers: number }[]; cameraSource?: unknown }
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
   if(paired)id=pairedViewportId(id,editSide);
   const node=lookup(id);
@@ -205,14 +201,9 @@ app.querySelector<HTMLElement>('[data-workspace-status]')!.replaceWith(rigStatus
 for(const id of ['layout-state','idle-state','control-state','draft-state'])el(id).setAttribute('role','status');
 el('layout-state').setAttribute('aria-label','Effective layout');el('renderer-state').setAttribute('aria-label','Last draw backend');el('draft-state').setAttribute('aria-live','polite');el('view-coordinates').setAttribute('aria-label','Current numeric inspection region');
 const shell=mountWorkspaceShell({compatibility:'rigStep1',paired,embedded:entryParams.has('stageEmbed'),home:app});
-el('app').querySelector<HTMLElement>('[data-workspace-comment]')!.innerHTML=sharedCommentMarkup;
-el('app').querySelector<HTMLElement>('[data-workspace-layers]')!.append(createRigLayerControls());
-el('app').querySelector<HTMLElement>('[data-workspace-view-tools]')!.innerHTML=sharedViewToolsMarkup;
-const controls=createViewControls({layout:'rigStep1',viewSwitch:paired?{currentMode:'compare',groups:[{modes:[{id:'compare',labelKey:'Side by side',pressed:true}]}]}:inspectionViewSwitch(chooseInspectionView,true)}),cameraControls=el('app').querySelector<HTMLElement>('[data-workspace-camera]')!;cameraControls.append(controls.syncLabel,controls.zoomGroup!);
-cameraControls.insertBefore(button('play'),controls.zoomGroup!);button('play').hidden=true;
-const primaryToolbar=app.querySelector<HTMLElement>('.viewbar')!;primaryToolbar.classList.add('workspace-main-toolbar');
-const secondaryToolbar=document.createElement('div');secondaryToolbar.className='workspace-secondary-toolbar';secondaryToolbar.append(app.querySelector<HTMLElement>('[data-workspace-layers]')!,app.querySelector<HTMLElement>('[data-workspace-view-tools]')!);primaryToolbar.after(secondaryToolbar);
-for(const event of ['click','change'])secondaryToolbar.addEventListener(event,()=>{if(rigDifference){leaveRigDifference();renderLayout();}},true);
+const {controls,primaryToolbar,secondaryToolbar}=mountRigViewControls(app,paired,button,chooseInspectionView,()=>{
+ if(rigDifference){leaveRigDifference();renderLayout();}
+});
 const rigInspector=mountRigInspector(screenDom,shell.actRow??undefined,paired);
 if(paired){
  clearPairCommentDetails(screenDom);
@@ -231,55 +222,19 @@ if(paired)mountPairReview(el('inspector-compare'),sendComments,app.querySelector
 let commentSendState:'idle'|'sent'='idle';let commentSending=false;
 const rowStoreCache=new Map<string,{key:string;rows:Record<string,string>}>();
 const rigActState:RigActState={pendingAnswers:[],firstPublicationPrompt,recordSaveStateShown:false,jobProgress:null,askSentence:''};
-mountViewportPair(el('stage-layout'),{ordered:paired});
-const toolPane=(suffix:'pane'|'viewport'|'overlay')=>activeViewportElement(()=>editSide,suffix,el);
-const editPane=paired?toolPane('pane'):el('rig-pane'),editViewport=paired?toolPane('viewport'):el('rig-viewport');
-const editCanvas=paired?toolPane('overlay') as HTMLCanvasElement:el<HTMLCanvasElement>('rig-overlay');
-const viewportState=createViewportState();
-let video:HTMLVideoElement|null=paired?panelMake('video',{id:'reference-video',preload:'auto',playsInline:true,muted:true}):null;
-if(paired){
- viewportState.activeCamera='a';
- viewportState.cameras={reference:{zoom:1,center:null},a:{zoom:1,center:null},b:{zoom:1,center:null}};
-}
-const pairPanes=paired?(['a','b'] as const).map(target=>({target,
- viewport:el(target+'-viewport'),pane:el(target+'-pane'),root:el(target+'-root'),
- fallback:target==='a'?'b' as const:'a' as const,player:()=>pairPlayers[target]??null,assets:()=>pairAssets[target]??null,
- drawnGeneration:()=>parts?.frame(target)?.generation??pairPlayers[target]?.generation,
- scale:(scale:number)=>{pairScales[target]=scale;if(target===editSide)viewportState.rigScale=scale;},
-})):undefined;
+const {editPane,editViewport,editCanvas,viewportState,video:initialVideo,partsCanvas,partsReference}=
+ mountRigStagePanes(el,paired,()=>editSide);
+let video:HTMLVideoElement|null=initialVideo;
 let previousBuildView:ReturnType<typeof createPreviousBuildView>|null=null;
-let previousBuildEnteredFromDifference=false,previousBuildSelection=0;
-let previousBuildCamera:{camera:typeof viewportState;referenceGeneration:number}|null=null;
-const partsCanvas=document.createElement('canvas'),partsReference=document.createElement('canvas');partsCanvas.width=partsCanvas.height=partsReference.width=partsReference.height=0;
 let partsSubject:ReturnType<typeof bindPartsSubject>|null=null;
 let setupPartsPersistence:(()=>Promise<void>)|null=null;
-let rigDifference:{assets:ModelAssets;painting:HTMLImageElement;camera:ReturnType<typeof createViewportState>;hidden:Map<HTMLElement,boolean>;label:string;bookmark:InspectionBookmark}|null=null;
-let rigDifferenceFailure:string|null=null;
-const checkpointPairLabels={compare:'Side by side',before:'Before',after:'After',difference:'Difference'} as const;
-const checkpointPairPrefix='checkpoint-pair-';
-type CheckpointPairMode=keyof typeof checkpointPairLabels;
+let rigDifference:RigDifferenceView|null=null;
 type CheckpointPairTile={pair:CheckpointPairView;side:'before'|'after'};
-let checkpointPair:{pair:CheckpointPairView;mode:CheckpointPairMode;requestedMode:CheckpointPairMode;bookmark:InspectionBookmark;
- /** An explicit replay lasts while this pending pair (or its absence) holds. */
- replayFor?:CheckpointPairView|null;
- difference:Promise<HTMLCanvasElement>|null;generation:number;release:()=>void}|null=null;
-const pairFrame=(target:CameraTarget)=>{
- const pair=checkpointPair?.pair;if(!pair||target==='rig'&&checkpointPair?.mode!=='compare')return null;
- const {image}=target==='rig'||checkpointPair?.mode==='after'||checkpointPair?.mode==='difference'?pair.after:pair.before;
- return {w:image.naturalWidth,h:image.naturalHeight};
-};
-
-const rigRaster={el,canvas:partsCanvas,message,reference:()=>null,
- frameSize:(target:CameraTarget)=>checkpointPair?pairFrame(target):activeInterviewImage
-  ?target==='reference'&&referenceSize?{w:referenceSize.width,h:referenceSize.height}:null
-  :{w:partsCanvas.width,h:partsCanvas.height},
- active:()=>!!checkpointPair||!!rigDifference||!!activeInterviewImage,
- pairedRig:()=>previousBuildView?.pane()??null};
-if(partsOnly){partsCanvas.id='parts-canvas';el('rig-root').append(partsCanvas);el('reference-content').append(partsReference);}
+let checkpointPair:CheckpointPairState|null=null;
 let sceneComposite:ReturnType<typeof bindScenePlates>|undefined;
 let sceneCameraBinding:{bound:BoundSceneCamera;assets:ModelAssets}|null=null;
 let sceneCameraTrack:SceneCameraFrame|null=null;
-let drawnSceneCamera:{player:RigPlayer;frame:SceneCameraFrame;projection:ReturnType<typeof sceneCameraProjection>;canvas:HTMLCanvasElement;pose:PosedFrame}|null=null;
+let drawnSceneCamera:AuthoredRigFrame|null=null;
 let sceneCameraRefusal:string|null=null;
 const boundSceneCamera=()=>sceneCameraBinding?.assets===assets?sceneCameraBinding?.bound:null;
 const selectedSceneCamera=()=>boundSceneCamera()&&sceneCameraTrack?.animation===animation?sceneCameraTrack:null;
@@ -287,29 +242,104 @@ const heldSceneCamera=()=>drawnSceneCamera?.player===player?drawnSceneCamera:nul
 const activeScene=()=>!selectedSceneCamera()&&sceneComposite&&data.direction&&(!stageSource||stageSource.url===inspectedModel?.url)?data.direction:undefined;
 const sceneBox=()=>{const direction=activeScene();return direction?takeSample(direction,time).box:null;};
 const rebuildFramingBoxes=new WeakMap<ModelAssets,PoseBounds>();
-let viewportProvider=partsOnly?createPartsViewportProvider({el,canvas:partsCanvas,message,reference:()=>partsReference.width>0?partsReference:null,frameSize:target=>target==='reference'&&activeInterviewImage&&referenceSize?{w:referenceSize.width,h:referenceSize.height}:partsSubject?.frameSize(target)??null},viewportState):createRigViewportProvider({fitLabel:'Fit',framingBox:()=>sceneBox()??(assets?rebuildFramingBoxes.get(assets)??null:null),el,player:()=>player,assets:()=>assets,referenceSize:()=>referenceSize,view:()=>view,referenceGeneration:()=>referenceGeneration,parts:()=>parts,text,message,redrawOverlay,raster:rigRaster,pairedRig:rigRaster.pairedRig,
-  ...(paired?{panes:pairPanes,rigMargins:{x:22,y:38},referenceTransform:{content:video!,mode:'relative'},pinch:false,dimensionVisibility:true,
-   cameraControls:{targetLabel:(target:CameraTarget|null)=>target==='reference'?'Reference':target?.toUpperCase()??'A',coordinatesId:null},
-   fitMessage:selected=>{
-    const side=pairData?.[editSide];
-    const suffix=pairMode()==='compare'||!side?'':` on Build ${editSide.toUpperCase()} (${side.manifest.title})`;
-    return selected?`Selected slot fitted${suffix}.`:`View fitted${suffix}.`;
-   },
-   layoutKey:()=>['reference','a','b'].map(target=>{const v=el(target+'-viewport');return v.clientWidth+':'+v.clientHeight;}).join('|')+JSON.stringify(referenceSize),
-   selection:(target:CameraTarget)=>{const selected=parts?.value()?.side===target;return {selected,bounds:selected?parts?.bounds()??null:null};}}:{})},viewportState);
-function preparePartsProvider():void {
- partsOnly=true;
- partsCanvas.id='parts-canvas';el('rig-root').append(partsCanvas);el('reference-content').append(partsReference);
- viewportProvider=createPartsViewportProvider({el,canvas:partsCanvas,message,reference:()=>partsReference.width>0?partsReference:null,
-  frameSize:target=>target==='reference'&&activeInterviewImage&&referenceSize?{w:referenceSize.width,h:referenceSize.height}:partsSubject?.frameSize(target)??null},viewportState);
-}
-// The first publication selects the existing provider without replacing the empty viewport.
-const viewport=createViewportController(new Proxy(viewportProvider,{get:(_target,key)=>{
- const value=Reflect.get(viewportProvider,key,viewportProvider);return typeof value==='function'?value.bind(viewportProvider):value;
-}}),viewportState,managed?{detached:()=>!isActive(),coordinates:()=>lookup('view-coordinates')}:undefined);
+// Presenters read the mounted screen's live state. The coordinator still owns transactions and lifetime.
+const stage:RigStageContext={
+ el,input,select,button,text,message,errorText,option,
+ screenDom,screenRoot,shortcutDom,lifecycle,managed,paired,isActive,waitForActive,onScreenLanguage,
+ applyAxis,chooseAxis,showInspector,
+ drawPlayer,drawRig,heldSceneCamera,selectedSceneCamera,currentAuthoredProjection,rigProject,redrawOverlay,
+ chestCircles,chestMarkers,chestRegions,activeSetupBones,
+ chooseInspectionView,setView,renderLayout,layoutEligibility,unitScaleMessage,
+ showReference,referenceUrl,holdVideoReference,renderSequenceFrame,
+ showCheckpointPair,syncCheckpointPair,inspectionBookmark,
+ leavePreviousBuild,leaveRigDifference,pause,renderTransport,
+ pairAssets,pairOverlays,pairPlayers,pairScales,setEditSide,toolSide,
+ controls,partsCanvas,
+ get viewDisposers(){return viewDisposers;},
+ get viewport(){return viewport;},
+ get fitCamera(){return fitCamera;},
+ get layers(){return layers;},
+ get activeInterviewImage(){return activeInterviewImage;},
+ set activeInterviewImage(value){activeInterviewImage=value;},
+ get activeInterviewImages(){return activeInterviewImages;},
+ set activeInterviewImages(value){activeInterviewImages=value;},
+ get animationPanel(){return animationPanel;},
+ get assets(){return assets;},
+ get bonesPanel(){return bonesPanel;},
+ get checkpointPair(){return checkpointPair;},
+ set checkpointPair(value){checkpointPair=value;},
+ get clothPanel(){return clothPanel;},
+ get comments(){return comments;},
+ get controlledVideoSample(){return controlledVideoSample;},
+ set controlledVideoSample(value){controlledVideoSample=value;},
+ get cutsPanel(){return cutsPanel;},
+ get data(){return data;},
+ get disposed(){return disposed;},
+ get drawnSceneCamera(){return drawnSceneCamera;},
+ get duration(){return duration;},
+ set duration(value){duration=value;},
+ get editSide(){return editSide;},
+ get effectiveView(){return effectiveView;},
+ set effectiveView(value){effectiveView=value;},
+ get host(){return host;},
+ get hostAttached(){return hostAttached;},
+ get idlePanel(){return idlePanel;},
+ get inDrawRig(){return inDrawRig;},
+ get lastOverlay(){return lastOverlay;},
+ set lastOverlay(value){lastOverlay=value;},
+ get lastPoseFrame(){return lastPoseFrame;},
+ set lastPoseFrame(value){lastPoseFrame=value;},
+ get mayRender(){return mayRender;},
+ get meshEditor(){return meshEditor;},
+ get meshPanel(){return meshPanel;},
+ get overlays(){return overlays;},
+ get pairData(){return pairData;},
+ get pairGesture(){return pairGesture;},
+ set pairGesture(value){pairGesture=value;},
+ get pairMode(){return pairMode;},
+ get pairTransport(){return pairTransport;},
+ get parts(){return parts;},
+ get partsOnly(){return partsOnly;},
+ get partsSubject(){return partsSubject;},
+ get player(){return player;},
+ get playing(){return playing;},
+ previousBuildCamera:null,
+ previousBuildEnteredFromDifference:false,
+ previousBuildSelection:0,
+ get previousBuildView(){return previousBuildView;},
+ get referenceGeneration(){return referenceGeneration;},
+ set referenceGeneration(value){referenceGeneration=value;},
+ get referenceInput(){return referenceInput;},
+ set referenceInput(value){referenceInput=value;},
+ get referenceSize(){return referenceSize;},
+ set referenceSize(value){referenceSize=value;},
+ get releaseInterview(){return releaseInterview;},
+ set releaseInterview(value){releaseInterview=value;},
+ get rigDifference(){return rigDifference;},
+ set rigDifference(value){rigDifference=value;},
+ rigDifferenceFailure:null,
+ get rigFieldsPanel(){return rigFieldsPanel;},
+ get rigInput(){return rigInput;},
+ get seekingControl(){return seekingControl;},
+ get selectedPerson(){return selectedPerson;},
+ set selectedPerson(value){selectedPerson=value;},
+ get sequence(){return sequence;},
+ set sequence(value){sequence=value;},
+ sequenceSvg:null,
+ get switchingSide(){return switchingSide;},
+ get time(){return time;},
+ get video(){return video;},
+ set video(value){video=value;},
+ get view(){return view;},
+ set view(value){view=value;},
+ get weightsView(){return weightsView;},
+ get workspace(){return workspace;},
+};
+const {viewport,installPartsProvider,rigFramingBox}=bindRigStageViewport(stage,viewportState,partsReference,
+ ()=>sceneBox()??(assets?rebuildFramingBoxes.get(assets)??null:null),
+ managed?{detached:()=>!isActive(),coordinates:()=>lookup('view-coordinates')}:undefined);
+function preparePartsProvider():void {partsOnly=true;installPartsProvider();}
 const {fitCamera,paneFrame,availableCamera,alignCameras,renderCameraControls,setCameraSync,cameraAction,updateCamera,fitActiveCamera}=viewport;
-if('bindAuthoredFraming' in viewportProvider&&typeof viewportProvider.bindAuthoredFraming==='function')
- viewportProvider.bindAuthoredFraming({output:()=>selectedSceneCamera()?.output??null,projection:()=>heldSceneCamera()?.projection??null});
 // First, before any URL use: take the `#cap=` handoff into memory/session storage and strip it.
 const disconnectLive=!managed&&!host?connectLiveWindow(access):undefined;
 let readOnly: string | null = null;
@@ -406,7 +436,6 @@ let controlledVideoSample:{media:HTMLVideoElement;position:number;time:number}|n
 let referenceGeneration = 0;
 let axisInspection = false;
 let sequence: PoseSequence | null = null;
-let sequenceSvg: SVGSVGElement | null = null;
 let selectedPerson = '';
 let lastPoseFrame = -1;
 const audioPlaying = new Set<HTMLAudioElement>();
@@ -675,279 +704,21 @@ function renderCheckpoint(): void {
   renderCheckpointCommentDetail({el,text},checkpoint,id=>session.checkpoints[id]?.note);
 }
 
-function setView(value: typeof view): void {leavePreviousBuild();view=value;renderLayout();}
+function setView(value: typeof view):void {return presentSetView(stage, value);}
 
-function leavePreviousBuild():void {
- ++previousBuildSelection;
- if(!previousBuildCamera)return;
- const {camera,referenceGeneration:priorReference}=previousBuildCamera;
- previousBuildView?.hide();
- viewport.cancelFit();
- // Preserve a reference explicitly selected while the retained build was visible.
- if(priorReference!==referenceGeneration){
-  camera.referenceCenter=viewport.state.referenceCenter;
-  delete camera.cameraFrames.reference;
- }
- Object.assign(viewport.state,camera);
- previousBuildCamera=null;
- if(video&&video.readyState>=1){
-  holdVideoReference(video,referenceGeneration);
-  if(playing&&referenceInput.state==='loaded')void video.play().catch(()=>{});
- }
- renderTransport();
- comments?.refresh();
-}
+function leavePreviousBuild():void {return presentLeavePreviousBuild(stage);}
 
-async function choosePreviousBuild():Promise<void> {
- const previous=previousBuildView;
- if(!previous)return;
- if(previous.active()){
-  const difference=previousBuildEnteredFromDifference;
-  leavePreviousBuild();
-  if(difference&&!rigDifferenceReason())await chooseInspectionView('difference');
-  else renderLayout();
-  return;
- }
- const selection=++previousBuildSelection;
- renderLayout();
- try{
-  await previous.load();
-  await waitForActive();
-  if(disposed||selection!==previousBuildSelection||checkpointPair||activeInterviewImages||rigInput.state!=='loaded'||!player)return;
-  if(el('reference-viewport').querySelector('.stage-comment-composer')){
-   message('COMMENT_BUSY: close the active editor or wait for the inspection to settle',true);
-   return;
-  }
-  previousBuildEnteredFromDifference=!!rigDifference;
-  leaveRigDifference();
-  previousBuildCamera={camera:structuredClone(viewport.state),referenceGeneration};
-  viewport.state.activeCamera='rig';
-  previous.show(player);
-  video?.pause();
-  renderLayout();
-  renderTransport();
-  comments?.refresh();
- }catch(error){
-  if(disposed||selection!==previousBuildSelection)return;
-  leavePreviousBuild();renderLayout();message(errorText(error),true);
- }
-}
 
-async function chooseInspectionView(id:string):Promise<void> {
- if(checkpointPair){
-  if(id.startsWith(checkpointPairPrefix)){
-   const pair=host?.selectCheckpointPair?.(id.slice(checkpointPairPrefix.length));
-   if(pair)await syncCheckpointPair(false,checkpointPair.requestedMode);
-  }else await showCheckpointPair(id as CheckpointPairMode);
-  return;
- }
- if(activeInterviewImages){const image=activeInterviewImages[Number(id.replace('interview-image-',''))];if(id.startsWith('interview-image-')&&image){activeInterviewImage=image;void showReference('',image);}return;}
- if(id==='previous-version'){await choosePreviousBuild();return;}
- leavePreviousBuild();
- if(!partsSubject){
-  if(id==='difference'){
-   const reason=rigDifferenceReason();if(reason){message(reason,true);renderLayout();return;}
-   try{
-    const painting=el('reference-content').querySelector<HTMLImageElement>('img')!;
-    const still=captureRigRestStill(assets!,{width:painting.naturalWidth,height:painting.naturalHeight});
-    const result=paintRigDifference(partsCanvas,still,painting);
-    pause();
-    if(!rigDifference)rigDifference={assets:assets!,painting,camera:structuredClone(viewport.state),hidden:new Map(),label:sourceTextContent(el('rig-label')),bookmark:inspectionBookmark()};
-    partsCanvas.id='rig-difference-canvas';el('rig-root').append(partsCanvas);partsCanvas.hidden=false;
-    for(const node of [...el('rig-root').children,...el('rig-viewport').children])if(node instanceof HTMLElement&&node!==partsCanvas&&node!==el('rig-root')&&node!==el('rig-label')&&node!==el('rig-empty')){if(!rigDifference.hidden.has(node))rigDifference.hidden.set(node,node.hidden);node.hidden=true;}
-    viewport.cancelFit();viewport.state.cameraFrames={};viewport.state.cameraCenter=null;viewport.state.referenceCenter=null;viewport.state.activeCamera='rig';
-    text('rig-label','Difference');setView('rig');viewport.fitActiveCamera('rig');
-    message(t('Difference: {0} of {1} pixels differ, compared where the rig draws · rest still vs original painting.',[result.count,result.compared],'en'),false,true);
-   }catch(error){leaveRigDifference();rigDifferenceFailure=errorText(error);message(rigDifferenceFailure,true);renderLayout();}
-  }else{leaveRigDifference();setView(id as SingleLayout);}
-  return;
- }
- const overlay=screenDom.getElementById('parts-overlay') as HTMLInputElement;
- const subject=partsSubject;
- if(!await subject.setComparison(id==='difference'?'difference':overlay.checked?'overlay':'part')||partsSubject!==subject)return;
- if(id==='difference')overlay.checked=false;
- setView(id==='difference'?'rig':id as SingleLayout);
-}
-/** Availability follows the actual loaded image and declared native rig canvas, never a resized reference. */
-function rigDifferenceReason():string|null {
- if(selectedInspector(screenDom)!=='rig')return 'RIG_DIFFERENCE_SETUP_ONLY: Difference is available in Setup.';
- if(!assets||!player||rigInput.state!=='loaded')return 'RIG_DIFFERENCE_MODEL_UNAVAILABLE: no compiled rig is loaded.';
- const painting=el('reference-content').querySelector<HTMLImageElement>('img');
- if(referenceInput.state!=='loaded'||!painting?.naturalWidth)return 'RIG_DIFFERENCE_REFERENCE_UNAVAILABLE: select a loaded original painting image.';
- try{rigRestCanvas(assets,{width:painting.naturalWidth,height:painting.naturalHeight});}catch{return 'RIG_DIFFERENCE_NATIVE_SCALE: original painting and declared rig canvas must align at native scale.';}
- return rigDifferenceFailure;
-}
-/** Restore the compiled view without carrying image-space zoom, hidden layers or diagnostic pixels into capture. */
-function leaveRigDifference():void {
- const previous=rigDifference;if(!previous)return;rigDifference=null;
- partsCanvas.remove();for(const [node,hidden]of previous.hidden)node.hidden=hidden;
- viewport.cancelFit();Object.assign(viewport.state,previous.camera);viewport.state.cameraFrames={};viewport.state.cameraLayout='';
- text('rig-label',previous.label);
-}
-function layoutEligibility(){return singleEligibility({rig:rigInput,reference:referenceInput,requested:view});}
-/** Unavailable layouts stay visible but disabled with their named reason; no placeholder pane stands in for a missing input. */
-function renderLayout():void {
- if(paired){renderOrderedLayout();return;}
- el('play').hidden=selectedInspector(screenDom)!=='playback';
- if(checkpointPair){
-  const {mode,pair}=checkpointPair;
-  effectiveView=mode==='compare'?'compare':'reference';
-  el('reference-pane').hidden=false;el('rig-pane').hidden=mode!=='compare';
-  controls.setMode(mode);controls.setDisabled('difference',checkpointDifferenceReason(pair));
-  text('layout-state',checkpointPairLabels[mode]);
-  fitCamera();return;
- }
- if(controls.viewModeIds.includes('previous-version')&&renderPreviousBuildLayout())return;
- if(rigDifference&&(rigDifferenceReason()||rigDifference.assets!==assets||rigDifference.painting!==el('reference-content').querySelector('img')))leaveRigDifference();
- const state=layoutEligibility();effectiveView=state.effective;
- for(const id of controls.viewModeIds)if(id!=='difference'&&id!=='previous-version')controls.setDisabled(id,state.reasons[id as SingleLayout]??null);
- if(activeInterviewImages)controls.setMode('interview-image-'+activeInterviewImages.indexOf(activeInterviewImage!));
- else controls.setMode(rigDifference||partsSubject?.comparison().mode==='difference'?'difference':state.effective,state.effective??state.requested);
- if(partsSubject){
-  const previousAvailable=partsSubject.previousDraftAvailable(),comparison=partsSubject.comparison();
-  const available=partsSubject.differenceAvailable()&&rigInput.state==='loaded'&&(previousAvailable||referenceInput.state==='loaded');
-  controls.setDisabled('difference',available?null:tr('PARTS_DIFFERENCE_UNAVAILABLE: missing painting_in_rig declaration or painting_in_rig.json sidecar and its bound operand.'));
-  if(comparison.mode==='difference')controls.setMode('difference');
-  const operand=screenRoot.querySelector<HTMLSelectElement>('#parts-difference-operand');
-  if(operand){
-   operand.parentElement!.hidden=!!activeInterviewImages||!previousAvailable||comparison.mode!=='difference';
-   operand.value=comparison.mode==='difference'?comparison.operand??'painting':'painting';
-   operand.title=operand.selectedOptions[0]?.title??'';
-  }
- }
- if(!partsSubject){controls.setDisabled('difference',tr(rigDifferenceReason()??'')||null);if(rigDifference)controls.setMode('difference');}
- el('reference-pane').hidden=state.effective!=='compare'&&state.effective!=='reference';el('rig-pane').hidden=state.effective!=='compare'&&state.effective!=='rig';
- const shown={compare:'Side by side',reference:'Reference only',rig:'Rig only'};
- text('layout-state',state.effective===null?`No input rendered · ${state.reasons.compare??''}`:state.effective===state.requested?shown[state.effective]:`${shown[state.effective]} · ${shown[state.requested]} unavailable: ${state.reasons[state.requested]??''}`);
- fitCamera();
-}
-function renderPreviousBuildLayout():boolean {
- const ready=rigInput.state==='loaded';
- controls.setDisabled('previous-version',ready?null:tr(layoutEligibility().reasons.rig??''));
- if(!ready||!previousBuildView?.active())return false;
- effectiveView='compare';
- el('reference-pane').hidden=el('rig-pane').hidden=false;
- controls.setMode('previous-version');
- text('layout-state','Previous version');
- fitCamera();
- return true;
-}
-function setReferenceInput(value:InputState):void {const leaving=referenceInput.state==='out-of-domain'&&value.state!=='out-of-domain';referenceInput=value;if(value.state==='out-of-domain')message(`REFERENCE_OUT_OF_DOMAIN: ${value.reason}. The reference was not clamped.`,true);else if(leaving)message('Reference back in its domain at the held time.');renderLayout();}
-/** A video counts only after `seeked` at the held time with a decoded frame (readyState >= 2). */
-function holdVideoReference(media:HTMLVideoElement,generation:number):void {
- if(referenceInput.state==='failed')return;
- const next=videoReferenceAt(time,media.duration);
- if(next.state!=='pending'){if(referenceInput.state!==next.state||next.state!=='out-of-domain')setReferenceInput(next);return;}
- if(referenceInput.state==='loaded'){media.currentTime=time;return;}
- const held=time,current=()=>generation===referenceGeneration&&media===video&&referenceInput.state==='pending'&&time===held;
- media.addEventListener('seeked',()=>{if(!current())return;const done=()=>{if(current()&&media.readyState>=2)setReferenceInput({state:'loaded'});};if(media.readyState>=2)done();else for(const event of ['loadeddata','canplay'])media.addEventListener(event,done,{once:true});},{once:true});
- if(referenceInput.state!=='pending')setReferenceInput({state:'pending'});media.currentTime=held;
-}
+function chooseInspectionView(id:string):Promise<void> {return presentChooseInspectionView(stage, id);}
+function leaveRigDifference():void {return presentLeaveRigDifference(stage);}
+function layoutEligibility() {return presentLayoutEligibility(stage);}
+function renderLayout():void {return presentRenderLayout(stage);}
+function setReferenceInput(value:InputState):void {return presentSetReferenceInput(stage, value);}
+function holdVideoReference(media:HTMLVideoElement,generation:number):void {return presentHoldVideoReference(stage, media, generation);}
 
-function svgNode(tag: string, attrs: Record<string, string | number>, parent: SVGElement): SVGElement {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, String(value))); parent.append(node); return node;
-}
+function renderSequenceFrame():void {return presentRenderSequenceFrame(stage);}
 
-function readPose(value: unknown): PoseReference {
-  if (!value || typeof value !== 'object') throw new Error('Pose reference: expected object');
-  const pose = value as Partial<PoseReference>;
-  if (pose.schema !== 'rig-review-pose/1' || pose.coordinateSystem !== 'image-pixels-y-down' || !Number.isFinite(pose.width) || !Number.isFinite(pose.height) || !(pose.width! > 0) || !(pose.height! > 0) || !Array.isArray(pose.joints)) throw new Error('Pose reference: expected rig-review-pose/1 with positive dimensions');
-  const ids = new Set<string>();
-  for (const joint of pose.joints) {
-    if (!joint || typeof joint.id !== 'string' || !joint.id || ids.has(joint.id) || !Number.isFinite(joint.x) || !Number.isFinite(joint.y)) throw new Error('Pose reference: joints require unique IDs and finite x/y');
-    ids.add(joint.id);
-  }
-  for (const joint of pose.joints) if (joint.parent && !ids.has(joint.parent)) throw new Error(`Pose reference: unknown parent ${joint.parent}`);
-  return pose as PoseReference;
-}
-
-function readSequence(value: unknown): PoseSequence | null {
-  if (!value || typeof value !== 'object' || !('spec' in value) || value.spec !== 'rig-pose-sequence/1') return null;
-  const pose = value as Partial<PoseSequence>;
-  if (pose.space?.units !== 'picture-px' || pose.space.origin !== 'top-left' || pose.space.y !== 'down' || !(pose.width! > 0) || !(pose.height! > 0) || !Number.isFinite(pose.width) || !Number.isFinite(pose.height) || !Array.isArray(pose.frames) || !pose.frames.length) throw new Error('rig-pose-sequence/1: expected picture-px, top-left, y-down and nonempty frames');
-  let previous = -Infinity;
-  for (const frame of pose.frames) {
-    if (!frame || !Number.isFinite(frame.t) || frame.t <= previous || !Array.isArray(frame.people)) throw new Error('rig-pose-sequence/1: frame times must strictly increase');
-    previous = frame.t; const ids = new Set<string>();
-    for (const person of frame.people) {
-      if (!person || typeof person.id !== 'string' || ids.has(person.id) || !person.joints || typeof person.joints !== 'object') throw new Error('rig-pose-sequence/1: each person needs a unique id and joints');
-      ids.add(person.id);
-      for (const joint of Object.values(person.joints)) {
-        if (!joint || !['observed', 'occluded', 'missing', 'inferred'].includes(joint.state)) throw new Error('rig-pose-sequence/1: unknown joint state');
-        if (joint.state !== 'missing' && (!Array.isArray(joint.at) || joint.at.length !== 2 || !joint.at.every(Number.isFinite))) throw new Error('rig-pose-sequence/1: located joints require finite at[x,y]');
-        if (joint.score !== undefined && !Number.isFinite(joint.score)) throw new Error('rig-pose-sequence/1: score must be finite');
-      }
-    }
-  }
-  return pose as PoseSequence;
-}
-
-function renderSequenceFrame(): void {
-  if (!sequence || !sequenceSvg) return;
-  const target = sequence.frames[0]!.t + time;
-  let lo = 0, hi = sequence.frames.length - 1;
-  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (sequence.frames[mid]!.t <= target) lo = mid; else hi = mid - 1; }
-  if (lo === lastPoseFrame) return;
-  lastPoseFrame = lo; sequenceSvg.replaceChildren();
-  const frame = sequence.frames[lo]!, person = frame.people.find(item => item.id === selectedPerson);
-  text('reference-label', `Input pose · ${selectedPerson || 'No person selected'} · t ${frame.t.toFixed(3)} s`);
-  if (!person) { el('reference-empty').hidden = false; text('reference-empty', selectedPerson ? 'The selected person is absent from this frame.' : 'Select a person.'); return; }
-  el('reference-empty').hidden = true;
-  const pairs = [['nose', 'neck'], ['neck', 'r_shoulder'], ['r_shoulder', 'r_elbow'], ['r_elbow', 'r_wrist'], ['neck', 'l_shoulder'], ['l_shoulder', 'l_elbow'], ['l_elbow', 'l_wrist'], ['neck', 'r_hip'], ['r_hip', 'r_knee'], ['r_knee', 'r_ankle'], ['neck', 'l_hip'], ['l_hip', 'l_knee'], ['l_knee', 'l_ankle']];
-  for (const [a, b] of pairs) { const from = person.joints[a!], to = person.joints[b!]; if (from?.at && to?.at && from.state !== 'missing' && to.state !== 'missing') svgNode('line', { x1: from.at[0], y1: from.at[1], x2: to.at[0], y2: to.at[1], stroke: '#b2deca', 'stroke-width': 2, 'stroke-dasharray': from.state === 'observed' && to.state === 'observed' ? 'none' : '5 4' }, sequenceSvg); }
-  for (const [name, joint] of Object.entries(person.joints)) { if (!joint.at || joint.state === 'missing') continue; const dot = svgNode('circle', { cx: joint.at[0], cy: joint.at[1], r: 4, fill: joint.state === 'observed' ? '#c6e6d7' : '#294535', stroke: '#c6e6d7', 'stroke-width': 1.5 }, sequenceSvg); const title = document.createElementNS(sequenceSvg.namespaceURI, 'title'); title.textContent = `${name}: ${joint.state}${joint.score === undefined ? '' : ` · score ${joint.score}`}`; dot.append(title); }
-}
-
-async function showReference(id: string, bound?:{name:string;src:string}): Promise<void> {
-  if(checkpointPair)return;
-  rigDifferenceFailure=null;leaveRigDifference();
-  const generation = ++referenceGeneration;
-  video?.pause(); video = null;controlledVideoSample=null;delete viewport.state.cameraFrames.reference; viewport.state.referenceCenter=null; referenceSize = null; sequence = null; sequenceSvg = null; selectedPerson=''; lastPoseFrame = -1; el('person-control').hidden = true;
-  const content = el('reference-content'); content.replaceChildren();
-  const reference = bound?{id:'',label:bound.name,type:'image' as const,path:''}:data.manifest.references.find(item => item.id === id);
-  el('reference-empty').hidden = false;setReferenceInput(reference?{state:'pending'}:{state:'absent'});
-  if(bound)viewport.requestFit();
-  if (!reference) { text('reference-empty', 'No reference supplied.'); text('reference-info', 'Add image, video or input-pose references to the package.'); return; }
-  text('reference-label', reference.label + (reference.type === 'pose' ? ' · Static input pose' : ' · Reference'));
-  text('reference-empty', 'Loading reference…');
-  text('reference-info', `${reference.type} · ${bound?bound.name:data.sourcePainting?.id === reference.id ? data.sourcePainting.path : reference.path}`);
- const fail = (reason='reference could not render') => { if (disposed||generation !== referenceGeneration) return; setReferenceInput({state:'failed',reason}); el('reference-empty').hidden = false; text('reference-empty', 'Could not open the reference. Check the package files.'); };
-  try {
-    if (reference.type === 'pose') {
-      const response = await fetch(referenceUrl(reference),managed?{signal:lifecycle.signal}:undefined); if (!response.ok) throw new Error(`Pose reference HTTP ${response.status}`);
-      const value: unknown = await response.json(); await waitForActive(); if (generation !== referenceGeneration) return;
-      const canonical = readSequence(value);
-      if (canonical) {
-        sequence = canonical; referenceSize = { width: canonical.width, height: canonical.height };
-        sequenceSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); sequenceSvg.setAttribute('width', String(canonical.width)); sequenceSvg.setAttribute('height', String(canonical.height)); sequenceSvg.setAttribute('viewBox', `0 0 ${canonical.width} ${canonical.height}`); sequenceSvg.setAttribute('role', 'img'); sequenceSvg.setAttribute('aria-label', 'Original input pose sequence · joint states and confidence preserved');
-        content.append(sequenceSvg); const people = [...new Set(canonical.frames.flatMap(frame => frame.people.map(person => person.id)))];
-        select('person-select').replaceChildren(); if (people.length !== 1) select('person-select').append(option('', 'Select person')); for (const id of people) select('person-select').append(option(id, id)); selectedPerson = people.length === 1 ? people[0]! : ''; select('person-select').value = selectedPerson; el('person-control').hidden = false;
-        if (!player) duration = canonical.frames[canonical.frames.length - 1]!.t - canonical.frames[0]!.t;
-        text('reference-info', `${reference.path} · picture-px / top-left / y↓ · ${canonical.frames.length} frames${canonical.camera ? ' · Camera metadata preserved (normalization is not applied twice)' : ''}`);
-        renderSequenceFrame(); setReferenceInput({state:'loaded'}); renderTransport(); return;
-      }
-      const pose = readPose(value);
-      referenceSize = { width: pose.width, height: pose.height };
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('width', String(pose.width)); svg.setAttribute('height', String(pose.height)); svg.setAttribute('viewBox', `0 0 ${pose.width} ${pose.height}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', reference.label + ' · Unmodified static input pose');
-      const byId = new Map(pose.joints.map(joint => [joint.id, joint]));
-      for (const joint of pose.joints) {
-        if (joint.parent) { const parent = byId.get(joint.parent)!; svgNode('line', { x1: parent.x, y1: parent.y, x2: joint.x, y2: joint.y, stroke: '#b2deca', 'stroke-width': 2 }, svg); }
-        const dot = svgNode('circle', { cx: joint.x, cy: joint.y, r: 4, fill: '#203d31', stroke: '#caead9', 'stroke-width': 1.5 }, svg);
-        const title = document.createElementNS(svg.namespaceURI, 'title'); title.textContent = joint.id; dot.append(title);
-      }
-      content.append(svg); el('reference-empty').hidden = true; setReferenceInput({state:'loaded'});
-    } else if (reference.type === 'image') {
-      const image = new Image(); image.draggable=false; image.alt = reference.label; image.onload = () => { if (generation !== referenceGeneration) return; referenceSize = { width: image.naturalWidth, height: image.naturalHeight }; image.width = image.naturalWidth; image.height = image.naturalHeight; el('reference-empty').hidden = true; fitCamera(); }; await new Promise<void>((resolve,reject)=>{const loaded=image.onload;const timer=setTimeout(()=>reject(new Error('Reference image load timed out')),10000);image.onload=event=>{clearTimeout(timer);if(typeof loaded==='function')loaded.call(image,event);resolve();};image.onerror=()=>{clearTimeout(timer);fail();reject(new Error('Reference image load failed'));};image.src=bound?.src??referenceUrl(reference);content.append(image);});
-      await image.decode(); await waitForActive(); if (generation !== referenceGeneration) return;
-      if (!image.naturalWidth || !image.naturalHeight) throw new Error('Reference image has no renderable pixels'); setReferenceInput({state:'loaded'});
-    } else {
-      const media = document.createElement('video'); media.controls = true; media.muted = true; media.preload = 'metadata'; media.playsInline = true;
-      media.onloadedmetadata = () => { if (generation !== referenceGeneration) return; referenceSize = { width: media.videoWidth, height: media.videoHeight }; media.width = media.videoWidth; media.height = media.videoHeight; if (Number.isFinite(media.duration) && !player) duration = media.duration; el('reference-empty').hidden = true; holdVideoReference(media, generation); fitCamera(); renderTransport(); };
-      media.onerror = () => fail('reference video could not be decoded'); media.src = referenceUrl(reference); video = media; content.append(media);
-    }
-  } catch (error) { fail(errorText(error)); message(errorText(error), true); }
-}
+function showReference(id:string,bound?:{name:string;src:string}):Promise<void> {return presentShowReference(stage, id, bound);}
 
 function renderTransport(): void {
  if(paired)return;
@@ -1030,19 +801,8 @@ function drawRig(action:()=>void,previousFrame?:'seek'|((view:NonNullable<typeof
  finally{inDrawRig=false;}
 }
 
-function paintAuthoredRig(drawn:NonNullable<typeof drawnSceneCamera>,pose:PosedFrame):void {
- const {frame,canvas,player:current}=drawn;
- renderSceneCameraFrame(current.renderer as CanvasRenderer,pose,frame);
- // The integer backing is scaled to the exact authored output. Pane navigation lives on rig-root.
- canvas.style.transform=`scale(${frame.output.width/canvas.width},${frame.output.height/canvas.height})`;
- canvas.style.visibility='';
- drawn.pose=pose;
-}
 
-function drawPlayer(current:RigPlayer):void {
- const track=selectedSceneCamera();
- if(!track||current.current!==track.animation)current.draw();
-}
+function drawPlayer(current:RigPlayer):void {return presentDrawPlayer(stage, current);}
 
 function candidateTake(name:string):DirectionInspection['take']|undefined {
  const direction=data?.direction;
@@ -1513,16 +1273,11 @@ function bind(): void {
   // A discarded local draft restores the form after its button's own handler; re-read the tool then.
   for (const id of ['draft-recovery', 'review-draft-recovery']) el(id).addEventListener('click', () => { renderChest(); restoreEnvironment(); physicsPanel?.restore(); bonesPanel?.restore(); cutsPanel?.restore(); clothPanel?.restore(); idlePanel?.restore(); rigFieldsPanel?.restore(); syncCorrectionStage(); });
   for (const id of ['strip-scope', ...paired?[]:['strip-reference'], 'strip-format']) select(id).onchange = () => stripStatus('Selection changed. Check the ranges, animation and reference video before downloading.');
-  const angleTool = el<HTMLButtonElement>('motion-tools').querySelector<HTMLButtonElement>('[data-proposal="angle"]')!;
-  angleTool.onclick = () => { if (!input('axis-value').disabled) { showInspector('playback'); chooseAxis(); } };
-  select('reference-select').onchange = () => { void showReference(select('reference-select').value); };
-  select('person-select').onchange = () => { selectedPerson = select('person-select').value; lastPoseFrame = -1; renderSequenceFrame(); };
+  bindRigReferenceControls(stage);
   const transportControls=rigTransportControls({input,select,button,play:button('play'),text,playing:()=>playing,animation:()=>animation,chooseAnimation,
    playPreview,pause,seek,seekFrame,audioPlaying,stopAudio,syncPlayerLoop,renderIdle,canRepeatIdle});
   transportControls.bindAnimation();
-  select('part-set').onchange = () => { try { if(!player)return;player.setSet(select('part-set').value || null);drawRig(()=>drawPlayer(player!));fitCamera(); } catch (error) {text('renderer-state',rendererStatus(null,'failed').label); message(errorText(error), true); } };
-  select('axis-select').onchange = chooseAxis; input('axis-value').oninput = applyAxis;
-  viewDisposers.push(viewport.bindControls(unitScaleMessage));
+  bindRigSubjectControls(stage,()=>rendererStatus(null,'failed').label);
   transportControls.bindTime();reportView.bind();
   // Saved browser defaults seed a new inspection; explicit links and source drafts restore over them.
   directionPanel=bindDirectionPanel(el('stage-layout'),()=>{
@@ -1580,12 +1335,7 @@ function bind(): void {
    retargetPanel:bind=>retargetPanel=bind({el,editContext,apply:body=>applyRetarget(body),reset:()=>{void resetRebuild(stageWorld());},seek:seekReading}),
    requirementsPanel:bind=>requirementsPanel=bind({el,editContext,check:runRequirements,seek:seekReading,animation:()=>animation,slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,hash:sha256Hex}),
   });
-  const carry=paired?(target:CameraTarget)=>target==='reference'?undefined:{threshold:CLICK_SLOP_PX,move:(dx:number,dy:number)=>{
-   for(const side of ['a','b'] as const){const impulse=dragImpulse(dx,dy,pairScales[side]);if(impulse)pairPlayers[side]?.moved(impulse);}
-  }}:rigPanCarry({player:()=>player},viewport.state,()=>drawnSceneCamera?.frame.zoom??1);
-  viewDisposers.push(viewport.bindNavigation(carry,panOnly=>isActive()&&(!comments?.active()||!!panOnly)));
-  for(const [id,key] of [['layer-images','images'],['layer-mesh','mesh'],['layer-bones','bones']] as const)input(id).onchange=()=>{layers[key]=input(id).checked;redrawOverlay(false);};
-  viewDisposers.push(bindLayerShortcuts(shortcutDom));describeLayerToggles(screenDom,el('layer-state').textContent??'');
+  bindRigNavigation(stage);
   transportControls.bindRepeat();environmentPanel.bind();
   bindCommentDetailFocus(el,pause);
   bindInspector();
@@ -1755,42 +1505,9 @@ async function startParts(opened:PartsSubjectEntry,saved:PartsSubjectSession,wri
  renderPartsProvenance();viewDisposers.push(onScreenLanguage(renderPartsProvenance));
  renderPartsCommentSource(screenDom,text,subject);
  disablePartsInspectorBlocks(screenDom,unavailable);
- for(const tool of screenDom.querySelectorAll<HTMLButtonElement>('[data-workspace-view-tools] button')){tool.hidden=false;tool.disabled=true;setSourceAttribute(tool,'title',unavailable);}
- input('layer-images').disabled=false;input('layer-mesh').disabled=!subject.items.some(item=>item.mesh);input('layer-bones').disabled=true;
- describeLayerToggles(screenDom,unavailable);
- for(const [id,key]of [['layer-images','images'],['layer-mesh','mesh']]as const)input(id).onchange=()=>{layers[key]=input(id).checked;partsSubject?.redraw();};
- const overlay=panelMake('input',{id:'parts-overlay',type:'checkbox',disabled:!subject.painting}),opacity=panelMake('input',{id:'parts-opacity',type:'range',min:'0',max:'1',step:'0.001',value:'0.5',disabled:!subject.painting});
- const overlayLabel=panelMake('label',{},overlay,tr('Overlay')),opacityLabel=panelMake('label',{},tr('Part opacity'),opacity);
- if(!subject.painting)for(const node of [overlayLabel,opacityLabel])setSourceAttribute(node,'title','PARTS_REFERENCE_UNAVAILABLE: supply --painting to compare the original painting');
- secondaryToolbar.append(overlayLabel,opacityLabel);
- const previousDraft=subject.previousDraft;
- if(previousDraft){
-  const paintingOption=option('painting',''),previousOption=option('previous-draft','');
-  paintingOption.disabled=!partsSubject.paintingDifferenceAvailable();
-  previousOption.title=`${previousDraft.id} · ${previousDraft.revision}`;
-  const operand=panelMake('select',{id:'parts-difference-operand',translate:false},paintingOption,previousOption);
-  const label=panelMake('label',{id:'parts-difference-operand-label',hidden:true},tr('Compare with'),operand);
-  const localizeOptions=()=>{
-   paintingOption.textContent=t('Original painting');
-   previousOption.textContent=t('Previous draft · {0}',[previousDraft.id]);
-  };
-  localizeOptions();viewDisposers.push(onScreenLanguage(localizeOptions));
-  operand.onchange=()=>{
-   const bound=partsSubject;
-   if(!bound||label.hidden)return;
-   void bound.setComparison('difference',operand.value==='previous-draft'?'previous-draft':'painting')
-    .then(drawn=>{if(!drawn&&partsSubject===bound)renderLayout();});
-  };
-  secondaryToolbar.append(label);
- }
- overlay.onchange=()=>{partsSubject?.setComparison(overlay.checked?'overlay':'part');if(overlay.checked){view='rig';renderLayout();}};
- opacity.oninput=()=>partsSubject?.opacity(Number(opacity.value));
- controls.setDisabled('difference',partsSubject.differenceAvailable()?null:tr('PARTS_DIFFERENCE_UNAVAILABLE: missing painting_in_rig declaration or painting_in_rig.json sidecar and its bound operand.'));
- const reference=select('reference-select');reference.replaceChildren(option('',subject.painting?'Original painting':'No references supplied'));reference.disabled=true;
- el('package-context').removeAttribute('open');el('reference-empty').hidden=!!subject.painting;el('rig-overlay').hidden=true;
+ const {overlay,opacity}=bindPartsViewControls(stage,subject,unavailable,secondaryToolbar);
  const state=rigInspector.actBar;state.setSaveState({kind:actReadOnly?'read-only':'unsaved',text:actReadOnly??'Not submitted'});
- viewDisposers.push(viewport.bindControls(unitScaleMessage),viewport.bindNavigation(undefined,()=>isActive()&&!el('stage-layout').getAttribute('aria-busy')?.includes('true')),bindLayerShortcuts(shortcutDom));
- const resize=viewport.observeResize();viewDisposers.push(()=>resize.disconnect());
+ bindPartsNavigation(stage);
  if(!host)renderPendingSubjects([]);
  viewport.requestFit();await partsSubject.ready();await waitForActive();text('dirty','Not submitted');message(actReadOnly??(host?.ownerActAccess?'Not submitted':'Parts ready. Source files remain unchanged.'),false,!!host?.ownerActAccess&&!actReadOnly);referenceInput=subject.painting?{state:'loaded'}:{state:'absent'};renderLayout();
  setupPartsPersistence=async()=>{
@@ -1862,8 +1579,8 @@ async function startRecord(interview?:InterviewSubjectEntry):Promise<void> {
 }
 /** #1041 B: checkpoint, signoff and plan-approval forms are retired (#1227, #1229, #1230); record comments stay in Comments. */
 let hostAttached=false;
-let activeInterviewImages:readonly {name:string;src:string;path?:string;sha256?:string}[]|null=null;
-let activeInterviewImage:{name:string;src:string;path?:string;sha256?:string}|null=null;
+let activeInterviewImages:readonly RecordPicture[]|null=null;
+let activeInterviewImage:RecordPicture|null=null;
 let releaseInterview:(()=>void)|null=null;
 
 /** Publication and source bind native comment drafts independently of inspection navigation. */
@@ -2074,141 +1791,14 @@ function recordCommentsChanged():void {
  renderDraftState();
 }
 /** Comments remain native rows (#992); checkpoint pairs take the reference viewport (#1229). */
-function checkpointDifferenceReason({before,after}:CheckpointPairView):string|null {
- return before.image.naturalWidth!==after.image.naturalWidth||before.image.naturalHeight!==after.image.naturalHeight
-  ?tr(nativeDifferenceAlignment):null;
-}
 
-async function showCheckpointPair(mode:CheckpointPairMode):Promise<void> {
- const state=checkpointPair;if(!state)return;
- if(mode==='difference'&&checkpointDifferenceReason(state.pair)){renderLayout();return;}
- const {pair}=state,generation=++state.generation;
- state.requestedMode=mode;
- let pixels:HTMLCanvasElement|undefined;
- if(mode==='difference'){
-  try{
-   pixels=await (state.difference??=fetch(pair.differenceUrl,{signal:lifecycle.signal}).then(async response=>{
-    if(!response.ok)throw new Error((await response.json()).error.message);
-    const image=await loadViewportImage(response),canvas=document.createElement('canvas');
-    canvas.id='checkpoint-difference-canvas';canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
-    canvas.getContext('2d')!.drawImage(image,0,0);return canvas;
-   }));
-  }catch(error){
-   state.difference=null;
-   if(checkpointPair===state&&generation===state.generation){
-    state.requestedMode=state.mode;message(errorText(error),true);renderLayout();
-   }
-   return;
-  }
- }
- if(checkpointPair!==state||generation!==state.generation)return;
- state.mode=mode;
- const image=mode==='before'||mode==='compare'?pair.before.image:pair.after.image;
- el('reference-content').replaceChildren(pixels??image);
- if(mode==='compare'&&pair.after.image.parentElement!==el('rig-root'))el('rig-root').append(pair.after.image);
- else if(mode!=='compare'&&pair.after.image.parentElement===el('rig-root'))pair.after.image.remove();
- const label=checkpointPairLabels[mode==='compare'?'before':mode];
- text('reference-label',label);setSourceAttribute(el('reference-pane'),'aria-label',label);
- viewport.state.activeCamera='reference';viewport.state.cameraFrames={};viewport.state.cameraLayout='';
- viewport.requestFit();renderLayout();
- // Allocate the new menu and fitted readout in the first mount's task, before paint.
- if(generation===1&&mode!=='difference')workspace?.layoutNow();
- comments?.refresh();
-}
+function showCheckpointPair(mode:CheckpointPairMode):Promise<void> {return presentShowCheckpointPair(stage, mode);}
 
-async function syncCheckpointPair(keepReplay=true,mode:CheckpointPairMode='after'):Promise<void> {
- const pair=host?.record?host.checkpointPair?.():undefined;
- if(keepReplay&&checkpointPair?.replayFor===(pair??null))return;
- if(pair===checkpointPair?.pair){
-  if(checkpointPair?.replayFor!==undefined){checkpointPair.replayFor=undefined;comments?.refresh();}
-  return;
- }
- const nextMode=pair&&mode==='difference'&&checkpointDifferenceReason(pair)?'after':mode;
- if(mountCheckpointPair(pair,nextMode))await showCheckpointPair(nextMode);
-}
+function syncCheckpointPair(keepReplay?:boolean,mode?:CheckpointPairMode):Promise<void> {return presentSyncCheckpointPair(stage, keepReplay, mode);}
 
-function mountCheckpointPair(pair:CheckpointPairView|undefined,mode:CheckpointPairMode='after'):boolean {
- const hadPair=!!checkpointPair;checkpointPair?.release();
- if(!pair){if(hadPair)syncQuestionImage();return false;}
- releaseInterview?.();releaseInterview=null;
- leavePreviousBuild();leaveRigDifference();pause();++referenceGeneration;
- const bookmark=inspectionBookmark(),camera=structuredClone(viewport.state),content=el('reference-content'),nodes=[...content.childNodes];
- const hidden=[...el('rig-root').children,...el('rig-viewport').children,el('reference-empty')]
-  .filter((node):node is HTMLElement=>node instanceof HTMLElement&&node!==el('rig-root')&&!node.classList.contains('stage-comment-layer'))
-  .map(node=>({node,value:node.hidden}));
- const labels=['reference-label','rig-label'].map(id=>({id,value:sourceTextContent(el(id))}));
- const paneLabels=['reference-pane','rig-pane'].map(id=>({id,value:sourceAttribute(el(id),'aria-label')??''}));
- for(const {node}of hidden)node.hidden=true;
- for(const {image}of [pair.before,pair.after]){image.draggable=false;image.width=image.naturalWidth;image.height=image.naturalHeight;}
- const disabled=new Map(controls.zoomButtons.concat(controls.nativeOne!).map(button=>[button,button.disabled]));
- for(const button of disabled.keys())button.disabled=false;
- const bindings=button('zoom-in').onclick?[]:[viewport.bindControls(unitScaleMessage),viewport.bindNavigation()];
- const modes=Object.entries(checkpointPairLabels).map(([id,labelKey])=>({id,labelKey,pressed:id===mode}));
- const recordPairs=host?.selectCheckpointPair?host.checkpointPairs:undefined;
- const groups:ViewSwitchGroup[]=[{modes}];
- if(recordPairs&&recordPairs.size>1)groups.push({keepSummary:true,modes:[...recordPairs.values()].map((candidate,index)=>({
-  id:checkpointPairPrefix+candidate.checkpointId,labelKey:t('Pair {0}',[index+1],'en'),
-  labelSuffix:candidate.checkpointId,pressed:candidate===pair,
- }))});
- const restoreSwitch=controls.replaceViewSwitch({currentMode:mode,groups,reserveSummaryWidth:true,onChange:chooseInspectionView});
- checkpointPair={pair,mode,requestedMode:mode,bookmark,difference:null,generation:0,release:()=>{
-  checkpointPair=null;pair.after.image.remove();content.replaceChildren(...nodes);restoreSwitch();
-  for(const {node,value}of hidden)node.hidden=value;
-  for(const {id,value}of labels)text(id,value);
-  for(const {id,value}of paneLabels)setSourceAttribute(el(id),'aria-label',value);
-  select('reference-select').value=bookmark.selection.reference??'';
-  for(const dispose of bindings)dispose();for(const [button,value]of disabled)button.disabled=value;
-  viewport.cancelFit();Object.assign(viewport.state,camera);if(!disposed){renderLayout();comments?.refresh();}
- }};
- viewport.state.cameraSync=false;text('rig-label','After');setSourceAttribute(el('rig-pane'),'aria-label','After');
- if(mode==='difference'){
-  content.replaceChildren();text('reference-label','Difference');setSourceAttribute(el('reference-pane'),'aria-label','Difference');
-  renderLayout();workspace?.layoutNow();
- }
- if(sourceTextContent(el('message'))==='This request has no picture.')message(sourceTextContent(el('dirty')),false,true);
- return true;
-}
+function mountCheckpointPair(pair:CheckpointPairView|undefined,mode?:CheckpointPairMode):boolean {return presentMountCheckpointPair(stage, pair, mode);}
 
-/** Keep the shared reference viewport bound while a record picture or option image is active. */
-function syncQuestionImage():void {
- if(disposed){releaseInterview?.();releaseInterview=null;return;}
- if(host?.record?.hasPicture&&!hostAttached)return;
- const recordImages=host?.record?.planPicture?[host.record.planPicture]:host?.record?.questionPictures?.flatMap(picture=>picture.src?[{name:picture.name,src:picture.src,path:picture.path,sha256:picture.sha256}]:[]);
- const images=recordImages?.length?recordImages:undefined;
- if(activeInterviewImages&&images?.length===activeInterviewImages.length&&images.every((image,index)=>{
-  const previous=activeInterviewImages![index]!;
-  return previous.name===image.name&&previous.src===image.src;
- })){
-  if(['','This request has no picture.'].includes(sourceTextContent(el('message'))))message(sourceTextContent(el('dirty')),false,true);
-  return;
- }
- releaseInterview?.();releaseInterview=null;
- if(!images?.length)return;
- if(controls.viewModeIds.includes('previous-version'))leavePreviousBuild();
- const previousView=view,previousCamera=structuredClone(viewport.state);viewport.cancelFit();
- const previousReferenceNodes=[...el('reference-content').childNodes],previousReferenceInput=referenceInput,previousReferenceSize=referenceSize;
- const previousMedia={video,controlledVideoSample,sequence,sequenceSvg,selectedPerson,lastPoseFrame};
- const previousLabels=['reference-empty','reference-label','reference-info','person-control'].map(id=>({node:el(id),html:id==='person-control'?undefined:el(id).innerHTML,hidden:el(id).hidden}));
- const disabled=new Map(controls.zoomButtons.concat(controls.nativeOne!).map(button=>[button,button.disabled]));
- for(const button of disabled.keys())button.disabled=false;
- const cameraBindings=button('zoom-in').onclick?[]:[viewport.bindControls(unitScaleMessage),viewport.bindNavigation()];
- activeInterviewImages=images;activeInterviewImage=images[0]!;
- const restore=controls.replaceViewSwitch({currentMode:'interview-image-0',groups:[{modes:images.map((_image,index)=>({id:'interview-image-'+index,labelKey:images.length>1?`Reference ${index+1}`:'Reference',pressed:index===0}))}],onChange:chooseInspectionView});
- viewport.state.cameraSync=false;viewport.state.activeCamera='reference';view='reference';
- releaseInterview=()=>{
-  ++referenceGeneration;activeInterviewImages=null;activeInterviewImage=null;restore();
-  for(const dispose of cameraBindings)dispose();for(const [button,value]of disabled)button.disabled=value;
-  view=previousView;referenceInput=previousReferenceInput;referenceSize=previousReferenceSize;
-  ({video,controlledVideoSample,sequence,sequenceSvg,selectedPerson,lastPoseFrame}=previousMedia);
-  el('reference-content').replaceChildren(...previousReferenceNodes);
-  for(const {node,html,hidden}of previousLabels){if(html!==undefined)node.innerHTML=html;node.hidden=hidden;}
-  viewport.cancelFit();Object.assign(viewport.state,previousCamera,{cameraRestoring:true});
-  if(!disposed){renderLayout();workspace?.refresh();}
-  Object.assign(viewport.state,previousCamera);if(!disposed)fitCamera();
- };
- if(['','This request has no picture.'].includes(sourceTextContent(el('message'))))message(sourceTextContent(el('dirty')),false,true);
- void showReference('',activeInterviewImage);
-}
+function syncQuestionImage():void {return presentSyncQuestionImage(stage);}
 /** Record forms take the record section in the right panel (#1041). */
 function renderRecordForms(_forms:readonly HTMLElement[]):void {
  if((typeof checkpointPair==='undefined'||!checkpointPair)&&typeof syncQuestionImage==='function')syncQuestionImage();
@@ -2329,36 +1919,12 @@ function bindInspector(partsSubject=false):void {
 }
 /** Pause at the held time and reveal the existing act without changing Setup/Animate mode. */
 function openReview():void {if(paired)void pairTransport?.pause(true).catch(error=>message(errorText(error),true));else pause();if(!paired&&!partsOnly)syncCorrectionStage();workspace?.revealCommunication();}
-function unitScaleMessage(target:CameraTarget):void {message(partsOnly||target==='rig'&&selectedSceneCamera()?'1:1':target!=='reference'?'1:1 · one CSS pixel per model coordinate unit.':'1:1 · one CSS pixel per reference grid unit.');}
-function bindReviewDialog():void {select('correction-stage').onchange=syncCorrectionStage;button('native-one').title=tr('One CSS pixel per current pane coordinate unit; synchronized panes retain relative zoom.');}
+function unitScaleMessage(target:CameraTarget):void {return presentUnitScaleMessage(stage, target);}
+function bindReviewDialog():void {select('correction-stage').onchange=syncCorrectionStage;describeNativeScale(button('native-one'));}
 
-/** Rig world → rig-pane pixels for the current camera. */
-function currentAuthoredProjection(){
- const drawn=heldSceneCamera();
- if(!drawn)return null;
- const pane=el('rig-viewport');
- return authoredPaneProjection(pane,drawn.canvas,viewport.state.rigScale,viewport.state.zoom,drawn.frame,drawn.projection);
-}
-function rigProject(authored=currentAuthoredProjection()){
- if(authored)return (x:number,y:number)=>authored.worldToPane({x,y});
- const root=el('rig-root');return (x:number,y:number)=>({x:parseFloat(root.style.left||'0')+x*viewport.state.rigScale,y:parseFloat(root.style.top||'0')-y*viewport.state.rigScale});
-}
-function redrawOverlay(fresh:boolean):void {
- if(managed&&!mayRender())return;
- if(switchingSide)return;
- // Fit and editor notifications inside drawRig are followed by its fresh capture.
- if(rigDifference||!fresh&&inDrawRig)return;
- if(paired)redrawOtherSide(fresh);
- const authored=currentAuthoredProjection();
- animationPanel?.redraw(layers.bones);
- if(!overlays||!player)return;
- const project=rigProject(authored);
- const regions=[...chestRegions(),...(meshPanel?.overlayRegions()??[]),...(cutsPanel?.overlayRegions()??[]),...(clothPanel?.overlayRegions()??[])],circles=[...chestCircles(),...(meshPanel?.overlayCircles()??[])],markers=[...chestMarkers(),...(cutsPanel?.overlayMarkers()??[])];
- const overlayView={project,settings:layers,regions,circles,markers,meshEdit:meshEditor?.overlay(),weights:weightsView?.overlay(),anchors:bonesPanel?.overlay(),clip:authored?.clip};
- const value=fresh?overlays.refresh({...overlayView,player,frame:heldSceneCamera()?.pose??parts?.frame(toolSide()),selectedSlot:parts?.value()?.slot,bones:(activeSetupBones()??[]).map(name=>({name}))}):overlays.redraw(overlayView);
- lastOverlay=value;
- text('layer-state',value.warnings.join(' · ')||'Actual last-drawn mesh edges / bone points');idlePanel?.place(duration);rigFieldsPanel?.place();if(!paired&&!fresh&&value.needsCapture&&!playing&&!seekingControl)drawRig(()=>drawPlayer(player!));
-}
+function currentAuthoredProjection() {return presentCurrentAuthoredProjection(stage);}
+function rigProject() {return presentRigProject(stage);}
+function redrawOverlay(fresh:boolean):void {return presentRedrawOverlay(stage, fresh);}
 /**
  * #346: the player loops exactly when Animate repeats, so a repeating clip wraps inside the track and its physics
  * carries across the seam. Changing the mode reopens the track at the current time, as a seek does.
@@ -3179,7 +2745,7 @@ async function swapRig(modelUrl:string,prefix:string,sha256:string,world:StageWo
  const keepPart=parts?.value()??null,keepStage=assets?.stage;
  const declaresCamera=!!data.manifest.sceneReport;
  const wasAuthored=declaresCamera&&!!selectedSceneCamera();
- const keepFramingBox=rigRaster.active()||wasAuthored?undefined:viewportProvider.geometry('rig')?.box;
+ const keepFramingBox=wasAuthored?undefined:rigFramingBox();
  const keepRigCamera=structuredClone(viewport.paneCamera('rig')),keepReferenceCamera=structuredClone(viewport.paneCamera('reference'));
  const keepAnimation=animation,keepTime=time,wasPlaying=playing,keepSet=select('part-set').disabled?'':select('part-set').value;
  inspectionSourceState='pending';partModel=null;pause();refreshAnimationInspection();
@@ -3849,13 +3415,7 @@ async function refreshPairApplied(side:PairSide):Promise<void> {
 function pairSideData(side:CompareSide):ReviewResponse {
  return {...side,capabilities:{playback:true,modeling:false,motion:false,feedback:true,audio:false}};
 }
-function movePairHandles():void {
- const viewport=el('rig-viewport');
- for(const selector of ['#idle-handles','#rig-fields-stage','.animation-stage-picks']) {
-  const node=screenRoot.querySelector(selector);
-  if(node&&node.parentElement!==viewport)viewport.append(node);
- }
-}
+function movePairHandles():void {return presentMovePairHandles(stage);}
 function captureEditorInputs():ReturnType<typeof captureInputs>{
  const fields={...captureInputs(el('inspector-rig')),...captureInputs(el('inspector-playback'))};
  for(const id of ['scrub','time-input','frame-basis','frame-input','reference-audio','animation-select','rebuild-applied',
@@ -3908,29 +3468,8 @@ function setEditSide(next:PairSide):void {
  setAdjust(pairMode()!=='compare'&&environmentApplied());redrawOverlay(true);pairJobsUI.enter(next);persistence?.save();
 }
 let pairGesture:number|null=null;
-function bindPairFocus():void {
- for(const side of ['a','b'] as const){
-  const pane=el(side+'-pane');
-  const activate=()=>{if(isActive()){setEditSide(side);viewport.activateCamera(side);}};
-  pane.addEventListener('focusin',activate,{capture:true,signal:lifecycle.signal});
-  pane.addEventListener('pointerdown',event=>{
-   if(!comments?.active()&&pairGesture===null){activate();if(editSide===side)pairGesture=event.pointerId;}
-  },{capture:true,signal:lifecycle.signal});
- }
- const end=(event:PointerEvent)=>{if(isActive()&&event.pointerId===pairGesture)queueMicrotask(()=>{pairGesture=null;});};
- for(const name of ['pointerup','pointercancel','lostpointercapture'] as const){
-  window.addEventListener(name,end,{capture:true,signal:lifecycle.signal});
- }
-}
-function renderOrderedLayout():void {
- const state=pairTransport?.eligibility,effective=state?.effective??null,stage=el('stage-layout');
- for(const target of ['reference','a','b'] as const)el(target+'-pane').hidden=!!state&&effective!=='compare'&&effective!==target;
- stage.dataset.panes=effective&&effective!=='compare'?'1':'3';
- stage.dataset.workspaceMode=pairMode();
- controls.setMode(effective==='compare'?'compare':null);
- controls.setDisabled('compare',state?.reasons.compare??null);
- syncStageLayout(stage);fitCamera();
-}
+function bindPairFocus():void {return presentBindPairFocus(stage);}
+function renderOrderedLayout():void {return presentRenderOrderedLayout(stage);}
 let pairWorldActive=false;
 function refreshPairMode():void {
  const mode=pairMode(),transport=pairTransport;
@@ -3956,36 +3495,7 @@ function refreshPairMode():void {
  }
  persistence?.save();
 }
-function pairPaneLabels(trace:CompareTrace|null):void {
- if(!pairData)return;
- const reference=el('reference-label');reference.translate=false;
- reference.textContent=pairData.reference.name+(trace?` · ${trace.reference.toFixed(3)} s`:'');
- const inspectionWord=getLanguage()==='ko'?t('Inspection'):'inspect';
- for(const side of ['a','b'] as const){
-  const label=el(side+'-label'),frame=pairTransport?.frame(side)??null;
-  if(!label.firstElementChild){
-   // The full tooltip mirrors the pane label. Translate only the inspection word.
-   label.setAttribute('translate','no');
-   label.replaceChildren(panelMake('span',{},pairData[side].manifest.title),panelMake('span',{},panelMake('span'),panelMake('span')));
-  }
-  const detail=label.lastElementChild as HTMLSpanElement;
-  detail.hidden=!trace;
-  const inspect=detail.firstElementChild!,suffix=detail.lastElementChild!;
-  const word=trace?` · ${inspectionWord}`:'',position=trace?` · F${frame??'—'} · ${trace[side].toFixed(3)} s`:'';
-  if(inspect.textContent!==word)inspect.textContent=word;
-  if(suffix.textContent!==position)suffix.textContent=position;
-  const title=label.textContent??'';if(label.title!==title)label.title=title;
- }
-}
-function redrawOtherSide(fresh:boolean):void {
- const side=editSide==='a'?'b':'a',overlay=pairOverlays[side],rig=pairPlayers[side];
- if(!overlay||!rig||!pairData)return;
- const root=el(side+'-root'),scale=pairScales[side];
- const project=(x:number,y:number)=>({x:parseFloat(root.style.left||'0')+x*scale,y:parseFloat(root.style.top||'0')-y*scale});
- if(fresh)overlay.refresh({player:rig,frame:parts?.frame(side),selectedSlot:parts?.value()?.side===side?parts.value()?.slot:null,
-  bones:(pairData[side].feedbackCatalog.bones??[]).map(name=>({name})),project,settings:layers});
- else overlay.redraw({project,settings:layers});
-}
+function pairPaneLabels(trace:CompareTrace|null):void {return presentPairPaneLabels(stage, trace);}
 function releasePairThumbnails(side:PairSide):void {
  pairThumbnails[side]?.dispose();
  delete pairThumbnails[side];

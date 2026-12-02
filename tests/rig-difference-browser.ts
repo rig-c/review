@@ -21,7 +21,7 @@ Object.assign(window,{__difference739:{
  difference:()=>{const c=document.getElementById('rig-difference-canvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let red=0;for(let i=0;i<d.length;i+=4)if(d[i]>0&&d[i+1]===0&&d[i+2]===0)red++;return {width:c.width,height:c.height,red};}
 }});
 `;
-const built=await Bun.build({entrypoints:['web/main.ts'],target:'browser',format:'esm',plugins:[{name:'difference-observation',setup(build){build.onLoad({filter:/web\/main\.ts$/},async({path})=>({loader:'ts',contents:instrumentRigMount(await readFile(path,'utf8'),probe)}));}}]});
+const built=await Bun.build({entrypoints:['web/main.ts'],target:'browser',format:'esm',plugins:[{name:'difference-observation',setup(build){build.onLoad({filter:/web\/main\.ts$/},async({path})=>({loader:'ts',contents:"import {captureRigRestStill} from './job-rig-capture.ts';\n"+instrumentRigMount(await readFile(path,'utf8'),probe)}));}}]});
 assert.ok(built.success,JSON.stringify(built.logs));const bundle=built.outputs[0]!;
 async function wait(expression:string,label:string){const end=Date.now()+30000;while(Date.now()<end){if(await page!.evaluate<boolean>(expression))return;await Bun.sleep(50);}throw new Error('RIG_DIFFERENCE_WAIT '+label+' '+await page!.evaluate('document.body.innerText'));}
 async function settle(){await page!.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');}

@@ -1,4 +1,4 @@
-import {takeSample} from '../web/scene-plates.ts';
+import {drawPlayer,takeSample} from '../web/scene-plates.ts';
 import type {DirectionInspection} from '../src/direction-inspection.ts';
 import {expect,test} from 'bun:test';
 import {readFileSync} from 'node:fs';
@@ -10,7 +10,7 @@ import {loadSetupAssets,setupRoot} from './helpers/setup-mesh.ts';
 const main=readFileSync(new URL('../web/main.ts',import.meta.url),'utf8');
 function fragment(start:string,end:string){const a=main.indexOf(start),b=main.indexOf(end,a);expect(a).toBeGreaterThanOrEqual(0);expect(b).toBeGreaterThan(a);return main.slice(a,b);}
 const lifecycle=fragment('function createInspectionPlayer(', 'async function initPlayer(');
-const controls=fragment('function drawPlayer(', 'function stopAudio()');
+const controls=fragment('function candidateTake(', 'function stopAudio()');
 const idle=fragment('function canRepeatIdle(', 'async function playPreview(');
 const setup=fragment(" else if(player){sceneCameraTrack=null;restartSetupPlayer(true);",' if(selection.axis)');
 
@@ -27,6 +27,7 @@ async function screen(visible=true,direction?:DirectionInspection){
   pause(){player.pause();},clipMoved(){},leaveRigDifference(){},renderLayout(){},
   el(id:string){if(id==='rig-root')return root as never;if(!nodes.has(id))nodes.set(id,{hidden:false,value:''});return nodes.get(id)!;},select(id:string){return this.el(id);},
   activeScene:()=>direction,takeSample,boundSceneCamera:()=>null,selectedSceneCamera:()=>null,sceneCameraTrack:null,
+  drawPlayer(current:RigPlayer){drawPlayer(scope,current);},
   clipDuration(name:string){return loaded.assets.animations.find(a=>a.name===name)?.duration??0;},canRepeatIdle(){return scope.repeat;},
   drawRig(action:()=>void){action();drawTimes.push(scope.player.entry(0)?.animationTime??0);parts.present('single');},refreshAnimationInspection(){},renderTransport(){clock.value=String(scope.time);},renderCues(){},renderIdle(){},renderSequenceFrame(){},text(){},message(){},rendererStatus(){return {label:''};},errorText:String};
  const code=new Bun.Transpiler({loader:'ts'}).transformSync(lifecycle+'\n'+controls+'\n'+fragment('async function inspectControlTime(', 'async function decodedControlTime('));

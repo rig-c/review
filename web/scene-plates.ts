@@ -1,6 +1,9 @@
+import {type PosedFrame,CanvasRenderer,type RigPlayer} from '@rig-c/play';
+import {renderSceneCameraFrame} from '@rig-c/play/composed-take';
+import {type RigStageContext,type AuthoredRigFrame} from './rig-stage-context.ts';
+
 import {loadViewportImage} from './parts-viewport-provider.ts';
 import {t} from './i18n.ts';
-import {CanvasRenderer,type RigPlayer} from '@rig-c/play';
 import type {SceneInspection,SceneBox} from '../src/scene-inspection.ts';
 import type {DirectionInspection} from '../src/direction-inspection.ts';
 type Rect = Readonly<{ x: number; y: number; width: number; height: number }>;
@@ -193,4 +196,18 @@ export function bindScenePlates(scene:SceneInspection,images:Map<string,HTMLImag
   renderScenePlates(scratch.getContext('2d')!,{clip:{x:(box.x-raster.x)*sx,y:(raster.y+raster.height-box.y-box.height)*sy,width:box.width*sx,height:box.height*sy},background:plate('background')??null,foreground:plate('foreground'),rigTransform:[1,0,0,1,0,0],drawRig:ctx=>ctx.drawImage(rig,0,0)});
   const ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,width,height);ctx.drawImage(scratch,0,0);
  }};
+}
+
+export function paintAuthoredRig(drawn:AuthoredRigFrame,pose:PosedFrame):void {
+ const {frame,canvas,player:current}=drawn;
+ renderSceneCameraFrame(current.renderer as CanvasRenderer,pose,frame);
+ // The integer backing is scaled to the exact authored output. Pane navigation lives on rig-root.
+ canvas.style.transform=`scale(${frame.output.width/canvas.width},${frame.output.height/canvas.height})`;
+ canvas.style.visibility='';
+ drawn.pose=pose;
+}
+
+export function drawPlayer(stage:Pick<RigStageContext, 'selectedSceneCamera'>, current:RigPlayer):void {
+ const track=stage.selectedSceneCamera();
+ if(!track||current.current!==track.animation)current.draw();
 }

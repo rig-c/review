@@ -8,6 +8,8 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createJobRigScreen} from '../web/job-rig-screen.ts';
 import {rigHost,setRigHost} from '../web/rig-host.ts';
+import {syncQuestionImage} from '../web/reference-pane.ts';
+import type {ReferencePaneContext} from '../web/rig-stage-context.ts';
 import {attachStageCommentList} from '../web/stage-comments.ts';
 import {createJobFormDrafts,createJobFormHelpers,formFor,jobPublicationRoutes,prepareJobForms,prepareJobInspection,type JobFormDependencies} from '../web/job-session.ts';
 import {JOB_API_V3_SCHEMA,jobRawActMediaType,type ActV3,type DisplayPublicationV3,type JobFileIdentity,type PendingAskV3,type RecordSignoffStage,type UISubmissionV3} from '../src/job-contract.ts';
@@ -516,11 +518,11 @@ test('#809 and #1229 checkpoint asks mount no Pass/Fail form on the record scree
  }finally{await h.close();}
 });
 
-test('#839 disposed workspace cannot re-enter the transient image while tabs unregister',async()=>{
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8'),start=source.indexOf('function syncQuestionImage():void {'),end=source.indexOf('/** Record forms take the record section',start);
+test('#839 disposed workspace cannot re-enter the transient image while tabs unregister',()=>{
  let released=0;const scope={disposed:true,releaseInterview:()=>{released++;}};
- const run=new Function('scope',`with(scope){${new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(start,end))};return syncQuestionImage;}`)(scope);
- run();run();expect(released).toBe(1);expect(scope.releaseInterview).toBeNull();
+ const context=scope as unknown as ReferencePaneContext;
+ syncQuestionImage(context);syncQuestionImage(context);
+ expect(released).toBe(1);expect(scope.releaseInterview).toBeNull();
 });
 
 test('#1112 / #1230 a sealed rig question refuses formFor and fresh submissions while exporting the original binding of a historical act', async () => {

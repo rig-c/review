@@ -63,7 +63,9 @@ async function restore(rows: unknown[], planPicture: object | undefined = {...pi
   questionPictures?: readonly {path: string; sha256: string}[]) {
   const {feedbackItemComments, parseStageComment} = await import('../src/stage-comment.ts');
   const main = await Bun.file(new URL('../web/main.ts', import.meta.url)).text();
-  const start = main.indexOf('function restoreRecordComments('), end = main.indexOf('/** Comments remain native rows', start);
+  const start = main.indexOf('function restoreRecordComments('), end = main.indexOf('function recordCommentsChanged(', start);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
   const code = new Bun.Transpiler({loader: 'ts'}).transformSync(main.slice(start, end));
   const messages: [string, boolean][] = [];
   const saved = {publicationId: 'publication', sourceHash: sha('a'), comments: rows};
