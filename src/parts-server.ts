@@ -7,7 +7,8 @@ import { bindLocalServer } from './server.ts';
 import { createLiveLifecycle, LIVE_PATH, type LiveExitInfo, type UpgradableServer } from './live-lifecycle.ts';
 import {preparePartsComment} from './parts-comment-crops.ts';
 import {serveReference} from './reference.ts';
-import {LOCAL_COMMENTS_ROUTE,savePartsComments} from './local-comments.ts';
+import {savePartsComments} from './local-comments.ts';
+import {matchReviewWrite} from './review-route-response.ts';
 import { partsDifference, partsViewJson, exportPartsVerdict, assertPartsUnchanged, assertPartsCanOpen, readVerdict, partsReadRequest, partsMediaBinding, type PartsViewPackage } from './parts-view.ts';
 
 const headers = { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
@@ -86,10 +87,11 @@ export async function startPartsServer(pkg: PartsViewPackage, options: PartsServ
           if (!binding.pinned) return json({ error: 'PARTS_IMAGE_UNBOUND' }, 409);
           return serveReference(req, binding.path, binding.pinned.sha256, headers);
         }
-        if (url.pathname === LOCAL_COMMENTS_ROUTE && req.method === 'POST') {
+        const comments = matchReviewWrite('parts', req, url.pathname);
+        if (comments) {
           if (req.headers.get('origin') !== origin) return json({error:'Same-origin Origin required'},403);
           if (closing) return json({error:'LOCAL_COMMENTS_BUSY'},503);
-          const sending = bodyJson(req, 'LOCAL_COMMENTS_BODY_LIMIT').then(input => savePartsComments(pkg,input,by));
+          const sending = bodyJson(comments.request, 'LOCAL_COMMENTS_BODY_LIMIT').then(input => savePartsComments(pkg,input,by));
           commentSaves.add(sending);
           try { return json(await sending); }
           finally { commentSaves.delete(sending); }

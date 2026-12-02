@@ -22,8 +22,8 @@ import { createEnvironmentCheck, ENVIRONMENT_CHECK_LIMIT, EnvironmentCheckError 
 import { createLiveLifecycle, LIVE_PATH, type LiveExitInfo, type LiveLifecycle, type UpgradableServer } from './live-lifecycle.ts';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { LOCAL_COMMENTS_ROUTE, PACKAGE_COMMENTS_BODY_LIMIT, savePackageComments } from './local-comments.ts';
-import { bodyJson, headers, json, MALFORMED } from './review-route-response.ts';
+import { PACKAGE_COMMENTS_BODY_LIMIT, savePackageComments } from './local-comments.ts';
+import { bodyJson, headers, json, MALFORMED, matchReviewWrite } from './review-route-response.ts';
 
 /** `capability` (open workers and foreground CLI serving) gates every non-GET request; tests may omit it.
  * `cwd` is where the producer is looked for after the package's own directories (review's working directory by default). */
@@ -221,10 +221,11 @@ export async function createReviewRequestContext(p: ReviewPackage | null, option
 
       const controlled=await control?.(req,origin);if(controlled)return controlled;
 
-      if(req.method==='POST'&&path===LOCAL_COMMENTS_ROUTE){
+      const comments = matchReviewWrite('single', req, path);
+      if(comments){
         if(joined?.draft)return json({error:'MODEL_UNAVAILABLE'},409);
         if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-        const input=await bodyJson(req,PACKAGE_COMMENTS_BODY_LIMIT,'LOCAL_COMMENTS_BODY_LIMIT');
+        const input=await bodyJson(comments.request,PACKAGE_COMMENTS_BODY_LIMIT,'LOCAL_COMMENTS_BODY_LIMIT');
         return json(await savePackageComments(p,input,options.stateDir,unchanged,async feedback => {
           await rebuilds.validateApplied(appliedValue(feedback));
         }));

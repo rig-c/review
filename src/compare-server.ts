@@ -17,7 +17,7 @@ import { createBonesCheck } from './bones-check.ts';
 import { createRequirementsCheck } from './requirements-run.ts';
 import { createEnvironmentCheck } from './environment-check.ts';
 import { createLiveLifecycle, LIVE_PATH, type LiveExitInfo, type LiveLifecycle, type UpgradableServer } from './live-lifecycle.ts';
-import { bodyJson, headers, json } from './review-route-response.ts';
+import { bodyJson, headers, json, matchReviewWrite } from './review-route-response.ts';
 import { bindLocalServer, dispatchProducer } from './server.ts';
 
 function serveAsset(req:Request,path:string):Response{
@@ -97,9 +97,10 @@ export async function createCompareRequestContext(p: ComparePackage, options: Co
 
     const controlled=await control?.(req,origin);if(controlled)return controlled;
     options.activity?.();const gate=openGate(req,options.open);if(gate){if(gate.status===200){try{await assertCompareUnchanged(p);}catch{return staleOpenStatus(options.open!);}if(!live.rearmUnopened())return json({error:'Server is closing'},503);}return gate;}
-    if(req.method==='PUT'&&url.pathname==='/api/compare/session'){
+    const sessionWrite = matchReviewWrite('compare', req, url.pathname);
+    if(sessionWrite){
       if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-      return json(await saveCompareSession(p,await bodyJson(req),options.stateDir));
+      return json(await saveCompareSession(p,await bodyJson(sessionWrite.request),options.stateDir));
     }
     if(req.method==='POST'&&url.pathname==='/api/compare/strip'){
       if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);

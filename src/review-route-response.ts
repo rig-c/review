@@ -1,3 +1,19 @@
+import { LOCAL_COMMENTS_ROUTE } from './local-comments.ts';
+
+export const COMPARE_SESSION_ROUTE = '/api/compare/session';
+type ReviewWrite = 'single' | 'parts' | 'compare' | 'job';
+
+export function matchesReviewWrite(operation: ReviewWrite, method: string, path: string): boolean {
+  // The job front selects by suffix so its grouped method/query gate still owns wrong-method requests.
+  if (operation === 'job') return path === 'ui/acts';
+  if (operation === 'compare') return method === 'PUT' && path === COMPARE_SESSION_ROUTE;
+  return (operation === 'single' || operation === 'parts') && method === 'POST' && path === LOCAL_COMMENTS_ROUTE;
+}
+
+export function matchReviewWrite(operation: ReviewWrite, request: Request, path: string) {
+  return matchesReviewWrite(operation, request.method, path) ? { operation, request } : null;
+}
+
 export const headers = {
   'X-Content-Type-Options': 'nosniff',
   'Cache-Control': 'no-store',
