@@ -1,4 +1,24 @@
-import {bindInspectorTabs,panelMake,actionButton,type InspectorTabs,type InspectorTabRow} from './view-controls.ts';
+import {frameAtTime,lastFrame as lastProducerFrame,rigPaneLabel,type transportClock} from '../src/frame-clock.ts';
+import type {ReviewManifest} from '../src/manifest.ts';
+import type {ReportSeeds} from '../src/report.ts';
+import {formatSeconds} from './format-seconds.ts';
+import {bindChestEditor} from './chest-editor.ts';
+import {bindMeshEditor} from './mesh-editor.ts';
+import {bindWeightsView} from './weights-view.ts';
+import {bindBonesPanel} from './bones-panel.ts';
+import {bindCutsPanel} from './cuts-panel.ts';
+import {bindClothPanel} from './cloth-panel.ts';
+import {bindPhysicsPanel} from './physics-panel.ts';
+import {bindMeshPanel} from './mesh-panel.ts';
+import {bindDensityStrip} from './density-strip-panel.ts';
+import {bindIdlePanel} from './idle-panel.ts';
+import {bindRigFieldsPanel} from './rig-fields-panel.ts';
+import {bindReadingsPanel} from './readings-panel.ts';
+import {bindRetargetPanel} from './retarget-panel.ts';
+import {bindRequirementsPanel} from './requirements-panel.ts';
+import {dropNoticeForPanel,type RebuildPanelKind} from '../src/applied-blocks.ts';
+import type {RebuildStatusView} from './rebuild-client.ts';
+import {bindInspectorTabs,panelMake,actionButton,type panelNode,type InspectorTabs,type InspectorTabRow} from './view-controls.ts';
 import {tr,onLanguageChange,setSourceText,setSourceAttribute} from './i18n.ts';
 /** Inspector block row: the sticky row at the top of each Inspector section (index.html `.block-row`) is a WAI-ARIA
  * tablist. Each `role=tab` button owns the `role=tabpanel` block its `aria-controls` names; selecting it shows that
@@ -273,4 +293,182 @@ export function mountActBar(options:ActBarOptions):ActBar {
   if(retry){retry.hidden=!action;if(action)setSourceText(retry,action.label);}
  };
  return {element,refresh,setSaveState,saveState:()=>current&&{...current},dispose(){off();for(const cleanup of cleanups)cleanup();retry?.remove();retry=null;}};
+}
+
+export function mountCompareInspector(app:HTMLElement):void {
+ const panel=panelMake('section',{id:'inspector-compare',hidden:true},panelMake('div',{className:'block-row',hidden:true}));panel.dataset.inspectorPanel='compare';
+ app.querySelector('#inspector-playback')!.after(panel);
+}
+
+export function bindRigInspectorBlocks({
+ root,el,paired,recordHasPicture,hasModel,partsOnly,strip,changed,
+}:{
+ root:Pick<Document,'getElementById'>;el:typeof panelNode;paired:boolean;
+ recordHasPicture?:boolean;hasModel:boolean;partsOnly:boolean;strip:HTMLElement;changed:()=>void;
+}):InspectorBlocks {
+ const available=recordHasPicture!==undefined&&(!recordHasPicture||!hasModel&&!partsOnly)?['feedback']:undefined;
+ return bindInspectorBlocks({root,sections:[el('inspector-rig'),el('inspector-playback')].concat(paired?[el('inspector-compare')]:[]),available,bottom:{strip},changed});
+}
+
+export function disablePartsInspectorBlocks(root:Pick<Document,'querySelectorAll'>,unavailable:string):void {
+ for(const tab of root.querySelectorAll<HTMLButtonElement>('[data-block-target]'))if(!['selected-part','feedback'].includes(tab.dataset.blockTarget??'')){tab.disabled=true;setSourceAttribute(tab,'title',unavailable);}
+}
+
+export function renderRigTransport({
+ input,play,text,time,duration,sourceStart,hasPlayback,
+}:{
+ input:(id:string)=>HTMLInputElement;play:HTMLButtonElement;text:(id:string,value:string)=>void;
+ time:number;duration:number;sourceStart:number|undefined;hasPlayback:boolean;
+}):void {
+  const end = duration > 0 ? ` / ${duration.toFixed(4)}` : '';
+  text('time-label', sourceStart !== undefined ? `Source ${(time + sourceStart).toFixed(4)} ↔ ${time.toFixed(4)}${end} s` : `${time.toFixed(4)}${end} s`);
+  input('scrub').max = String(Math.max(duration, .001)); input('scrub').value = String(time); input('scrub').disabled = duration <= 0;
+  play.disabled = !hasPlayback || duration <= 0;
+}
+
+export function renderRigFrameTransport({
+ el,input,text,active,time,hasPlayer,animation,takeDuration,report,
+}:{
+ el:typeof panelNode;input:(id:string)=>HTMLInputElement;text:(id:string,value:string)=>void;
+ active:(ReturnType<typeof transportClock>&{time:number})|null;time:number;hasPlayer:boolean;animation:string;
+ takeDuration:number|undefined;report:Pick<ReportSeeds,'clock'|'animation'>|null;
+}):void {
+  const clock = active?.clock ?? null;
+  const last = lastProducerFrame(clock), frame = frameAtTime(clock, active?.time??time);
+  text('rig-label', takeDuration !== undefined ? `Take · ${formatSeconds(takeDuration)} s` : rigPaneLabel({ hasPlayer, animation, time, frame }));
+  el('frame-controls').hidden = last === null;
+  if (!clock) { text('frame-label', report?.clock ? report.animation ? 'Frame unknown · report and current clip do not match' : 'Frame unknown · report animation not supplied' : 'rate unknown'); return; }
+  if (last === null) { text('frame-label', 'F? / ? · frame range unknown'); return; }
+  text('frame-label', `F${frame === null ? '?' : frame} / ${last}${frame === null ? ' · Out of range' : ''}`);
+  text('frame-clock-label', (clock.kind === 'uniform' ? `${clock.fps} fps · frame0 ${formatSeconds(clock.frame0)} s` : `frameTimes · ${clock.frameTimes.length} explicit times`) + (active?.source === 'stage' ? " · this build's report" : ''));
+  input('frame-number').max = String(last);
+  if (document.activeElement !== input('frame-number')) input('frame-number').value = frame === null ? '' : String(frame);
+  input('frame-scrub').max = String(last); input('frame-scrub').hidden = frame === null;
+  if (frame !== null) input('frame-scrub').value = String(frame);
+  input('frame-scrub').disabled = last === 0;
+  el('frame-outside').hidden = frame !== null;
+}
+
+
+export function createRigSound({
+ audio,animation,assetUrl,el,input,audioPlaying,message,pause,seek,errorText,
+}:{
+ audio:()=>ReviewManifest['audio'];animation:()=>string;assetUrl:(path:string)=>string;
+ el:typeof panelNode;input:(id:string)=>HTMLInputElement;audioPlaying:Set<HTMLAudioElement>;
+ message:(value:string,error?:boolean)=>void;pause:()=>void;seek:(value:number)=>void;errorText:(error:unknown)=>string;
+}) {
+ async function audition(clipId: string): Promise<void> {
+   const clip = audio().clips.find(item => item.id === clipId); if (!clip) return;
+   const media = new Audio(assetUrl(clip.path)); media.volume = Number(input('audio-volume').value); audioPlaying.add(media);
+   media.onended = () => audioPlaying.delete(media); media.onerror = () => { audioPlaying.delete(media); message(`Could not open audio: ${clip.label ?? clip.id}`, true); };
+   try { await media.play(); } catch (error) { audioPlaying.delete(media); message(`Audio playback was refused: ${errorText(error)}`, true); }
+ }
+
+ function activeCues() { return audio().cues.filter(cue => !cue.animation || cue.animation === animation()); }
+ function renderCues(): void {
+   const area = el('cues'); area.replaceChildren();
+   for (const cue of activeCues()) {
+     const clip = audio().clips.find(item => item.id === cue.clip);
+     const row = document.createElement('div'); row.className = 'cue';
+     const label = document.createElement('span'); label.textContent = `◇ ${cue.id} · ${cue.time.toFixed(2)} s → ${clip?.label ?? cue.clip}`;
+     const jump = actionButton('Go to cue', () => { pause(); seek(cue.time); });
+     const play = actionButton('Audition', () => { void audition(cue.clip); }, !clip);
+     row.append(label, jump, play); area.append(row);
+   }
+   if (!activeCues().length) area.textContent = 'No linked sound cues.';
+   input('sync-audio').disabled = !audio().clips.length;
+ }
+
+ return {audition,activeCues,renderCues};
+}
+
+export function rigTransportControls({
+ input,select,button,play,text,playing,animation,chooseAnimation,playPreview,pause,seek,seekFrame,audioPlaying,stopAudio,
+ syncPlayerLoop,renderIdle,canRepeatIdle,
+}:{
+ input:(id:string)=>HTMLInputElement;select:(id:string)=>HTMLSelectElement;button:(id:string)=>HTMLButtonElement;
+ play:HTMLButtonElement;text:(id:string,value:string)=>void;playing:()=>boolean;animation:()=>string;
+ chooseAnimation:(value:string)=>void;playPreview:()=>Promise<void>;pause:()=>void;seek:(value:number)=>void;
+ seekFrame:(frame:number)=>void;audioPlaying:Set<HTMLAudioElement>;stopAudio:()=>void;
+ syncPlayerLoop:()=>void;renderIdle:()=>void;canRepeatIdle:()=>boolean;
+}) {
+ function bindAnimation():void {
+   select('animation-select').onchange = () => {
+     const wasPlaying = playing();
+     chooseAnimation(select('animation-select').value);
+     if (wasPlaying) void playPreview();
+   };
+ }
+ function bindRepeat():void {
+   input('idle-repeat').onchange=()=>{syncPlayerLoop();renderIdle();if(animation()==='idle'&&canRepeatIdle())void playPreview();};
+ }
+ function bindTime():void {
+  input('scrub').oninput = () => { pause(); seek(Number(input('scrub').value)); };
+  input('frame-number').onfocus = pause;
+  input('frame-number').onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); const value = input('frame-number').value.trim(); seekFrame(value ? Number(value) : NaN); } };
+  button('frame-jump').onclick = () => { const value = input('frame-number').value.trim(); seekFrame(value ? Number(value) : NaN); };
+  input('frame-scrub').oninput = () => seekFrame(Number(input('frame-scrub').value));
+  play.onclick = () => {
+    if (playing()) { pause(); return; }
+    void playPreview();
+  };
+  input('audio-volume').oninput = () => { text('audio-volume-label', `${Math.round(Number(input('audio-volume').value) * 100)}%`); for (const audio of audioPlaying) audio.volume = Number(input('audio-volume').value); };
+  input('sync-audio').onchange = () => { if (!input('sync-audio').checked) stopAudio(); };
+ }
+ return {bindAnimation,bindTime,bindRepeat};
+}
+
+type RigInspectorToolPort = {
+ el:typeof panelNode;
+ disposeWithScreen:(dispose:()=>void)=>void;
+ unavailable:()=>string|null;
+ renderReadingTicks:()=>void;
+ chestEditor:(bind:(options:Parameters<typeof bindChestEditor>[0])=>ReturnType<typeof bindChestEditor>)=>ReturnType<typeof bindChestEditor>;
+ meshEditor:(bind:typeof bindMeshEditor,refusal:string|null)=>ReturnType<typeof bindMeshEditor>;
+ weightsView:(bind:(options:Parameters<typeof bindWeightsView>[0])=>ReturnType<typeof bindWeightsView>)=>ReturnType<typeof bindWeightsView>;
+ bonesPanel:(bind:(options:Parameters<typeof bindBonesPanel>[0])=>ReturnType<typeof bindBonesPanel>)=>ReturnType<typeof bindBonesPanel>;
+ cutsPanel:(bind:(options:Parameters<typeof bindCutsPanel>[0])=>ReturnType<typeof bindCutsPanel>)=>ReturnType<typeof bindCutsPanel>;
+ clothPanel:(bind:(options:Parameters<typeof bindClothPanel>[0])=>ReturnType<typeof bindClothPanel>)=>ReturnType<typeof bindClothPanel>;
+ physicsPanel:(bind:(options:Parameters<typeof bindPhysicsPanel>[0])=>ReturnType<typeof bindPhysicsPanel>)=>ReturnType<typeof bindPhysicsPanel>;
+ meshPanel:(bind:(options:Parameters<typeof bindMeshPanel>[0])=>ReturnType<typeof bindMeshPanel>)=>ReturnType<typeof bindMeshPanel>;
+ densityStrip:(bind:(options:Parameters<typeof bindDensityStrip>[0])=>ReturnType<typeof bindDensityStrip>)=>ReturnType<typeof bindDensityStrip>;
+ idlePanel:(bind:(options:Parameters<typeof bindIdlePanel>[0])=>ReturnType<typeof bindIdlePanel>)=>ReturnType<typeof bindIdlePanel>;
+ rigFieldsPanel:(bind:(options:Parameters<typeof bindRigFieldsPanel>[0])=>ReturnType<typeof bindRigFieldsPanel>)=>ReturnType<typeof bindRigFieldsPanel>;
+ readingsPanel:(bind:(options:Parameters<typeof bindReadingsPanel>[0])=>ReturnType<typeof bindReadingsPanel>)=>ReturnType<typeof bindReadingsPanel>;
+ retargetPanel:(bind:(options:Parameters<typeof bindRetargetPanel>[0])=>ReturnType<typeof bindRetargetPanel>)=>ReturnType<typeof bindRetargetPanel>;
+ requirementsPanel:(bind:(options:Parameters<typeof bindRequirementsPanel>[0])=>ReturnType<typeof bindRequirementsPanel>)=>ReturnType<typeof bindRequirementsPanel>;
+};
+
+/** Attach the existing instruments in screen order, publishing each handle before the next binder runs. */
+export function bindRigInspectorTools(tools:RigInspectorToolPort):void {
+ const chest=tools.chestEditor(bindChestEditor);tools.disposeWithScreen(()=>chest.dispose());
+ const refusal=tools.unavailable();if(refusal)chest.unavailable(refusal);
+ const meshEdit=tools.meshEditor(bindMeshEditor,refusal);tools.disposeWithScreen(()=>meshEdit.dispose());
+ const weights=tools.weightsView(bindWeightsView);tools.disposeWithScreen(()=>weights.dispose());weights.refresh();
+ const bones=tools.bonesPanel(bindBonesPanel);tools.disposeWithScreen(()=>bones.dispose());
+ const cuts=tools.cutsPanel(bindCutsPanel);tools.disposeWithScreen(()=>cuts.dispose());
+ const cloth=tools.clothPanel(bindClothPanel);tools.disposeWithScreen(()=>cloth.dispose());
+ const physics=tools.physicsPanel(bindPhysicsPanel);tools.disposeWithScreen(()=>physics.dispose());
+ const mesh=tools.meshPanel(bindMeshPanel);tools.disposeWithScreen(()=>mesh.dispose());
+ tools.densityStrip(bindDensityStrip);
+ const idle=tools.idlePanel(bindIdlePanel);tools.disposeWithScreen(()=>idle.dispose());
+ const fields=tools.rigFieldsPanel(bindRigFieldsPanel);tools.disposeWithScreen(()=>fields.dispose());
+ tools.readingsPanel(bindReadingsPanel);
+ tools.retargetPanel(bindRetargetPanel);
+ tools.requirementsPanel(bindRequirementsPanel);
+ const tickResize=new ResizeObserver(tools.renderReadingTicks);tickResize.observe(tools.el('transport'));tools.disposeWithScreen(()=>tickResize.disconnect());
+}
+
+export function renderInspectorDropNotices({root,slot,meshPart,chestPart,appliedOnStage,rebuildStatus,errorText}:{
+ root:Pick<Document,'querySelectorAll'>;slot:string|null;meshPart:string|null;chestPart:string|null;
+ appliedOnStage:Parameters<typeof dropNoticeForPanel>[0];rebuildStatus:RebuildStatusView|null;errorText:(error:unknown)=>string;
+}):void {
+ for(const node of root.querySelectorAll<HTMLElement>('[data-rebuild-drop]')){
+  const panel=node.dataset.rebuildDrop as RebuildPanelKind;
+  const part=panel==='mesh'?meshPart:panel==='mesh-edit'?slot:panel==='chest'?chestPart:null;
+  let notice='';let isError=false;
+  try{notice=dropNoticeForPanel(appliedOnStage,panel,{part,handoff:rebuildStatus});}
+  catch(error){notice=errorText(error);isError=true;}
+  node.textContent=notice;node.hidden=!notice;node.classList.toggle('error',isError);
+ }
 }

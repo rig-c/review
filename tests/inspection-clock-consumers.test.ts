@@ -11,7 +11,7 @@ const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
 const refresh=main.slice(main.indexOf('function refreshAnimationInspection()'),main.indexOf('\nlet overlays:'));
 test('#1200 formats both rejected seek readouts while keeping the exact seek bounds', () => {
  const start = main.indexOf('function seekMarker(');
- const end = main.indexOf('function seekReportEvent()', start);
+ const end = main.indexOf('const seekReading=createReadingSeek(', start);
  expect(start).toBeGreaterThanOrEqual(0);
  expect(end).toBeGreaterThan(start);
  const seekMarker = new Function('scope', 'with (scope) { ' +

@@ -4,7 +4,8 @@
  * "Check under this world" rows (each readout bar under the default world beside the same bar under this one).
  */
 import { scheduleSummary, scheduleText, sha256Hex, SCHEDULE_CONTEXT_SCHEMA, windSchedule, ScheduleError, type EnvironmentSchedule, type ScheduleContext, type WindScheduleExport } from '../src/environment-schedule.ts';
-import { dueJolts, environmentFor, type JoltStep, type WindModel, type WindSnapshot, type WindState } from '../src/environment.ts';
+import {setSourceText} from './i18n.ts';
+import { dueJolts, environmentFor, windReadout, RUNTIME_START_READOUT, joltPacket, type JoltStep, type WindModel, type WindSnapshot, type WindState } from '../src/environment.ts';
 import type { RigPlayer } from '@rig-c/play';
 import type { CheckSummary } from '../src/applied-context.ts';
 import { barLine, beforeLine, READOUT_BARS, type InspectedCheckView } from '../src/physics-tuning.ts';
@@ -195,4 +196,60 @@ export function resetWindClock(wind: WindModel, jolts: readonly JoltStep[], at =
   wind.restore(wind.snapshot());
   if (at > 0) wind.advance(at);
   return jolts.map(step => ({ ...step, at: Math.max(0, step.at - previous) + at }));
+}
+
+export function createEnvironmentPanel({
+ input,button,text,wind,hasPlayer,playing,note,environmentApplied,gravityValue,useWorld,animation,checkAnimation,
+ worldFor,clearNote,save,syncEnvironmentInputs,errorText,queueJolts,resetPhysics,undoApply,restartWindClock,seek,applyEnvironment,download,runEnvironmentCheck,message,
+}:{
+ input:(id:string)=>HTMLInputElement;button:(id:string)=>HTMLButtonElement;text:(id:string,value:string)=>void;wind:WindModel;
+ hasPlayer:()=>boolean;playing:()=>boolean;note:()=>string;environmentApplied:()=>boolean;gravityValue:()=>number;useWorld:()=>boolean;
+ animation:()=>string;checkAnimation:()=>string;worldFor:(animation:string)=>WorldExport|{error:string};
+ clearNote:()=>void;save:()=>void;syncEnvironmentInputs:()=>void;errorText:(error:unknown)=>string;
+ queueJolts:(steps:JoltStep[])=>void;resetPhysics:()=>void;undoApply:()=>Promise<unknown>;
+ restartWindClock:()=>void;seek:(time:number)=>void;applyEnvironment:()=>void;
+ download:(name:string,value:string,type:string)=>void;runEnvironmentCheck:()=>Promise<EnvironmentCheckResult>;
+ message:(value:string,error?:boolean)=>void;
+}) {
+ function renderEnvironment():void {
+  if(!hasPlayer())return;
+  const reading=wind.read();
+  text('wind-readout',(environmentApplied()?windReadout(reading,gravityValue()):RUNTIME_START_READOUT)+note());
+  const gust=button('wind-gust');gust.disabled=reading.gusting;if(gust.getAttribute('aria-pressed')!==String(reading.gusting))gust.setAttribute('aria-pressed',String(reading.gusting));setSourceText(gust,reading.gusting?'Gusting…':'Gust');
+  text('wind-base-label',input('wind-base').value);text('gravity-label',gravityValue().toFixed(2));
+  renderSchedule();
+ }
+ let scheduleShown='';
+ function renderSchedule():void {
+  const drawn=animation(),world=worldFor(drawn),check=checkAnimation(),checked=check!==drawn?worldFor(check):null;
+  const shown='error' in world?world.error:`${world.summary}${useWorld()?' · used for readings and Apply':''}${checked&&!('error' in checked)&&checked.sha256!==world.sha256?` · check reads ${check}'s: ${checked.summary}`:''}`;
+  if(shown!==scheduleShown){scheduleShown=shown;text('environment-schedule',shown);}
+ }
+ /** Every control change engages the environment; until then the player stands at the runtime start values. */
+ function engage(change:()=>void):void {
+  try{change();input('environment-applied').checked=true;clearNote();applyEnvironment();save();}
+  catch(error){message(`Environment unchanged: ${errorText(error)}`,true);syncEnvironmentInputs();}
+ }
+ function bind():void {
+  input('wind-base').oninput=()=>engage(()=>wind.setBase(Number(input('wind-base').value)));
+  input('wind-breeze').onchange=()=>engage(()=>wind.setBreeze(input('wind-breeze').checked));
+  input('wind-repeat').onchange=()=>engage(()=>wind.setRepeat(input('wind-repeat').checked));
+  input('wind-gust-peak').onchange=()=>engage(()=>wind.setGustPeak(Number(input('wind-gust-peak').value)));
+  input('wind-gust-duration').onchange=()=>engage(()=>wind.setGustDuration(Number(input('wind-gust-duration').value)));
+  input('gravity').oninput=()=>engage(()=>{environmentFor(wind.read(),gravityValue());});
+  button('wind-gust').onclick=()=>engage(()=>wind.triggerGust());
+  button('jolt').onclick=()=>{if(!hasPlayer())return;queueJolts(joltPacket(wind.read().time));if(!playing())message('Jolt queued · it reaches the physics on the next steps; press Play.');};
+  button('physics-reset').onclick=resetPhysics;
+  button('applied-undo').onclick=()=>{void undoApply();};
+  input('environment-use').onchange=()=>{
+   if(!input('environment-use').checked){message('Use for readings is off: readings send the standing wind and gravity, Apply\'s check reads the default world.');renderSchedule();return;}
+   const world=worldFor(animation());
+   if('error' in world){input('environment-use').checked=false;message(world.error,true);renderSchedule();return;}
+   // The watched world starts where the schedule does: a fresh wind clock at the clip's first frame.
+   restartWindClock();seek(0);applyEnvironment();message(`Use for readings: ${world.summary} · the wind clock restarts with the clip.`);
+  };
+  button('environment-export').onclick=()=>{const world=worldFor(animation());if('error' in world){message(world.error,true);return;}download('rigc-environment.json',world.text,'application/json');message(`Exported ${world.summary}. The download is the bytes readings, Apply and feedback carry; the package is unchanged.`);};
+  button('environment-check').onclick=()=>{void runEnvironmentCheck();};
+ }
+ return {render:renderEnvironment,bind};
 }

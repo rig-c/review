@@ -7,6 +7,7 @@
  * "preview — Apply decides"; it is cleared on Apply and Reset and is never recorded: the source draft keeps only the
  * pending ops (`#idle-pending`) and the panel's own inputs carry no ids.
  */
+import type {RebuildStatusView} from './rebuild-client.ts';
 import {panelNode,panelMake as make} from './view-controls.ts';
 import {AMP_RANGE,addTrack,entryChanged,idleDraftState,idleDraftText,idleOps,initialState,isChain,orderedEntries,periodFits,periodOffers,precheck,previewPlan,removeTrack,setBlink,stateFromOps,setField,setLinkAmp,SINGLE_PROPS,type BlinkField,type ChainField,type IdleKeying,type IdleSource,type IdleState,type IdleStatus,type PreviewPlan,type SingleField} from '../src/idle-tracks.ts';
 import {scrubBox} from './scrub-box.ts';
@@ -295,4 +296,13 @@ export function bindIdlePanel(deps:IdlePanelDeps):IdlePanel {
  };
  render();
  return panel;
+}
+
+/** The Idle tracks panel (#104): the config's idle and its keying from `GET /api/rebuild`, the drawn model's bone setups. */
+export function refreshIdleRows(
+ idlePanel:IdlePanel|null,rebuildStatus:RebuildStatusView|null,model:()=>BoneSetup|null,
+):void {
+ if(!idlePanel||!rebuildStatus)return;
+ idlePanel.load(rebuildStatus.idle??null,rebuildStatus.inputs?null:rebuildStatus.reason??'IDLE_TRACKS_UNAVAILABLE: no producer handoff');
+ const setup=model();if(setup)idlePanel.model(setup);
 }

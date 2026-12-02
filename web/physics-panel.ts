@@ -5,7 +5,8 @@
  * pending-ops record (`#physics-pending`) and never counts a control per constraint.
  */
 import {panelNode,panelMake as make} from './view-controls.ts';
-import {applyRamp,componentValue,draftEdits,draftText,nearestChain,patchOps,physicsChains,rowControls,setEdit,TUNING_FIELDS,COMPONENT_FIELDS,type PendingEdit,type PhysicsChain,type PhysicsField,type TuningRow,type TuningTable} from '../src/physics-tuning.ts';
+import type {RebuildStatusView} from './rebuild-client.ts';
+import {tuningRows,applyRamp,componentValue,draftEdits,draftText,nearestChain,patchOps,physicsChains,rowControls,setEdit,TUNING_FIELDS,COMPONENT_FIELDS,type PendingEdit,type PhysicsChain,type PhysicsField,type TuningRow,type TuningTable} from '../src/physics-tuning.ts';
 import type {PatchOp} from '../src/config-patch.ts';
 import type {PhysicsPreviewRead} from './preview.ts';
 import {shown} from './format-panel-number.ts';
@@ -171,4 +172,21 @@ export function bindPhysicsPanel(deps:PhysicsPanelDeps):PhysicsPanel {
  };
  showPreview([]);render();
  return panel;
+}
+
+/** The panel's rows: the inspected model's constraints against the handoff config's (both must be read). */
+export function refreshPhysicsRows({
+ physicsPanel,inspectedDocumentReason,inspectedDocument,rebuildStatus,text,refreshIdle,
+}:{
+ physicsPanel:PhysicsPanel|null;inspectedDocumentReason:string|null;inspectedDocument:unknown;
+ rebuildStatus:RebuildStatusView|null;text:(id:string,value:string)=>void;refreshIdle:()=>void;
+}):void {
+ if(!physicsPanel)return;
+ if(inspectedDocumentReason){physicsPanel.load({available:false,reason:inspectedDocumentReason},[]);return;}
+ if(!inspectedDocument)return;
+ if(!rebuildStatus){text('physics-panel-state','Reading the producer handoff…');text('idle-tracks-state','Reading the producer handoff…');return;}
+ if(!rebuildStatus.inputs||!rebuildStatus.producer){physicsPanel.load({available:false,reason:rebuildStatus.reason??'PHYSICS_TUNING_UNAVAILABLE: no producer handoff'},[]);refreshIdle();return;}
+ const bones=(inspectedDocument as {bones?:unknown}).bones,list=Array.isArray(bones)?bones.filter((b):b is {name:string;parent?:string}=>!!b&&typeof (b as {name?:unknown}).name==='string'):[];
+ physicsPanel.load(tuningRows(rebuildStatus.constraints??null,inspectedDocument),list);
+ refreshIdle();
 }
