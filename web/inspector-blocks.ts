@@ -189,7 +189,8 @@ export function mountRigInspector(root:Document=document,actHome?:HTMLElement):B
  comment.hidden=true;feedback.setAttribute('role','region');feedback.setAttribute('aria-labelledby','stage-comment');
  delete comment.dataset.inspector;bottom.strip.removeAttribute('role');
  for(const button of root.querySelectorAll<HTMLButtonElement>('[data-mode][data-inspector]')){button.id||='mode-'+button.dataset.mode;const panel=root.getElementById('inspector-'+button.dataset.mode)!;panel.setAttribute('role','region');panel.setAttribute('aria-labelledby',button.id);}
- bottom.row={tabs:[...root.querySelectorAll<HTMLButtonElement>('[data-mode][data-inspector]')].map(button=>({id:button.dataset.mode!,button,attribute:'aria-pressed',panels:[root.getElementById('inspector-'+button.dataset.mode)!]})),panels:[root.getElementById('inspector-rig')!,root.getElementById('inspector-playback')!],initialize:true};
+ const tabs=[...root.querySelectorAll<HTMLButtonElement>('[data-mode][data-inspector]')].map(button=>({id:button.dataset.mode!,button,attribute:'aria-pressed' as const,panels:[root.getElementById('inspector-'+button.dataset.mode)!]}));
+ bottom.row={tabs,panels:tabs.flatMap(tab=>tab.panels),initialize:true};
  bottom.actHome.append(act);
  const syncActRow=()=>{
   if(!actHome)return;

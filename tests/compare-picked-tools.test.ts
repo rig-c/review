@@ -1,14 +1,16 @@
 import { expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { cropWorldMapping } from '../src/chest-regions.ts';
+import { createWindModel, environmentFor, RUNTIME_START } from '../src/environment.ts';
 import { tuningRows } from '../src/physics-tuning.ts';
-import { readingSeekTime } from '../src/readings.ts';
 import { chestField } from '../web/chest-editor.ts';
-import { chestOverlayPolygons, chestRegionRows, chestRowId, evaluateChestForm } from '../web/chest-regions-tool.ts';
+import { chestRegionRows, chestRowId, evaluateChestForm } from '../web/chest-regions-tool.ts';
+import { bindEnvironmentInputs } from '../web/environment-world.ts';
 import { formatSeconds } from '../web/format-seconds.ts';
-import { chestSeed, type RebuildStatusView } from '../web/rebuild-client.ts';
+import { composeStageAdjust } from '../web/preview.ts';
+import { chestSeed, chestStatusForPart, type RebuildStatusView } from '../web/rebuild-client.ts';
 
-const comparePickedSource = await readFile(new URL('../web/compare-picked-tools.ts', import.meta.url), 'utf8');
+const workspaceSource = await readFile(new URL('../web/main.ts', import.meta.url), 'utf8');
 const transpiler = new Bun.Transpiler({ loader: 'ts' });
 
 function sliceBetween(source: string, startMarker: string, endMarker: string): string {
@@ -95,7 +97,7 @@ class MockElement {
 
 test('#1302: Compare seekReading refuses a reading time outside the shared domain without seeking', async () => {
   const fnCode = transpiler.transformSync(
-    sliceBetween(comparePickedSource, '  function seekReading(', '  function sampleLocals('),
+    sliceBetween(workspaceSource, 'function seekReading(', 'function tick('),
   );
   const makeSeekReading = new Function('scope', `with (scope) { ${fnCode}; return seekReading; }`);
 
@@ -112,16 +114,16 @@ test('#1302: Compare seekReading refuses a reading time outside the shared domai
 
   try {
     const seekReading = makeSeekReading({
-      readingSeekTime,
       formatSeconds,
-      clipDuration: () => 2,
-      host: {
-        duration: () => 1,
-        pause: () => { pauses++; },
-        message: (text: string, error = false) => {
-          messageElError = error;
-          messages.push({ text, error });
-        },
+      duration: 1,
+      pairData: {animation: 'inspect'},
+      pause: () => { pauses++; },
+      message: (text: string, error = false) => {
+        messageElError = error;
+        messages.push({text, error});
+      },
+      pairTransport: {
+        pause: async () => { pauses++; },
         seekTo: async (t: number) => {
           messageElError = false;
           sought.push(t);
@@ -166,13 +168,9 @@ test('#1302: Compare seekReading refuses a reading time outside the shared domai
 
 test('#1304: Compare populateChestBones keeps selected and disabled-seeded row bones across picked-side reloads', () => {
   const chestCode = transpiler.transformSync(
-    sliceBetween(comparePickedSource, '  function chestInputIds()', '  function chestRegions()'),
+    sliceBetween(workspaceSource, 'function populateChestBones(', 'function editExportSource('),
   );
-  const registerSlice = sliceBetween(comparePickedSource, '    registerSideModel:', '    loadInitialSideStatuses:')
-    .trim()
-    .replace(/,$/, '');
-  const registerCode = transpiler.transformSync(`const { registerSideModel } = { ${registerSlice} };`);
-
+  expect(sliceBetween(workspaceSource,'function setEditSide(', 'function bindPairFocus(').includes('populateChestBones();')).toBe(true);
   const nodes = new Map<string, MockElement>();
   const getEl = (id: string): MockElement => {
     let found = nodes.get(id);
@@ -208,61 +206,22 @@ test('#1304: Compare populateChestBones keeps selected and disabled-seeded row b
       reason: null,
     } as unknown as RebuildStatusView;
 
-    const sideState: any = {
-      inspectedModel: null,
-      stageSource: null,
-      stageModelHash: null,
-      partModel: null,
-      inspectedDocument: null,
-      inspectedDocumentReason: null,
-      rebuildStatus: status,
-      appliedOnStage: null,
-      chestInputs: {},
-      chestMapping: { available: false, reason: 'none' },
-      setupChestWorld: null,
-      animationState: null,
-    };
-
     const harness = new Function(
       'scope',
-      `with (scope) { ${chestCode}\n${registerCode}\nreturn { populateChestBones, updateChestMapping, renderChest, registerSideModel }; }`,
+      `with (scope) { ${chestCode}\nreturn {populateChestBones, updateChestMapping, renderChest}; }`,
     )({
-      chestRegionRows,
-      chestRowId,
-      LANDMARKS: [],
-      landmarkInputId: (k: string, a: string) => `lm-${k}-${a}`,
-      option: (v: string, l: string) => new MockOption(v, l),
-      chestField,
-      chestSeed,
+      chestRegionRows, chestRowId, chestField, chestSeed, chestStatusForPart, cropWorldMapping,
+      option: (value: string, label: string) => new MockOption(value, label),
       evaluateChestForm,
-      chestOverlayPolygons,
-      posedChestMapping: (m: unknown) => m,
-      chestPoseOffset: () => ({ x: 0, y: 0 }),
-      cropWorldMapping,
-      loadModelDocument: async () => ({ ok: true, document: { bones: [] } }),
-      boneSetup: () => ({ names: [], get: () => undefined }),
-      errorText: (e: unknown) => String(e),
-      pickedSide: 'a',
-      switchingSide: false,
-      sides: { a: sideState, b: sideState },
-      currentState: () => sideState,
-      currentSideData: () => ({ feedbackCatalog: { bones: bonesCatalog } }),
-      host: {
-        players: { a: { bone: () => ({ x: 0, y: 0 }) } },
-        assets: { a: { stage: { x: -40, y: 0, width: 80, height: 64 } } },
-        data: () => ({ a: { feedbackCatalog: { bones: bonesCatalog } } }),
-        redrawOverlays: () => {},
-      },
-      chestEditor: null,
-      meshEditor: null,
-      weightsView: { sync: () => {}, refresh: () => {} },
-      bonesPanel: null,
-      cutsPanel: null,
-      clothPanel: null,
-      idlePanel: null,
-      refreshPhysics: () => {},
-      refreshAnimationInspection: () => {},
-      renderDropNotices: () => {},
+      activeSetupBones: () => bonesCatalog,
+      chestEvaluation: () => evaluateChestForm(chestField, cropWorldMapping({x:-40,y:0,width:80,height:64},{x:0,y:0}), bonesCatalog),
+      stageCorrectionPart: null, chestFormPart: 'mesh', rebuildStatus: status,
+      el: getEl, input: getEl, select: getEl,
+      text: (id: string, value: string) => { getEl(id).textContent = value; },
+      player: {bone: () => ({x:0,y:0})}, assets: {stage: {x:-40,y:0,width:80,height:64}},
+      chestMapping: {available:false,reason:'none'},
+      chestEditor:null,meshEditor:null,weightsView:null,bonesPanel:null,cutsPanel:null,clothPanel:null,
+      renderDropNotices:()=>{},redrawOverlay:()=>{},
     });
 
     // Seed valid chest row fields and initial bone dropdowns
@@ -279,19 +238,20 @@ test('#1304: Compare populateChestBones keeps selected and disabled-seeded row b
     getEl('chest-0-ay').value = '8';
     getEl('chest-0-spacing').value = '4';
     getEl('chest-0-band').value = '6';
-    harness.updateChestMapping('a');
+    harness.updateChestMapping();
     expect(getEl('chest-0-bone').value).toBe('mesh');
     expect(getEl('chest-status').textContent).toBe('bust_r → mesh · valid for export');
 
-    // 1. Reloading the picked side (Apply / Undo / Reset -> registerSideModel) preserves the selected bone.
-    harness.registerSideModel('a', 'http://127.0.0.1/m.json', '/compare-rebuild/a/1/', 'h1', {});
+    // 1. Refreshing the shared controls after the edit-side model changes preserves the selected bone.
+    harness.populateChestBones();
+    harness.updateChestMapping();
     expect(getEl('chest-0-bone').value).toBe('mesh');
     expect(getEl('chest-status').textContent).toBe('bust_r → mesh · valid for export');
-    expect(sideState.chestInputs['chest-0-bone']).toBe('mesh');
 
     // 2. A bone removed on reload clears the selection AND updates #chest-status so status never claims valid on Select bone.
     bonesCatalog = ['root', 'rigid'];
-    harness.registerSideModel('a', 'http://127.0.0.1/m2.json', '/compare-rebuild/a/2/', 'h2', {});
+    harness.populateChestBones();
+    harness.updateChestMapping();
     expect(getEl('chest-0-bone').value).toBe('');
     expect(getEl('chest-status').classList.contains('error')).toBe(true);
 
@@ -313,12 +273,10 @@ test('#1304: Compare populateChestBones keeps selected and disabled-seeded row b
 });
 
 test('#1305: Compare refreshPhysics tells the Idle panel why a side without a producer handoff is unavailable', () => {
-  const physicsEnd = comparePickedSource.includes('  function renderHandoff(')
-    ? '  function renderHandoff('
-    : '  function chestPartForNotice(';
   const physicsCode = transpiler.transformSync(
-    sliceBetween(comparePickedSource, '  function refreshPhysics()', physicsEnd),
+    sliceBetween(workspaceSource, 'function refreshPhysics()', 'let stageDocumentSet='),
   );
+  expect(sliceBetween(workspaceSource,'function setEditSide(', 'function bindPairFocus(').includes('refreshPhysics();')).toBe(true);
   const makeFns = new Function('scope', `with (scope) { ${physicsCode}; return { refreshPhysics, refreshIdle }; }`);
 
   let state: any;
@@ -332,7 +290,10 @@ test('#1305: Compare refreshPhysics tells the Idle panel why a side without a pr
       load: (idle: unknown, reason: string | null) => idleLoads.push({ idle, reason }),
       model: () => {},
     },
-    currentState: () => state,
+    get inspectedDocument(){ return state.inspectedDocument; },
+    get inspectedDocumentReason(){ return state.inspectedDocumentReason; },
+    get rebuildStatus(){ return state.rebuildStatus; },
+    stageDocumentSet:false,
     text: (id: string, val: string) => texts.set(id, val),
     tuningRows,
     boneSetup: () => ({ names: [], get: () => undefined }),
@@ -379,4 +340,114 @@ test('#1305: Compare refreshPhysics tells the Idle panel why a side without a pr
   };
   refreshPhysics();
   expect(idleLoads.at(-1)).toEqual({ idle: null, reason: 'IDLE_TRACKS_UNAVAILABLE: no producer handoff' });
+});
+
+test('#1363 C2: a paused Animate A→B switch transfers Environment before presenting the held pose', () => {
+  const code = transpiler.transformSync([
+    sliceBetween(workspaceSource, 'const pairMode=', 'const pairBinding='),
+    sliceBetween(workspaceSource, 'const toolSide=', 'const pairToolBusy='),
+    sliceBetween(workspaceSource, 'function setEditSide(', 'let pairGesture:'),
+    sliceBetween(workspaceSource, 'function applyEnvironment(', 'function renderEnvironment('),
+    sliceBetween(workspaceSource, 'function setAdjust(', '/** #106:'),
+  ].join('\n'));
+  const makeSwitch = new Function('scope', `with (scope) { ${code}; return setEditSide; }`);
+
+  type Side = 'a' | 'b';
+  type World = ReturnType<typeof environmentFor>;
+  const held = 1.25;
+  const wind = createWindModel();
+  wind.setBase(12);
+  const engaged: World = { wind: [12, 0], gravity: [0, 1.5] };
+  const actions: unknown[][] = [];
+  const makePlayer = (side: Side, initial: World) => {
+    let world = initial;
+    return {
+      current: 'inspect',
+      time: held,
+      adjust: null,
+      environment(next?: World | null) {
+        if (next !== undefined) {
+          actions.push([side, 'environment', next]);
+          world = next ?? RUNTIME_START;
+        }
+        return world;
+      },
+      seek(to: number) {
+        actions.push([side, 'seek', to, world]);
+        this.time = to;
+      },
+      draw() { actions.push([side, 'draw', this.time, world]); },
+    };
+  };
+  const pairPlayers = { a: makePlayer('a', engaged), b: makePlayer('b', RUNTIME_START) };
+  const referenceActions: string[] = [];
+  const recordReference = (action: string) => () => { referenceActions.push(action); };
+  const watchReference = <T extends object>(target: T): T => new Proxy(target, {
+    set: (object, key, value) => {
+      referenceActions.push(`write ${String(key)}`);
+      return Reflect.set(object, key, value);
+    },
+  });
+  const video = watchReference({
+    currentTime: held, paused: true,
+    play: recordReference('video.play'), pause: recordReference('video.pause'),
+  });
+  const pairTransport = watchReference({
+    time: held,
+    get playing() { return !video.paused; },
+    play: recordReference('transport.play'), pause: recordReference('transport.pause'),
+    seekTo: recordReference('transport.seekTo'),
+  });
+  const noop = () => {};
+  const renderEnvironment = noop;
+  const fields = new Map([['environment-applied', new MockElement('environment-applied')], ['gravity', new MockElement('gravity')]]);
+  fields.get('environment-applied')!.checked = true;
+  fields.get('gravity')!.value = '1.5';
+  const environment = bindEnvironmentInputs(id => fields.get(id)!, wind, () => [], renderEnvironment);
+  const stageLayout = new MockElement('stage-layout');
+  const scope = {
+    ...environment, wind, environmentFor, renderEnvironment, composeStageAdjust,
+    paired: true, selectedInspector: () => 'playback', pairTransport, video,
+    editSide: 'a', editRevision: 0, switchingSide: false, pairGesture: null, pairStepped: false, time: 0,
+    pairPlayers, player: pairPlayers.a, pairData: { b: { feedbackCatalog: {} } }, data: null,
+    sideBuilds: { a: {}, b: {} }, sideInputs: {}, defaultSideInputs: {}, sideAnimation: {},
+    pairAssets: {}, assets: null, pairOverlays: {}, overlays: null, pairScales: { b: 1 },
+    viewport: { state: { rigScale: 1 } }, pairTurnAdjust: {},
+    idleAdjust: null, dialAdjust: null, animAdjust: null, turnAdjust: null,
+    parts: {
+      value: () => null,
+      present: (side: Side) => {
+        const rig = pairPlayers[side];
+        actions.push([side, 'present', rig.time, rig.environment()]);
+      },
+    },
+    captureSideBuild: () => ({}), captureEditorInputs: () => ({}), restoreSideBuild: noop, restoreInputs: noop,
+    pairJobsUI: { leave: noop, enter: noop }, pairSideData: (side: unknown) => side,
+    el: (id: string) => id === 'stage-layout' ? stageLayout : null,
+    animationPanel: null, physicsPanel: null, bonesPanel: null, cutsPanel: null, clothPanel: null,
+    idlePanel: null, rigFieldsPanel: null, meshPanel: null, meshEditor: null, weightsView: null,
+    readingsPanel: null, readingsJob: null, rebuildStatus: null, persistence: null,
+    pairRequirementsCatalog: { b: {} }, requirementsPanel: null, appliedOnStage: null,
+    movePairHandles: noop, populateChestBones: noop, refreshPhysics: noop, refreshAnimationInspection: noop,
+    updateChestMapping: noop, renderReadingTicks: noop, writeRebuildDraft: noop, renderApplied: noop,
+    renderStrip: noop, refreshDensityStrip: noop, projectPairParts: noop, redrawOverlay: noop,
+  };
+
+  makeSwitch(scope)('b');
+
+  expect(scope.player).toBe(pairPlayers.b);
+  expect(stageLayout.dataset.editSide).toBe('b');
+  expect(actions).toEqual([
+    ['a', 'environment', null],
+    ['a', 'seek', held, RUNTIME_START],
+    ['a', 'draw', held, RUNTIME_START],
+    ['a', 'present', held, RUNTIME_START],
+    ['b', 'environment', engaged],
+    ['b', 'seek', held, engaged],
+    ['b', 'draw', held, engaged],
+    ['b', 'present', held, engaged],
+  ]);
+  expect(referenceActions).toEqual([]);
+  expect(video.currentTime).toBe(held);
+  expect(pairTransport.playing).toBe(false);
 });

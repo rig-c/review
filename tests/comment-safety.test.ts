@@ -11,9 +11,11 @@ import {freshCompareSession,saveCompareSession} from '../src/compare-session.ts'
 const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
 function singleHost(patch:Record<string,any>={}){
  let host:any;const scope:any={activeInterviewImages:null,openReview(){},host:null,isSubmittedFeedback:()=>false,comments:null,bindStageComments:(h:any)=>{host=h;return {};},el:()=>({parentElement:{},hidden:true,childElementCount:0}),document:{getElementById:()=>null},saving:false,persistence:null,seekingControl:false,video:null,rebuildBusy:false,appliedOnStage:null,rigDifference:null,stripPending:null,idleAdjust:null,dialAdjust:null,physicsPreview:{read:()=>[]},meshEditor:null,bonesPanel:null,cutsPanel:null,clothPanel:null,meshPanel:null,rigFieldsPanel:null,idlePanel:null,chestRegions:()=>[],chestCircles:()=>[],chestMarkers:()=>[],inspectionBookmark:()=>({}),session:{feedback:[]},submittedBaseline:null,markDirty(){},renderProposals(){},message(){},restoreInspection(){},parseBookmark(){},inspectionBinding(){},playing:false,player:{held:false,paused:true,pause(){this.paused=true;},hold(on:boolean){this.held=on;},resume(){this.paused=false;}},turnPad:null,playbackIntent:0,desiredPlay:false,suspendedPreview:false,idleHeld:false,heldPhysicsFailed:false,lastFrame:0,playbackCarry:0,stopAudio(){},button:()=>({setAttribute(){}}),...patch};
- const pauseLine=source.slice(source.indexOf('function pause():')).split('\n')[0];const start=source.includes('function commentCaptureRefusal(')?source.indexOf('function commentCaptureRefusal('):source.indexOf('function setupComments():');
- const end=source.indexOf('\nreturn {dispose:disposeScreen};',start);
- if(start<0||end<=start)throw new Error('Missing main callback slice before mountRigScreen return');
+ const pauseLine=source.slice(source.indexOf('function pause():')).split('\n')[0];
+ const start=source.indexOf('function commentPreviewRefusal(');
+ const end=source.indexOf('\n/** Open the existing precision instruments',start);
+ if(start<0||end<=start)throw new Error('Missing single-rig comment adapter slice');
+ scope.pairTransport=null;
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(pauseLine+'\n'+source.slice(start,end));new Function('scope',`with(scope){${code};setupComments();}`)(scope);return {host,scope};
 }
 test('P1 real idle preview survives actual pause and must refuse stage capture by name',async()=>{
@@ -93,7 +95,22 @@ test('P2 helper refuses reference-basis on A, B or reference while preserving nu
  expect(()=>requireFeedbackFrames({frameStart:null,frameEnd:null})).toThrow('COMMENT_CLOCK_UNAVAILABLE');
 });
 test('P2 actual single and compare browser batch callbacks refuse before any request for every reference-basis viewport',async()=>{
- for(const page of ['main','compare'])for(const viewport of ['a','b','reference'])for(const format of ['json','png']){const text=await readFile(new URL('../web/'+page+'.ts',import.meta.url),'utf8'),start=text.indexOf('async function exportStrip()'),body=text.slice(start,text.indexOf('\n}',start)+2),messages:string[]=[];let requests=0;const scope={stripBusy:false,stripStatus:(m:string)=>messages.push(m),select:(id:string)=>({value:id==='strip-format'?format:id==='strip-scope'?'feedback':'reference'}),feedbackAnimation:()=> 'inspect',session:{feedback:[{id:'reference-f30',side:'a',frameStart:30,frameEnd:30,context:{animation:'inspect',comment:{schema:'rig-review-comment/1',viewport,frame:{index:30,basis:'reference'},time:1}}}]},data:{animation:'inspect',sourceHash:'a'.repeat(64)},requireFeedbackFrames,updateStripControls(){},access:{route:(v:string)=>v,headers:()=>({})},fetch:async()=>{requests++;throw Error('unexpected producer request');},describe:String,errorText:String};const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(body);await new Function('scope',`with(scope){${code};return exportStrip();}`)(scope);expect(requests).toBe(0);expect(messages.join()).toContain('COMMENT_REFERENCE_STRIP_UNAVAILABLE');}
+ const start=source.indexOf('async function exportStrip()'),end=source.indexOf('\n}',start);
+ if(start<0||end<=start)throw new Error('Missing shared strip export callback');
+ const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(source.slice(start,end+2));
+ const run=new Function('scope',`with(scope){${code};return exportStrip();}`);
+ for(const paired of [false,true])for(const viewport of ['a','b','reference'])for(const format of ['json','png']){
+  const messages:string[]=[];let requests=0;
+  const feedback=[{id:'reference-f30',side:'a',frameStart:30,frameEnd:30,context:{animation:'inspect',comment:{schema:'rig-review-comment/1',viewport,frame:{index:30,basis:'reference'},time:1}}}];
+  const data={animation:'inspect',sourceHash:'a'.repeat(64)};
+  await run({paired,pairData:paired?data:null,pairReview:paired?{session:{feedback}}:null,session:paired?null:{feedback},
+   stripBusy:false,stripStatus:(message:string)=>messages.push(message),
+   select:(id:string)=>({value:id==='strip-format'?format:id==='strip-scope'?'feedback':'reference'}),
+   feedbackAnimation:()=> 'inspect',data,requireFeedbackFrames,updateStripControls(){},
+   access:{route:(path:string)=>path,headers:()=>({})},
+   fetch:async()=>{requests++;throw Error('unexpected producer request');},errorText:String});
+  expect(requests).toBe(0);expect(messages.join()).toContain('COMMENT_REFERENCE_STRIP_UNAVAILABLE');
+ }
 });
 test('P2 actual CLI still plans ordinary24Hz, producer-basis and manual intervals without mapping',()=>referenceFixture(async({root,a,b,video,p,feedback})=>{
  const ordinary={...feedback,id:'ordinary',context:{animation:'inspect'}},c=structuredClone(feedback.context.comment);c.viewport='a';c.frame={index:24,basis:'producer'};c.modelHash=p.a.reviewedSource.rig.sha256;c.camera.space='world';c.bookmark.view.cameras={rig:null,a:c.camera,b:null,reference:null};

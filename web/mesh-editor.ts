@@ -104,6 +104,7 @@ export async function exportMesh(doc:MeshEditDocument,host:EditExportHost&{compl
 }
 
 export interface MeshEditorHost {
+ editContext?:()=>number;
  pane:HTMLElement;canvas:HTMLElement;
  project:()=>OverlayProject|null;
  mapping:()=>CropWorldMapping;
@@ -274,10 +275,11 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
  const enter=async()=>{
   if(host.readOnly||entering)return;entering=true;
   try{
+   const context=host.editContext?.();
    const result=host.source();if(!result.ok){leave();sync();host.message(result.code,true);host.changed();return;}
    const modelHash=job?.modelHash(),mapping=job?host.mapping():null;
    const hash=await sha256Hex(attachmentHashText(result.entry)),source:MeshSource={...result.source,hash};
-   if(disposed||modelHash!==job?.modelHash())return;
+   if(disposed||context!==host.editContext?.()||modelHash!==job?.modelHash())return;
    if(job&&jobDraftText!==draft.value){jobDraftText=draft.value;jobDrafts.clear();}
    const key=draftKey(source),prior=jobDrafts.get(key);
    const restored=prior&&prior.modelHash===modelHash&&prior.session.source.hash===hash?prior.session.ops():draftOps(parseMeshDraft(draft.value),source);
@@ -298,7 +300,7 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
  node<HTMLButtonElement>('mesh-reset').addEventListener('click',()=>{
   if(!session||applying)return;
   // A delta revision on the stage: Reset returns to the inspected build, whose setup mesh the draft's delta was drawn over.
-  if(host.applied()){if(!host.confirm('Return to the inspected build? The applied delta stays in the local draft.'))return;void (async()=>{applying=true;sync();try{await host.resetBuild();await reenter();say('Reset: the inspected build is on the stage; the draft\'s delta is restored over its setup mesh');}finally{applying=false;sync();}})();return;}
+  if(host.applied()){if(!host.confirm('Return to the inspected build? The applied delta stays in the local draft.'))return;void (async()=>{applying=true;sync();try{const context=host.editContext?.();await host.resetBuild();if(context!==host.editContext?.())return;await reenter();say('Reset: the inspected build is on the stage; the draft\'s delta is restored over its setup mesh');}finally{applying=false;sync();}})();return;}
   if(!host.confirm(`Drop the whole mesh-edit delta for ${session.source.slot} / ${session.source.attachment}? This cannot be undone.`))return;session.reset();selected.clear();persist();say('delta reset');host.changed();
  });
  node<HTMLButtonElement>('mesh-download').addEventListener('click',()=>{if(session)host.download(meshEditDocument(session));});
@@ -307,12 +309,13 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
  apply.addEventListener('click',()=>{
   if(host.readOnly||!session||applying||host.job)return;
   if(!session.ops().length){say(MESH_EDIT_NOTHING_PENDING,true);return;}
-  const doc=meshEditDocument(session);applying=true;say(`Applying ${doc.ops.length} op(s) on ${doc.slot}: remesh --delta, compile…`);
+  const doc=meshEditDocument(session),context=host.editContext?.();applying=true;say(`Applying ${doc.ops.length} op(s) on ${doc.slot}: remesh --delta, compile…`);
   void (async()=>{
    try{const result=await host.apply(doc,line=>{if(line.trim()){note=line.trim();noteError=false;sync();}});
+    if(context!==host.editContext?.())return;
     if(result.built)await reenter();
     say(result.text,result.error);
-   }catch(error){say(`REBUILD_FAILED: ${error instanceof Error?error.message:String(error)}`,true);}
+   }catch(error){if(context===host.editContext?.())say(`REBUILD_FAILED: ${error instanceof Error?error.message:String(error)}`,true);}
    finally{applying=false;sync();}
   })();
  });

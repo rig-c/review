@@ -4,7 +4,7 @@ import { launchChrome } from './helpers/software-capture.ts';
  * - One shell: top switch reads Setup · Animate · Compare.
  * - Single session with no second build disables Compare with the required tooltip.
  * - Comparison session starts in Compare mode, switches Setup → Animate → Compare → Setup with no reload and time/selection preserved.
- * - Setup and Animate mount the shared panel modules on the picked build (Build A, then Build B):
+ * - Setup and Animate mount the shared panel modules on the active rig (Build A, then Build B):
  *   timeline, curve view, bone tree, parts editing panels (chest regions, mesh editor, mesh panel, density strip, weights,
  *   bones, rig fields, cuts, cloth), and animate blocks (physics, idle tracks, retarget, readings, requirements).
  * - Apply through the managed front rebuilds only the picked build in scratch while leaving both input packages on disk unchanged.
@@ -17,10 +17,40 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { loadReview } from '../src/manifest.ts';
 import { startServer } from '../src/server.ts';
-import { openReview, prepareOpenTarget } from '../src/open.ts';
+import { controlReview, openReview, prepareOpenTarget } from '../src/open.ts';
 import { compareSessionFile, freshCompareSession } from '../src/compare-session.ts';
 import { encodeBookmark, type InspectionBookmark } from '../web/inspection-persistence.ts';
 import { findBrowserBinary } from './parts-explorer-browser.ts';
+
+const activeBottomTabs = '.workspace-bottom-tabs > .block-row:not([hidden])';
+const requireAnimationControl = `(selector) => {
+  const control = document.querySelector(selector);
+  if (!control) throw Error('COMPARE_ANIMATION_CONTROL_MISSING ' + selector);
+  return control;
+}`;
+
+export const focusCompareSide = `(side) => {
+  const viewport = document.getElementById(side + '-viewport');
+  document.activeElement?.blur();
+  let nativeFocusIn = false;
+  const observeFocus = event => { if (event.target === viewport) nativeFocusIn = true; };
+  document.addEventListener('focusin', observeFocus, true);
+  try {
+    viewport.focus({ preventScroll: true });
+  } finally {
+    document.removeEventListener('focusin', observeFocus, true);
+  }
+  // Headless CDP can update activeElement without delivering focusin.
+  if (!nativeFocusIn && document.activeElement === viewport) {
+    viewport.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true, composed: true }));
+  }
+  const picked = window.rigReviewEditor.pickedSide();
+  if (document.activeElement !== viewport || picked !== side) {
+    throw Error('COMPARE_EDIT_SIDE_MISMATCH ' + JSON.stringify({
+      requested: side, picked, focus: document.activeElement?.id, documentFocused: document.hasFocus(), nativeFocusIn,
+    }));
+  }
+}`;
 
 export const PROBE_MP4_BASE64 =
   'AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAA3Jtb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAAD6AABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACnXRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAD6AAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAIAAAACAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAA+gAAAAAAAEAAAAAAhVtZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAADAAAAAwAFXEAAAAAAAtaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAHAbWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAABgHN0YmwAAACoc3RzZAAAAAAAAAABAAAAmHZwMDkAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAIAAgAEgAAABIAAAAAAAAAAEXTGF2YzYzLjEuMTAyIGxpYnZweC12cDkAAAAAAAAAAAAY//8AAAAUdnBjQwEAAAAACoICAgIAAAAAAApmaWVsAQAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAB9AAAAAAAAAAAYc3R0cwAAAAAAAAABAAAAGAAAAgAAAAAUc3RzcwAAAAAAAAABAAAAAQAAABxzdHNjAAAAAAAAAAEAAAABAAAAGAAAAAEAAAB0c3RzegAAAAAAAAAAAAAAGAAAACgAAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADgAAAA8AAAAPAAAADwAAABRzdGNvAAAAAAAAAAEAAAOeAAAAYXVkdGEAAABZbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAsaWxzdAAAACSpdG9vAAAAHGRhdGEAAAABAAAAAExhdmY2My4xLjEwMgAAAAhmcmVlAAABiG1kYXSCSYNCAAHwAfYAOCQcGEIAADBgAAAQ3//81M3/////sUwf////joAAhgBAkpwASUAAAyAAAENAhgBAkpwASsAAAyAAAENAhgBAkpwAScAAAyAAAENAhgBAkpwASKAAAyAAAENAhgBAkpwAR4AAAyAAAENAhgBAkpwARuAAAyAAAENAhgBAkpwARkAAAyAAAENAhgBAkpwARcAAAyAAAENAhgBAkpwARUAAAyAAAENAhgDAkpwAQQAAAyAAAENAhgBAkpwAROAAAyAAAENAhgBAkpwARGAAAyAAAENAhgBAkpwARAAAAyAAAENAhgBAkpwAQ6AAAyAAAENAhgBAkpwAQ0AAAyAAAENAhgBAkpwAQwAAAyAAAENAhgBAkpwAQsAAAyAAAENAhgBAkpwAQoAAAyAAAENAhgBAkpwAQkAAAyAAAENAhgDAkpwAQAAAAgAAQ0CGAECSnABCAAADIAAAQ0CGAECSnABB4AADIAAAQ0CGAECSnABBwAADIAAAQ0A=';
@@ -145,6 +175,9 @@ async function launchCdpSession(profileDir: string): Promise<CdpSession> {
           if (res?.result?.value === 'complete') break;
           await new Promise(r => setTimeout(r, 50));
         }
+        await send('Page.bringToFront');
+        const focus = await send('Runtime.evaluate', { expression: 'document.hasFocus()', returnByValue: true });
+        if (focus?.result?.value !== true) await send('Emulation.setFocusEmulationEnabled', { enabled: true });
       },
       async evaluate<T>(expression: string): Promise<T> {
         const res = await send('Runtime.evaluate', {
@@ -470,7 +503,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
     })()`);
 
     // 2. Open comparison session through the managed front and navigate immediately
-    const compareInputs = { input: join(root, 'a'), compare: join(root, 'b'), reference: refPath, animation: 'inspect' };
+    const compareInputs = { input: join(root, 'a'), compare: join(root, 'b'), reference: refPath, animation: 'inspect', control: true };
     const preparedCompare = await prepareOpenTarget(compareInputs, { stateDir, direct: true });
     if (preparedCompare.package.mode !== 'compare') throw new Error('Expected compare target');
     const seededCompareFile = compareSessionFile(preparedCompare.package.p, preparedCompare.stateDir);
@@ -507,7 +540,14 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         await wait(() => window.rigReviewEditor?.stage('a').inspectedHash && window.rigReviewEditor.stage('b').inspectedHash, 'both inspected builds');
         document.querySelector('.mode-switch [data-mode="rig"]').click();
         const editor = window.rigReviewEditor;
-        const pick = side => document.querySelector('#mode-build-picker [data-build-side="' + side + '"]').click();
+        const focusSide = ${focusCompareSide};
+        const pick = side => {
+          const legacy = document.querySelector('#mode-build-picker [data-build-side="' + side + '"]');
+          if (legacy) {
+            legacy.click();
+            if (editor.pickedSide() !== side) throw Error('SLICE5_WITNESS_EDIT_SIDE ' + side);
+          } else focusSide(side);
+        };
         const snapshot = () => ({
           message: document.getElementById('message').textContent ?? '',
           panel: document.getElementById('bones-status').textContent ?? '',
@@ -589,6 +629,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
     }
     const compareCheck = await session.evaluate<any>(`(async () => {
       const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+      const focusSide = ${focusCompareSide};
       // Wait for comparison session and both players + side tools to finish loading
       for (let i = 0; i < 200; i++) {
         const playBtn = document.getElementById('play');
@@ -608,11 +649,28 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         pressed: b.getAttribute('aria-pressed'),
       }));
 
-      const controls = [...document.querySelectorAll('#camera-sync,#zoom-in,#zoom-out,#fit,#zoom-label')].map(n => n.id);
+      const controls = [...document.querySelectorAll('.zoom-controls :is(#zoom-in,#zoom-out,#fit,#native-one,#view-menu,#zoom-value)')].map(n => n.id);
+      const originalSend = document.getElementById('send-comments');
+      const originalState = document.querySelector('header.topbar #dirty');
+      const syncStatus = document.querySelector('#inspector-compare #sync-status');
+      const timingDetails = syncStatus?.closest('details');
 
       const initialMode = {
         comparePressed: document.querySelector('.mode-switch [data-mode="compare"]')?.getAttribute('aria-pressed'),
-        pickerHidden: document.getElementById('mode-build-picker')?.hidden,
+        legacyPickerPresent: !!document.getElementById('mode-build-picker'),
+        visibleFooters: [...document.querySelectorAll('footer,.pane-foot,.stage-footer')].filter(node => node.getClientRects().length).length,
+        compareBlocks: ['provenance-full','trace','strip-panel','feedback-list'].every(id => document.getElementById(id)?.closest('#inspector-compare')),
+        exportsBesideSend: ['export-json','export-markdown'].every(id =>
+          document.getElementById(id)?.parentElement === originalSend?.parentElement &&
+          document.getElementById(id)?.closest('#workspace-act-row')),
+        headerState: originalState?.textContent.trim(),
+        timingSummaryCollapsed: !!timingDetails && !timingDetails.open &&
+          !!timingDetails.querySelector(':scope > summary')?.textContent.trim() &&
+          !!syncStatus.textContent.trim() && !syncStatus.checkVisibility() &&
+          !!timingDetails.querySelector('#trace'),
+        copyInView: !!document.getElementById('copy-view')?.closest('.view-region'),
+        sharedCommentCount: document.querySelectorAll('.workspace-main-toolbar #stage-comment').length,
+        paneLabels: ['a', 'b'].map(side => document.getElementById(side + '-label').textContent),
         refHidden: document.getElementById('reference-pane')?.hidden,
         aHidden: document.getElementById('a-pane')?.hidden,
         bHidden: document.getElementById('b-pane')?.hidden,
@@ -625,6 +683,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       await sleep(120);
       const timeBeforeSwitch = Number(scrub.value);
 
+      focusSide('a');
       const meshPartBtn = document.querySelector('[data-part-list] button[data-side="a"][data-slot="mesh"]');
       if (meshPartBtn) meshPartBtn.click();
       await sleep(80);
@@ -634,14 +693,23 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         const pressedPart = document.querySelector('[data-part-list] button[aria-pressed="true"]');
         return {
           mode: m,
+          actualMode: document.querySelector('header .mode-switch [aria-pressed="true"]')?.dataset.mode,
+          sendCount: document.querySelectorAll('#send-comments').length,
+          retiredSendCount: document.querySelectorAll('[id="submit"]').length,
+          sameSend: !!originalSend && originalSend === document.getElementById('send-comments'),
+          sendVisibleInActRow: !!originalSend?.closest('#workspace-act-row') && originalSend.checkVisibility(),
+          sameHeaderState: !!originalState && originalState === document.querySelector('header.topbar #dirty'),
+          headerStateCount: document.querySelectorAll('#dirty').length,
+          headerStateVisible: !!originalState?.checkVisibility(),
+          retiredStateCount: document.querySelectorAll('[id="save-state"]').length,
+          visibleBlockRows: [...document.querySelectorAll('.workspace-bottom-tabs > .block-row')].filter(row => row.checkVisibility()).length,
           playCount:document.querySelectorAll('#play').length,
           playVisible:!document.getElementById('play').hidden&&document.getElementById('play').getBoundingClientRect().width>0,
-          playInMainToolbar:!!document.getElementById('play').closest('.toolbar'),
+          playInMainToolbar:!!document.getElementById('play').closest('.workspace-main-toolbar'),
           sentinel: window.__compareBootSentinel,
           time: Number(document.getElementById('scrub').value),
           selectedPart: pressedPart ? pressedPart.getAttribute('data-side') + ':' + pressedPart.getAttribute('data-slot') : null,
-          pickerHidden: document.getElementById('mode-build-picker').hidden,
-          pickedLabel: document.getElementById('picked-build-label').textContent,
+          editSide: document.getElementById('stage-layout').dataset.editSide,
           refHidden: document.getElementById('reference-pane').hidden,
           aHidden: document.getElementById('a-pane').hidden,
           bHidden: document.getElementById('b-pane').hidden,
@@ -649,11 +717,8 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
           playbackPanelHidden: document.getElementById('inspector-playback').hidden,
           partRows: [...document.querySelectorAll('[data-part-list] button')].map(b => b.getAttribute('data-side') + ':' + b.getAttribute('data-slot')),
           texts: {
-            toolbar: document.getElementById('toolbar-mode-hint')?.textContent || '',
             status: document.getElementById('message')?.textContent || '',
             inputs: document.querySelector('#workspace-left .workspace-sources > p.hint, #workspace-left > p.hint')?.textContent || '',
-            rigInspector: document.getElementById('rig-inspector-hint')?.textContent || '',
-            playbackInspector: document.getElementById('playback-inspector-hint')?.textContent || '',
             partDetail: document.getElementById('selected-part')?.textContent || '',
           },
         };
@@ -672,7 +737,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
 
       // Inspect Setup and Animate modules on Build A, then Build B
       const inspectPickedBuild = async (side) => {
-        document.querySelector('#mode-build-picker [data-build-side="' + side + '"]').click();
+        focusSide(side);
         await sleep(120);
         await clickMode('rig');
         // Ensure 'mesh' slot on the picked side is selected (without toggling it off if already pressed)
@@ -714,7 +779,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         const gateText = gateEl?.textContent || '';
         const animApplyDisabled = document.querySelector('#animation-inspection [data-animation-apply]')?.disabled ?? false;
         const dockPanelPresent = !!document.getElementById('animation-dock');
-        const wholePanelTabs = !document.getElementById('animate-blocks') && !!document.querySelector('#inspector-playback [data-block-target=animation-dock]');
+        const wholePanelTabs = !document.getElementById('animate-blocks') && !!document.querySelector('${activeBottomTabs} [data-block-target=animation-dock]');
 
         document.querySelector('[data-animation-view="curve"]')?.click();
         await sleep(40);
@@ -734,7 +799,6 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
 
         return {
           side,
-          pickedLabel: document.getElementById('picked-build-label')?.textContent,
           setupScreen,
           animateScreen,
           setup: {
@@ -792,7 +856,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       ];
       const setupBlockScrolls = [];
       for (const [label, targetId] of setupBlockTargets) {
-        const btn = rigScrollRoot.querySelector('.block-row button[data-block-target="' + targetId + '"]');
+        const btn = document.querySelector('${activeBottomTabs} button[data-block-target="' + targetId + '"]');
         btn.click();
         await sleep(40);
         const targetEl = document.getElementById(targetId);
@@ -802,7 +866,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
           label,
           targetId,
           ariaSelected: btn.getAttribute('aria-selected'),
-          alone: [...document.querySelectorAll('[role=tabpanel][aria-labelledby^="block-tab-"]')].filter((p) => p.getClientRects().length > 0 && btn.closest('[data-inspector-panel]')?.contains(p)).map((p) => p.id).join(',') === targetId,
+          alone: [...document.querySelectorAll('[role=tabpanel][aria-labelledby^="block-tab-"]')].filter((p) => p.getClientRects().length > 0 && rigScrollRoot.contains(p)).map((p) => p.id).join(',') === targetId,
           scrollTop: Math.round(rigScrollRoot.scrollTop),
           inView: targetRect.top < rootRect.bottom && targetRect.bottom > rootRect.top,
         });
@@ -823,7 +887,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       ];
       const animateBlockScrolls = [];
       for (const [label, targetId] of animateBlockTargets) {
-        const btn = animateScrollRoot.querySelector('.block-row button[data-block-target="' + targetId + '"]');
+        const btn = document.querySelector('${activeBottomTabs} button[data-block-target="' + targetId + '"]');
         btn.click();
         await sleep(40);
         const targetEl = document.getElementById(targetId);
@@ -833,7 +897,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
           label,
           targetId,
           ariaSelected: btn.getAttribute('aria-selected'),
-          alone: [...document.querySelectorAll('[role=tabpanel][aria-labelledby^="block-tab-"]')].filter((p) => p.getClientRects().length > 0 && btn.closest('[data-inspector-panel]')?.contains(p)).map((p) => p.id).join(',') === targetId,
+          alone: [...document.querySelectorAll('[role=tabpanel][aria-labelledby^="block-tab-"]')].filter((p) => p.getClientRects().length > 0 && animateScrollRoot.contains(p)).map((p) => p.id).join(',') === targetId,
           scrollTop: Math.round(animateScrollRoot.scrollTop),
           inView: targetRect.top < rootRect.bottom && targetRect.bottom > rootRect.top,
           dockHidden: dockEl.hidden,
@@ -851,8 +915,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         return !document.getElementById('reference-video').seeking && trace.startsWith('{') && !!JSON.parse(trace).presentation?.inspection;
       };
       const commentBtn = document.getElementById('stage-comment');
-      const pickComment = async (side, offset) => {
-        if (commentBtn.getAttribute('aria-pressed') !== 'true') commentBtn.click();
+      const pinComment = (side, offset) => {
         const vp = document.getElementById(side + '-viewport');
         const rect = vp.getBoundingClientRect();
         const pt = {
@@ -868,10 +931,16 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         vp.dispatchEvent(new PointerEvent('pointerup', { ...pt, buttons: 0 }));
         return vp;
       };
+      const pickComment = (side, offset) => {
+        if (commentBtn.getAttribute('aria-pressed') !== 'true') commentBtn.click();
+        return pinComment(side, offset);
+      };
       const placeStageComment = async (modeKey, noteText, offset, side, endFrame) => {
         await clickMode(modeKey);
+        const target = side ?? (document.getElementById('a-pane').hidden ? 'b' : 'a');
+        focusSide(target);
         for (let i = 0; i < 100 && !inspectionReady(); i++) await sleep(25);
-        const vp = await pickComment(side ?? (document.getElementById('a-pane').hidden ? 'b' : 'a'), offset);
+        const vp = pickComment(target, offset);
         const composer = () => vp.querySelector('.stage-comment-composer');
         for (let i = 0; i < 60 && !composer(); i++) await sleep(25);
         const form = composer();
@@ -915,6 +984,8 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         throw Error('COMPARE_RETIRED_CONTROL_PRESENT');
       const historical = await (await fetch(sessionUrl)).json();
       if (historical.status !== 'approved' || historical.feedback.length !== 1) throw Error('COMPARE_HISTORICAL_STATUS_FIXTURE');
+      if (!originalState.classList.contains('dirty') || originalState.textContent.trim() !== 'Unsubmitted changes')
+        throw Error('COMPARE_HEADER_STATE_NOT_DIRTY');
       const originalFetch = window.fetch;
       let submission, stripRequest, stripResponse;
       window.fetch = function(input, init) {
@@ -939,16 +1010,19 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
           throw Error('COMPARE_COMMENT_BATCH_STRIP ' + JSON.stringify({ stripRequest, samples }));
         if (JSON.stringify((await (await fetch(sessionUrl)).json()).feedback) !== JSON.stringify(historical.feedback))
           throw Error('COMPARE_COMMENT_STRIP_WROTE_SESSION');
-        document.getElementById('submit').click();
+        document.getElementById('send-comments').click();
       } finally { window.fetch = originalFetch; }
       if (submission?.feedback?.length !== 4 || 'status' in submission) throw Error('COMPARE_SUBMITTED_STATUS');
       let submitted;
       for (let i = 0; i < 100; i++) {
         submitted = await (await fetch(sessionUrl)).json();
-        if (submitted.feedback.length === 4) break;
+        if (submitted.feedback.length === 4 && !originalState.classList.contains('dirty') &&
+            originalState.textContent.trim() === 'Submitted') break;
         await sleep(50);
       }
       const ranged = submitted?.feedback.find(f => f.summary === rangedText);
+      if (originalState.classList.contains('dirty') || originalState.textContent.trim() !== 'Submitted')
+        throw Error('COMPARE_HEADER_STATE_NOT_SUBMITTED');
       if (submitted?.status !== historical.status || JSON.stringify(submitted?.feedback[0]) !== JSON.stringify(historical.feedback[0]))
         throw Error('COMPARE_HISTORICAL_FEEDBACK_LOST');
       if (ranged?.side !== 'b' || ranged.context?.comment?.viewport !== 'b' ||
@@ -956,25 +1030,43 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
           ranged.frameStart !== 0 || ranged.frameEnd !== 2 || ranged.context.interval?.inclusive !== true)
         throw Error('COMPARE_COMMENT_RANGE_NOT_SUBMITTED ' + JSON.stringify(ranged));
       const assertScratchCommentRefused = async (side) => {
-        const vp = await pickComment(side, 0);
+        focusSide(side);
+        if (commentBtn.getAttribute('aria-pressed') === 'true') commentBtn.click();
+        commentBtn.click(); // Open the Comments list through its normal toolbar path.
+        pinComment(side, 0);
         await sleep(80);
+        const note = document.querySelector('#stage-comment-list .stage-comment-refusal-note');
         const message = document.getElementById('message');
-        if (vp.querySelector('.stage-comment-composer') || !message.classList.contains('error') ||
-            !message.textContent.includes('COMMENT_APPLIED_BUILD_UNSUPPORTED'))
-          throw Error('COMPARE_SCRATCH_COMMENT_NOT_REFUSED ' + message.textContent);
-        // The existing list may open read-only; close it for the next attempt.
-        if (commentBtn.getAttribute('aria-expanded') === 'true') commentBtn.click();
+        const refusal = 'COMMENT_APPLIED_BUILD_UNSUPPORTED: return to the inspected source before commenting on this applied scratch build';
+        if (!note?.getClientRects().length || note.textContent !== refusal ||
+            document.querySelector('.stage-comment-composer') || !message.classList.contains('error') ||
+            message.textContent !== refusal)
+          throw Error('COMPARE_SCRATCH_COMMENT_NOT_REFUSED ' + JSON.stringify({side, note: note?.textContent, status: message.textContent}));
       };
 
       // Trigger Apply · Rebuild on Build B in Setup mode
-      document.querySelector('#mode-build-picker [data-build-side="b"]').click();
+      focusSide('b');
       await sleep(80);
       await clickMode('rig');
+      const editor = window.rigReviewEditor;
+      const stageSource = side => {
+        const {modelHash, inspectedHash, applied} = editor.stage(side);
+        return {modelHash, inspectedHash, applied};
+      };
+      const aBeforeScratch = stageSource('a');
+      const bBeforeScratch = stageSource('b');
+      const assertAUnchanged = step => {
+        const after = stageSource('a');
+        if (JSON.stringify(after) !== JSON.stringify(aBeforeScratch)) {
+          throw Error('COMPARE_SCRATCH_CHANGED_A ' + JSON.stringify({step, before: aBeforeScratch, after}));
+        }
+      };
       const cxInput = document.getElementById('chest-0-cx');
       cxInput.value = '16';
       cxInput.dispatchEvent(new Event('input', { bubbles: true }));
       cxInput.dispatchEvent(new Event('change', { bubbles: true }));
       await sleep(60);
+      if (editor.pickedSide() !== 'b') throw Error('COMPARE_CHEST_APPLY_EDIT_SIDE');
       document.getElementById('bust-apply').click();
 
       for (let i = 0; i < 200; i++) {
@@ -985,31 +1077,45 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       await sleep(80);
       const bAppliedCount = document.querySelectorAll('#applied-list li').length;
       const chestStatusAfterRegionsApply = document.getElementById('chest-editor-status')?.textContent || '';
+      const bAfterScratch = stageSource('b');
+      const stageBApplied = bAfterScratch.applied;
+      if (bBeforeScratch.applied || bAfterScratch.inspectedHash !== bBeforeScratch.inspectedHash ||
+          bAfterScratch.modelHash === bBeforeScratch.modelHash || bAfterScratch.modelHash !== stageBApplied?.modelHash ||
+          stageBApplied?.check?.pass !== true)
+        throw Error('COMPARE_SCRATCH_NOT_APPLIED_TO_B ' + JSON.stringify({before: bBeforeScratch, after: bAfterScratch}));
+      assertAUnchanged('chest Apply');
 
       // Switch back to Build A and verify Build A was NOT modified
-      document.querySelector('#mode-build-picker [data-build-side="a"]').click();
+      focusSide('a');
       await sleep(100);
       const aAppliedCount = document.querySelectorAll('#applied-list li').length;
       const aChestCxAfterBApply = document.getElementById('chest-0-cx')?.value;
 
       // Checked and failed-check scratch builds both refuse capture instead of creating a feedback row.
-      const stageBApplied = window.rigReviewEditor.stage('b').applied;
       await assertScratchCommentRefused('a'); // B applied, A inspected: the pair is no longer the inspected source.
-      document.querySelector('#mode-build-picker [data-build-side="b"]').click();
+      focusSide('b');
       await sleep(80);
       await clickMode('rig');
-      window.rigReviewEditor.mesh.select('mesh');
-      window.rigReviewEditor.mesh.set(['r'], 9);
-      await window.rigReviewEditor.mesh.apply();
+      editor.mesh.select('mesh');
+      editor.mesh.set(['r'], 9);
+      if (editor.pickedSide() !== 'b') throw Error('COMPARE_MESH_APPLY_EDIT_SIDE');
+      const patch = await editor.mesh.apply();
       await sleep(80);
-      const stageBFailedPatch = window.rigReviewEditor.stage('b').applied;
+      const bAfterPatch = stageSource('b');
+      const stageBFailedPatch = bAfterPatch.applied;
+      if (patch?.status !== 'built' || !patch.build?.modelUrl?.startsWith('/compare-rebuild/b/') ||
+          bAfterPatch.inspectedHash !== bBeforeScratch.inspectedHash || bAfterPatch.modelHash === bAfterScratch.modelHash ||
+          bAfterPatch.modelHash !== patch.build.modelHash || bAfterPatch.modelHash !== stageBFailedPatch?.modelHash ||
+          stageBFailedPatch?.check?.pass !== false || stageBFailedPatch.check.bars?.TEXTURE_STRETCH !== 'FAIL')
+        throw Error('COMPARE_FAILED_PATCH_NOT_APPLIED_TO_B ' + JSON.stringify({patch, after: bAfterPatch}));
+      assertAUnchanged('mesh patch');
       await assertScratchCommentRefused('b');
       if (JSON.stringify((await (await fetch(sessionUrl)).json()).feedback) !== JSON.stringify(submitted.feedback))
         throw Error('COMPARE_SCRATCH_COMMENT_WROTE_SESSION');
 
       // Bar 2: With environment applied, playing after Gust and after Jolt moves the picked build's pose
       // away from the same run without them (read as a number), while the unpicked build's pose does not change.
-      document.querySelector('#mode-build-picker [data-build-side="a"]').click();
+      focusSide('a');
       await sleep(80);
       await clickMode('playback');
 
@@ -1208,16 +1314,20 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
     }>(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const ed = window.rigReviewEditor;
-      document.querySelector('.mode-switch [data-mode="playback"]').click();
+      const focusSide = ${focusCompareSide};
+      const control = ${requireAnimationControl};
+      control('.mode-switch [data-mode="playback"]').click();
       await sleep(60);
       // #838 retains the last selected block; editing starts on the existing Timeline tab.
-      document.querySelector('#inspector-playback [data-block-target="animation-dock"]').click();
+      const timeline = control('${activeBottomTabs} button[data-block-target="animation-dock"]');
+      timeline.click();
       await sleep(30);
-      if (document.getElementById('animation-dock').hidden ||
-          document.querySelector('#inspector-playback [data-block-target="animation-dock"]').getAttribute('aria-selected') !== 'true') {
-        throw new Error('COMPARE_TIMELINE_TAB_NOT_VISIBLE');
+      const dockHidden = control('#animation-dock').hidden;
+      const selected = timeline.getAttribute('aria-selected');
+      if (dockHidden || selected !== 'true') {
+        throw new Error('COMPARE_TIMELINE_TAB_NOT_VISIBLE ' + JSON.stringify({ dockHidden, selected, disabled: timeline.disabled }));
       }
-      document.querySelector('#mode-build-picker [data-build-side="b"]').click();
+      focusSide('b');
       await sleep(80);
       const wholeBtn = document.querySelector('[data-part-whole]');
       if (wholeBtn && wholeBtn.getAttribute('aria-pressed') !== 'true') {
@@ -1225,10 +1335,11 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         await sleep(60);
       }
       await ed.reset('b');
+      if (ed.pickedSide() !== 'b') throw Error('COMPARE_ANIMATION_RESET_EDIT_SIDE');
       await ed.animation.reset();
       await sleep(60);
 
-      const scrub = document.getElementById('scrub');
+      const scrub = control('#scrub');
       scrub.value = '0.5';
       scrub.dispatchEvent(new Event('input', { bubbles: true }));
       await sleep(60);
@@ -1243,14 +1354,14 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       ed.animation.setKeyValue(0, 1, 0, 24);
 
       // 2. Switch to Curves view, select track 1 key 0 (rigid.rotate segment 0..0.5s), set cubic mode, and get handle 1 center
-      document.querySelector('#animation-inspection [data-animation-view="curve"]').click();
+      control('#animation-inspection [data-animation-view="curve"]').click();
       await sleep(40);
       ed.animation.selectKey(1, 0);
-      const easeSel = document.querySelector('#animation-inspection [data-curve-ease]');
+      const easeSel = control('#animation-inspection [data-curve-ease]');
       easeSel.value = 'cubic';
       easeSel.dispatchEvent(new Event('change'));
       await sleep(30);
-      const handle = document.querySelector('#animation-inspection [data-curve-handle="1"]');
+      const handle = control('#animation-inspection [data-curve-handle="1"]');
       handle.scrollIntoView({ block: 'center', inline: 'nearest' });
       const h1 = handle.getBoundingClientRect();
       const hit = document.elementFromPoint(h1.left + h1.width / 2, h1.top + h1.height / 2);
@@ -1276,16 +1387,17 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       rigidPickCenterB: { x: number; y: number };
     }>(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      document.querySelector('#animation-inspection [data-animation-view="timeline"]').click();
-      document.getElementById('inspector-playback').scrollTop = 0;
-      const layerBones = document.getElementById('layer-bones');
-      if (layerBones && !layerBones.checked) layerBones.click();
-      document.querySelector('#animation-inspection [data-stage-pose-mode="rotate"]').click();
-      const scrub = document.getElementById('scrub');
+      const control = ${requireAnimationControl};
+      control('#animation-inspection [data-animation-view="timeline"]').click();
+      control('#inspector-playback').scrollTop = 0;
+      const layerBones = control('#layer-bones');
+      if (!layerBones.checked) layerBones.click();
+      control('#animation-inspection [data-stage-pose-mode="rotate"]').click();
+      const scrub = control('#scrub');
       scrub.value = '0.5';
       scrub.dispatchEvent(new Event('input', { bubbles: true }));
       await sleep(40);
-      const target = document.querySelector('#b-viewport .animation-bone-pick[data-bone="rigid"]');
+      const target = control('#b-viewport .animation-bone-pick[data-bone="rigid"]');
       const pick = target.getBoundingClientRect();
       const hit = document.elementFromPoint(pick.left + pick.width / 2, pick.top + pick.height / 2);
       if (!target.contains(hit)) {
@@ -1318,7 +1430,9 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
     }>(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const ed = window.rigReviewEditor;
-      const scrub = document.getElementById('scrub');
+      const focusSide = ${focusCompareSide};
+      const control = ${requireAnimationControl};
+      const scrub = control('#scrub');
       scrub.value = '0.5';
       scrub.dispatchEvent(new Event('input', { bubbles: true }));
       await sleep(30);
@@ -1328,13 +1442,13 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       const aPoseDuringBPreviewAt05 = ed.bone('rigid', 'a');
 
       // Switch picker to Build A -> verify Build A has 0 pending ops and no preview
-      document.querySelector('#mode-build-picker [data-build-side="a"]').click();
+      focusSide('a');
       await sleep(60);
       const aOpsWhenSwitchedToA = ed.animation.ops().length;
       const aHasPreviewWhenSwitchedToA = ed.animation.hasPreview();
 
       // Switch picker back to Build B -> verify Build B retains its pending ops and preview
-      document.querySelector('#mode-build-picker [data-build-side="b"]').click();
+      focusSide('b');
       await sleep(60);
       const bOpsWhenSwitchedBackToB = ed.animation.ops().length;
       const bHasPreviewWhenSwitchedBackToB = ed.animation.hasPreview();
@@ -1346,10 +1460,10 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       if (lanes) lanes.scrollTop = 0;
       await sleep(30);
 
-      const moveBtn = document.querySelector('#animation-inspection [data-stage-pose-mode="translate"]').getBoundingClientRect();
-      const undoBtn = document.querySelector('#animation-inspection [data-animation-undo-op]').getBoundingClientRect();
-      const delKeyBtn = document.querySelector('#animation-inspection [data-delete-key]').getBoundingClientRect();
-      const keyInsp = document.querySelector('#animation-inspection [data-key-inspector]').getBoundingClientRect();
+      const moveBtn = control('#animation-inspection [data-stage-pose-mode="translate"]').getBoundingClientRect();
+      const undoBtn = control('#animation-inspection [data-animation-undo-op]').getBoundingClientRect();
+      const delKeyBtn = control('#animation-inspection [data-delete-key]').getBoundingClientRect();
+      const keyInsp = control('#animation-inspection [data-key-inspector]').getBoundingClientRect();
       const toolbarGapPx = Math.round((undoBtn.left - moveBtn.right) * 100) / 100;
       const deleteKeyRightClipPx = Math.max(0, Math.round((delKeyBtn.right - keyInsp.right) * 100) / 100);
 
@@ -1399,6 +1513,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const ed = window.rigReviewEditor;
       const scrub = document.getElementById('scrub');
+      const focusSide = ${focusCompareSide};
       const seekTo = async (t) => {
         scrub.value = String(t);
         scrub.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1414,6 +1529,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       }
 
       // Click Apply · Rebuild on Build B
+      if (ed.pickedSide() !== 'b') throw Error('COMPARE_ANIMATION_APPLY_EDIT_SIDE');
       await ed.animation.apply();
       const bStage = ed.stage('b');
       const aStage = ed.stage('a');
@@ -1455,25 +1571,27 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       );
 
       // Reset Build B back to inspected build before testing PR #262 Finding 2 concurrent reset
+      if (ed.pickedSide() !== 'b') throw Error('COMPARE_ANIMATION_RESET_EDIT_SIDE');
       await ed.animation.reset();
 
       // PR #262 Finding 2: Apply on Build A, start reset() on Build A, switch to Build B during the reset await
       // and make a pending edit on Build B -> Build B's pending edit must survive and Build A must end with 0 ops.
-      ed.pickSide('a');
+      focusSide('a');
       await sleep(30);
       ed.animation.setKeyValue(1, 1, 0, 19);
       await ed.animation.apply();
+      if (ed.pickedSide() !== 'a') throw Error('COMPARE_CONCURRENT_RESET_EDIT_SIDE');
       const resetAPromise = ed.animation.reset();
-      ed.pickSide('b');
+      focusSide('b');
       ed.animation.setKeyValue(1, 1, 0, 27);
       await resetAPromise;
       const bOpsAfterConcurrentAReset = ed.animation.ops().length;
       const bHasPreviewAfterConcurrentAReset = ed.animation.hasPreview();
       const aAppliedAfterConcurrentReset = ed.stage('a').applied;
-      ed.pickSide('a');
+      focusSide('a');
       await sleep(20);
       const aOpsAfterConcurrentReset = ed.animation.ops().length;
-      ed.pickSide('b');
+      focusSide('b');
       await ed.animation.reset();
 
       return {
@@ -1492,6 +1610,81 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         aOpsAfterConcurrentReset,
       };
     })()`);
+
+    // Both modes keep the two edit targets reachable while Reference owns only the camera.
+    const editOwnerChecks: Array<{locale: string; mode: string; side: string; camera: string}> = [];
+    for (const [locale, width] of [['en', 1440], ['ko', 780]] as const) {
+      const url = new URL(opened.url);
+      url.searchParams.set('lang', locale);
+      await session.setViewport(width, 900);
+      await session.goto(url.href);
+      const pageId = await session.evaluate<string>(`(async () => {
+        const deadline = performance.now() + 10000;
+        do {
+          const status = document.getElementById('control-state')?.textContent ?? '';
+          const id = status.match(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/i)?.[0];
+          if (id && document.documentElement.lang === ${JSON.stringify(locale)}) return id;
+          await new Promise(resolve => setTimeout(resolve, 50));
+        } while (performance.now() < deadline);
+        throw new Error('Current Compare page did not register its control receipt');
+      })()`);
+      const clickViewport = async (target: 'a' | 'b' | 'reference') => {
+        const point = await session!.evaluate<{x: number; y: number} | null>(`(() => {
+          const viewport = document.getElementById(${JSON.stringify(target + '-viewport')});
+          const rect = viewport?.getBoundingClientRect();
+          if (!rect?.width || !rect.height) return null;
+          const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+          return viewport.contains(document.elementFromPoint(x, y)) ? {x, y} : null;
+        })()`);
+        if (!point) throw new Error(`${locale} ${target} viewport is not hittable`);
+        await session!.dispatchMouseEvent({type: 'mousePressed', ...point});
+        await session!.dispatchMouseEvent({type: 'mouseReleased', ...point});
+      };
+      const waitCamera = async (target: 'a' | 'b' | 'reference') => {
+        const deadline = performance.now() + 10_000;
+        do {
+          const state = await controlReview(compareInputs, {stateDir}) as {pages: Array<{pageId: string; inspection: InspectionBookmark}>};
+          if (state.pages.find(page => page.pageId === pageId)?.inspection.view.activeCamera === target) return;
+          await Bun.sleep(100);
+        } while (performance.now() < deadline);
+        throw new Error(`${locale} current Compare route did not report ${target} as its active camera`);
+      };
+      const readEdit = () => session!.evaluate<{side: string; picked: string; borders: [string, string]; pressed: string}>(`(() => {
+        const probe = document.createElement('span');
+        probe.style.cssText = 'position:fixed;visibility:hidden;color:var(--rv-pressed-border)';
+        document.body.append(probe);
+        const pressed = getComputedStyle(probe).color;
+        probe.remove();
+        return {
+          side: document.getElementById('stage-layout').dataset.editSide,
+          picked: window.rigReviewEditor.pickedSide(),
+          borders: ['a', 'b'].map(side => getComputedStyle(document.getElementById(side + '-pane')).borderTopColor),
+          pressed,
+        };
+      })()`);
+      for (const mode of ['rig', 'playback']) {
+        await session.evaluate(`document.querySelector('.mode-switch [data-mode=${mode}]').click()`);
+        await session.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+        for (const side of ['a', 'b'] as const) {
+          await clickViewport(side);
+          await waitCamera(side);
+          const beforeReference = await readEdit();
+          const selected = side === 'a' ? 0 : 1;
+          if (beforeReference.side !== side || beforeReference.picked !== side || beforeReference.borders[selected] !== beforeReference.pressed ||
+              beforeReference.borders[1 - selected] === beforeReference.pressed) {
+            throw new Error(`${locale} ${mode} did not mark Build ${side.toUpperCase()} as the edit side`);
+          }
+          await clickViewport('reference');
+          await waitCamera('reference');
+          const afterReference = await readEdit();
+          if (afterReference.side !== side || afterReference.picked !== side || afterReference.borders.some((border, index) => border !== beforeReference.borders[index])) {
+            throw new Error(`${locale} ${mode} Reference changed the edit owner or border for Build ${side.toUpperCase()}`);
+          }
+          editOwnerChecks.push({locale, mode, side, camera: 'reference'});
+        }
+      }
+    }
+    await session.setViewport(1440, 900);
 
     // Also verify an old compare deep link (without selection.mode) opens in Compare mode
     const legacyBookmark: InspectionBookmark = {
@@ -1550,12 +1743,27 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
 
     if (compareCheck.modeButtons.map((m: any) => m.text).join(' · ') !== 'Setup · Animate · Compare')
       failures.push(`compare mode switch labels mismatch: ${JSON.stringify(compareCheck.modeButtons)}`);
-    if (compareCheck.initialMode.comparePressed !== 'true' || !compareCheck.initialMode.pickerHidden)
+    if (compareCheck.initialMode.comparePressed !== 'true' || compareCheck.initialMode.legacyPickerPresent ||
+        compareCheck.initialMode.visibleFooters !== 0 || compareCheck.initialMode.headerState !== 'Submitted')
       failures.push(`compare initial mode state mismatch: ${JSON.stringify(compareCheck.initialMode)}`);
-    if (JSON.stringify(compareCheck.controls) !== JSON.stringify(['camera-sync', 'zoom-in', 'zoom-out', 'fit', 'zoom-label']))
+    if (!compareCheck.initialMode.compareBlocks || !compareCheck.initialMode.exportsBesideSend ||
+        !compareCheck.initialMode.timingSummaryCollapsed || !compareCheck.initialMode.copyInView || compareCheck.initialMode.sharedCommentCount !== 1)
+      failures.push(`shared Compare controls or block placement mismatch: ${JSON.stringify(compareCheck.initialMode)}`);
+    if (JSON.stringify(compareCheck.controls) !== JSON.stringify(['zoom-in', 'zoom-out', 'fit', 'native-one', 'view-menu', 'zoom-value']))
       failures.push(`compare zoom controls order mismatch: ${JSON.stringify(compareCheck.controls)}`);
 
+    for (const [index, side] of (['a', 'b'] as const).entries()) {
+      const label = compareCheck.initialMode.paneLabels[index];
+      const title = preparedCompare.package.p[side].manifest.title;
+      if (!label?.startsWith(title + ' · inspect · F') || !/ · F\d+ · \d+\.\d+ s$/.test(label))
+        failures.push(`Build ${side.toUpperCase()} pane does not show its title, frame and time: ${JSON.stringify(label)}`);
+    }
     for (const step of compareCheck.switches) {
+      if (step.actualMode !== step.mode || step.sendCount !== 1 || step.retiredSendCount !== 0 ||
+          !step.sameSend || !step.sendVisibleInActRow || !step.sameHeaderState || step.headerStateCount !== 1 ||
+          !step.headerStateVisible || step.retiredStateCount !== 0 ||
+          (step.mode === 'compare' && step.visibleBlockRows !== 0))
+        failures.push(`mode switch ${step.mode} Compare shell mismatch: ${JSON.stringify(step)}`);
       if (step.playCount !== 1 || !step.playInMainToolbar || step.playVisible !== (step.mode === 'playback'))
         failures.push(`mode switch ${step.mode} play control ownership/visibility mismatch: ${JSON.stringify(step)}`);
       if (step.sentinel !== 'no-reload-1')
@@ -1577,19 +1785,14 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
 
     for (const b of [compareCheck.buildA, compareCheck.buildB]) {
       const label = `build_${b.side}`;
-      const sideUpper = b.side.toUpperCase();
-      const expectedBuildName = `Build ${sideUpper}`;
       for (const [modeName, screen] of [['setup', b.setupScreen], ['animate', b.animateScreen]] as const) {
-        if (screen.refHidden !== false || screen.aHidden !== (b.side !== 'a') || screen.bHidden !== (b.side !== 'b')) {
-          failures.push(`${label} (${modeName}): expected only picked pane (${b.side}) and reference visible, got refHidden=${screen.refHidden}, aHidden=${screen.aHidden}, bHidden=${screen.bHidden}`);
+        if (screen.refHidden !== false || screen.aHidden !== false || screen.bHidden !== false || screen.editSide !== b.side) {
+          failures.push(`${label} (${modeName}): expected three visible panes and edit side ${b.side}, got ${JSON.stringify(screen)}`);
         }
         if (screen.partRows.length !== 2 || !screen.partRows.every((r: string) => r.startsWith(`${b.side}:`))) {
           failures.push(`${label} (${modeName}): expected parts explorer scoped to ${b.side} slots only, got ${JSON.stringify(screen.partRows)}`);
         }
         for (const [field, val] of Object.entries(screen.texts) as [string, string][]) {
-          if (!val.includes(expectedBuildName)) {
-            failures.push(`${label} (${modeName}) text.${field} does not name ${expectedBuildName}: ${JSON.stringify(val)}`);
-          }
           if (val.includes('This inspector does not author geometry or motion') || val.includes('This inspection changes no source art, geometry or motion')) {
             failures.push(`${label} (${modeName}) text.${field} still contains stale read-only claim: ${JSON.stringify(val)}`);
           }
@@ -1635,7 +1838,6 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       compareCheck.backToCompare.aHidden !== false ||
       compareCheck.backToCompare.bHidden !== false ||
       compareCheck.backToCompare.partRows.length !== 4 ||
-      compareCheck.backToCompare.texts.toolbar !== 'Inspect A and B at the reference video time' ||
       compareCheck.backToCompare.texts.status !== 'Inspecting both rigs at the actual reference video time.'
     ) {
       failures.push(`Returning to Compare did not restore both panes, all 4 slots, and Compare copy: ${JSON.stringify(compareCheck.backToCompare)}`);
@@ -1728,6 +1930,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       compareAnimationApplyAndUndoCheck,
       legacyDeepLinkCheck,
       diskUnchanged,
+      editOwnerChecks,
       failures,
     };
   } finally {

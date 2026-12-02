@@ -9,9 +9,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {launchCdpSession, type InputCdpSession} from './parts-explorer-browser.ts';
 import {jobInputHashes} from './helpers/job-api-fixture.ts';
-import {PROBE_MP4_BASE64} from './compare-mode-browser.ts';
+import {focusCompareSide, PROBE_MP4_BASE64} from './compare-mode-browser.ts';
 import {parseWorkspaceRecord, readPrivate} from '../src/open-workspace-state.ts';
-import type {CompareBinding} from '../src/compare.ts';
+import type {CompareBinding, CompareResponse} from '../src/compare.ts';
 
 const foreground = Bun.argv.includes('--foreground');
 const singleEntry = Bun.argv.includes('--single-entry');
@@ -34,7 +34,6 @@ const observations: Record<string, unknown> = {};
 let page: InputCdpSession | undefined, stateDir = join(root, 'state'), ownerURL = '';
 let port = 0;
 const events: unknown[] = [];
-let ownerPageCommand: ((method: string, params: Record<string, unknown>) => Promise<unknown>) | undefined;
 let expectedDeparture:{origin:string;paths:string[]}|undefined;
 const departureDialogs:{type:string;pathname:string;accepted:boolean}[]=[];
 async function record(name: string, value: unknown) {
@@ -284,9 +283,6 @@ try {
     await record('foreground-entry', {...initial, afterJoin: await foregroundInventory(), sameOwnerURL: true, joinerExits: [0, joined.exit]});
   }
   page = await launchCdpSession(join(root, 'browser'), {sendDeadlineMs:20_000,browserArgs: singleEntry ? ['--single-process', '--no-zygote', '--num-raster-threads=1', '--js-flags=--max-old-space-size=1024'] : [], onEvent(event,send) {
-    if (event.method === 'Page.frameNavigated' && !(event.params?.frame as {parentId?: string} | undefined)?.parentId) {
-      ownerPageCommand = send;
-    }
     // Same CDP departure handling as job-checkpoint-evidence-browser: only a planned departure may accept dirty-form beforeunload.
     if(event.method==='Page.javascriptDialogOpening'){
       const u=new URL(String(event.params?.url));
@@ -521,28 +517,7 @@ try {
   stateDir = join(root, 'compare-state'); ownerURL = '';
   const compared = await cli(['open', inputs[0]!, '--compare', inputs[1]!, '--reference', join(inputs[0]!, 'browser-reference.mp4'), '--animation', 'pair-inspect', '--view-only', '--control']);
   ownerURL = new URL(compared.stdout.trim()).href;
-  const compareActSelectors = [
-    '#mode-build-picker', '.actions:has(#submit)', '#mode-build-picker [data-build-side=a]', '#mode-build-picker [data-build-side=b]',
-    '#picked-build-label', '.actions #save-state', '.actions #export-json', '.actions #export-markdown', '.actions #submit',
-  ];
-  assert.ok(ownerPageCommand, 'owner page CDP session is available before Compare mounts');
-  // Capture the frame's legacy nodes during header assembly, before the shared shell moves them.
-  const {identifier: actProbe} = await ownerPageCommand('Page.addScriptToEvaluateOnNewDocument', {
-    source: `(()=>{
-      if(window===parent)return;
-      const append=Element.prototype.append;
-      Element.prototype.append=function(...nodes){
-        const result=Reflect.apply(append,this,nodes);
-        if(this.tagName==='HEADER' && nodes.some(node=>node?.id==='mode-build-picker') &&
-          nodes.some(node=>node?.classList?.contains('actions'))){
-          window.__ownerCompareOriginalActs={document,header:this,
-            nodes:${JSON.stringify(compareActSelectors)}.map(selector=>this.querySelector(selector))};
-          Element.prototype.append=append;
-        }
-        return result;
-      };
-    })()`,
-  }) as {identifier: string};
+  const compareActSelectors = ['#export-json', '#export-markdown', '#send-comments'];
   await page.evaluate(`window.__comparePriorDocument=document`);
   let compareLoader: string | undefined;
   expectedDeparture=await page.evaluate(`({origin:location.origin,paths:[location.pathname,...[...document.querySelectorAll('.owner-stage>iframe')].map(frame=>new URL(frame.src).pathname)]})`);
@@ -562,7 +537,6 @@ try {
           !!document.querySelector('#'+side+'-root canvas'));
     }catch{return false;}
   })()`), 'decoded reference and drawn pair');
-  await ownerPageCommand('Page.removeScriptToEvaluateOnNewDocument', {identifier: actProbe});
   const renderObservations = await inside<any>(0, `(()=>{
     const trace=JSON.parse(document.querySelector('#trace').textContent);
     return {language:document.documentElement.lang,renderers:['a','b'].map(side=>({side,
@@ -610,30 +584,30 @@ try {
     hiddenFrameHeader: true, titleMatchesTarget: true, visibleOwnerLanguage: true,
     visibleFrameSubtitle: false, targetAnimation: 'pair-inspect',
   }, 'Option A and S1 on the selected Compare target');
-  // Record handlers after the original nodes have been wired in their frame.
   await inside(0, `(()=>{
-    const original=window.__ownerCompareOriginalActs;
-    if(original)original.handlers=original.nodes.map(node=>node?.onclick);
+    const row=document.querySelector('#workspace-act-row');
+    const nodes=${JSON.stringify(compareActSelectors)}.map(selector=>row.querySelector(selector));
+    const state=document.querySelector('header.topbar #dirty');
+    window.__ownerCompareOriginalActs={row, nodes, state, handlers:nodes.map(node=>node?.onclick)};
   })()`);
   const compareActsIntact = `(()=>{
     const row=document.querySelector('#workspace-act-row'),saved=window.__ownerCompareOriginalActs;
-    if(!saved)return ['original Compare act carriers were not observed'];
+    if(!row || saved?.row!==row)return ['shared act row changed identity'];
     const issues=[];
-    if(!row || saved.document!==document || saved.header!==document.querySelector('header') ||
-      saved.header.nextElementSibling!==row || row.children.length!==2 ||
-      row.firstElementChild!==saved.nodes[0] || row.lastElementChild!==saved.nodes[1])issues.push('act row placement');
     for(const [index,selector] of ${JSON.stringify(compareActSelectors)}.entries()){
-        const matches=document.querySelectorAll(selector),node=matches[0];
-        if(!(matches.length===1 && row?.contains(node) && node.ownerDocument===document &&
-          node===saved.nodes[index] && node.onclick===saved.handlers[index] &&
-          (node.tagName!=='BUTTON' || typeof node.onclick==='function')))issues.push(selector);
+      const matches=document.querySelectorAll(selector),node=matches[0];
+      if(!(matches.length===1 && row.contains(node) && node.ownerDocument===document &&
+        node===saved.nodes[index] && node.onclick===saved.handlers[index] && node.getClientRects().length &&
+        (node.tagName!=='BUTTON' || typeof node.onclick==='function')))issues.push(selector);
     }
+    const state=document.querySelector('header.topbar #dirty');
+    if(!state || state!==saved.state || document.querySelectorAll('#dirty').length!==1 ||
+       row.contains(state) || document.querySelector('[id="save-state"]'))issues.push('header save state');
+    const send=row.querySelector('#send-comments');
+    for(const id of ['export-json','export-markdown'])if(row.querySelector('#'+id)?.parentElement!==send?.parentElement)issues.push(id+' beside Send');
     return issues;
   })()`;
-  assert.deepEqual(await inside(0, compareActsIntact), [], 'Compare act row holds the original carriers and live frame handlers');
-  assert.ok(await inside(0, `document.querySelector('#mode-build-picker').hidden &&
-    ['#save-state','#export-json','#export-markdown','#submit'].every(selector=>
-      document.querySelector('#workspace-act-row '+selector).getClientRects().length>0)`), 'Compare shows the three acts and draft state');
+  assert.deepEqual(await inside(0, compareActsIntact), [], 'Compare keeps the frame acts in its shared act row');
   const compareSettingsCollapsed = await inside<boolean>(0, `document.querySelector('#settings-body').hidden`);
   if (compareSettingsCollapsed) await clickInside(0, '#settings-toggle');
   assert.ok(await inside(0, `document.querySelector('#settings-language').getClientRects().length>0`));
@@ -649,15 +623,22 @@ try {
   })()`;
   for (const locale of [otherLocale, language] as const) {
     await page.evaluate(`(()=>{const picker=document.querySelector('#app>.topbar select');picker.value='${locale}';picker.dispatchEvent(new Event('change'));})()`);
-    await wait(compareLocaleAgrees(locale), 'outer picker agrees with legacy Compare in ' + locale);
+    await wait(compareLocaleAgrees(locale), 'outer picker agrees with Compare in ' + locale);
     await inside(0, `document.dispatchEvent(new window.Event('visibilitychange'))`);
     assert.ok(await page.evaluate(compareLocaleAgrees(locale)), 'Compare Settings refresh preserves the owner language');
   }
   await record('compare-render-observations', renderObservations);
   const pair = await inside<{binding: CompareBinding; reference: unknown; trace: unknown}>(0,
-    `({binding:JSON.parse(document.querySelector('#inspector-feedback #provenance-full').textContent),reference:{readyState:document.querySelector('#reference-video').readyState,width:document.querySelector('#reference-video').videoWidth,height:document.querySelector('#reference-video').videoHeight,time:document.querySelector('#reference-video').currentTime},trace:JSON.parse(document.querySelector('#trace').textContent)})`);
+    `({binding:JSON.parse(document.querySelector('#inspector-compare #provenance-full').textContent),reference:{readyState:document.querySelector('#reference-video').readyState,width:document.querySelector('#reference-video').videoWidth,height:document.querySelector('#reference-video').videoHeight,time:document.querySelector('#reference-video').currentTime},trace:JSON.parse(document.querySelector('#trace').textContent)})`);
+  const admitted = await inside<CompareResponse>(0, `(async()=>{
+    const response=await window.fetch(new URL('api/compare',window.location.href));
+    if(!response.ok)throw Error('Bound Compare metadata HTTP '+response.status);
+    return response.json();
+  })()`);
+  assert.deepEqual(pair.binding, admitted.binding, 'Compare provenance matches the bound API response');
   assert.equal(pair.binding.animation, 'pair-inspect');
   const [hashesA, hashesB] = before;
+  assert.notEqual(hashesA['build/skeleton.model.json'], hashesB['build/skeleton.model.json'], 'fixture has independently identifiable rigs');
   assert.equal(pair.binding.a.reviewedSource.rig?.sha256, hashesA['build/skeleton.model.json']);
   assert.equal(pair.binding.b.reviewedSource.rig?.sha256, hashesB['build/skeleton.model.json']);
   assert.equal(pair.binding.reference.sha256, hashesA['browser-reference.mp4']);
@@ -666,62 +647,83 @@ try {
   await record('compare-browser', await inside(0, `({title:document.title,renderers:[...document.querySelectorAll('[id*="renderer"]')].map(n=>({id:n.id,text:n.textContent}))})`));
   await page.evaluate(`document.querySelector('${outerModes} [data-mode="rig"]').click()`);
   await wait(`${frameModeIs('rig')} && ${outerModeIs('rig')}`, 'outer Setup changes the Compare frame mode');
-  await inside(0, `new Promise(resolve=>window.requestAnimationFrame(resolve))`);
-  const playbackTab = await page.evaluate<{x: number; y: number} | null>(`(()=>{
-    const frame=document.querySelector('.owner-stage>iframe'),tab=frame.contentDocument.querySelector('#tab-playback');
-    const rect=tab.getBoundingClientRect(),frameRect=frame.getBoundingClientRect();
-    const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
-    return tab.contains(frame.contentDocument.elementFromPoint(x,y))
-      ? {x:frameRect.left+x,y:frameRect.top+y} : null;
+  const animateHittable = await page.evaluate(`(()=>{
+    const button=document.querySelector('${outerModes} [data-mode="playback"]'),rect=button.getBoundingClientRect();
+    return !button.disabled&&button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
   })()`);
-  assert.ok(playbackTab, 'Compare frame Playback tab is visible and hittable in Setup');
-  await page.mouse('mousePressed', playbackTab.x, playbackTab.y);
-  await page.mouse('mouseReleased', playbackTab.x, playbackTab.y);
-  await wait(`${frameModeIs('playback')} && ${outerModeIs('playback')}`, 'Compare frame Playback tab updates outer Animate');
+  assert.ok(animateHittable, 'Shared owner Animate control is visible and hittable in Setup');
+  await clickInside(0, 'header .mode-switch [data-mode="playback"]');
+  await wait(`${frameModeIs('playback')} && ${outerModeIs('playback')}`, 'Compare frame mode relay updates outer Animate');
   for (const side of ['a', 'b']) {
     await page.evaluate(`document.querySelector('${outerModes} [data-mode="rig"]').click()`);
     await wait(`${frameModeIs('rig')} && ${outerModeIs('rig')}`, 'Compare Setup before picking ' + side);
-    const picker = '#workspace-act-row #mode-build-picker [data-build-side="' + side + '"]';
-    assert.ok(await inside(0, `!!document.querySelector('${picker}').getClientRects().length`));
-    await clickInside(0, picker);
-    const sidePicked = frameExpression(0, `document.querySelector('#stage-layout').dataset.pickedSide==='${side}' &&
-      document.querySelector('${picker}').getAttribute('aria-pressed')==='true' &&
-      document.querySelector('#${side}-pane').dataset.picked==='true'`);
-    await wait(sidePicked, 'picked compare side ' + side);
+    const pane = '#' + side + '-viewport';
+    assert.ok(await inside(0, `document.querySelector('${pane}')?.getClientRects().length`));
+    await inside(0, `(${focusCompareSide})('${side}')`);
+    const sidePicked = frameExpression(0, `document.querySelector('#stage-layout').dataset.editSide==='${side}' &&
+      window.rigReviewEditor.pickedSide()==='${side}' &&
+      ['reference','a','b'].every(target=>document.querySelector('#'+target+'-pane').getClientRects().length>0)`);
+    await wait(sidePicked, 'Compare Setup keeps all panes and the edit side ' + side);
     await page.evaluate(`document.querySelector('${outerModes} [data-mode="playback"]').click()`);
     await wait(`${frameModeIs('playback')} && ${outerModeIs('playback')} && ${sidePicked}`,
-      'Compare Animate keeps picked build ' + side);
+      'Compare Animate keeps all panes and the edit side ' + side);
     // Main pairPaint above retains both actual source canvas pixel checks (#735:8-11 / #741).
   }
-  assert.match(await inside<string>(0, `document.querySelector('#picked-build-label').innerText`), /\bB\b.*synthetic-2/,
-    'Animate shows the picked Build B label');
+  assert.deepEqual(await inside(0, compareActsIntact), [], 'mode and edit-side switches preserve the original act nodes and handlers');
+  const inspection = language === 'ko' ? catalog.Inspection : 'inspect';
+  const labelPrefix = `${admitted.b.manifest.title} · ${inspection}`;
+  const readBuildBLabel = `(() => {
+    const trace = JSON.parse(document.querySelector('#trace').textContent);
+    const seconds = trace.presentation?.inspection?.b;
+    const frame = trace.reviewFrames?.b ?? trace.rawFloorFrames?.b ?? '—';
+    return {
+      actual: document.querySelector('#b-label').innerText,
+      expected: Number.isFinite(seconds) ? ${JSON.stringify(labelPrefix)} + ' · F' + frame + ' · ' + seconds.toFixed(3) + ' s' : null,
+    };
+  })()`;
+  await wait(frameExpression(0, `(() => {
+    const {actual, expected} = ${readBuildBLabel};
+    return expected !== null && actual === expected;
+  })()`), 'Animate renders the localized Build B label at the inspected frame and time');
+  const buildBLabel = await inside<{actual: string; expected: string | null}>(0, readBuildBLabel);
+  assert.ok(buildBLabel.expected, 'Build B has an inspected frame and time');
+  assert.equal(buildBLabel.actual, buildBLabel.expected, 'Build B label matches its localized inspection, frame and time');
+  const provenanceRows = await inside<string[]>(0,
+    `[...document.querySelectorAll('#inspector-compare #provenance-brief > p')].map(row=>row.textContent)`);
+  for (const [index, side] of (['a', 'b'] as const).entries()) {
+    const {packageRevision, rig, motion} = admitted.binding[side].reviewedSource;
+    const expected = localized('{0} · {1} / rig {2} / motion {3}').replace('{0}', side.toUpperCase())
+      .replace('{1}', packageRevision).replace('{2}', rig!.sha256.slice(0, 12))
+      .replace('{3}', motion?.sha256.slice(0, 12) ?? localized('Not supplied'));
+    assert.equal(provenanceRows[index], expected, `Compare shows Build ${side.toUpperCase()} revision and hashes from its bound metadata`);
+  }
   await inside(0, `new Promise(resolve=>window.requestAnimationFrame(()=>window.requestAnimationFrame(resolve)))`);
-  const compareFooters = await page.evaluate<{
-    frameFooterVisible: boolean; frameMessage: string; sourceLine: string; outerMessage: string;
-    frameFooterAboveOuter: boolean;
+  const compareStatus = await page.evaluate<{
+    frameStatusVisible: boolean; frameMessage: string; outerMessage: string; retiredFooters: number;
+    frameStatusAboveOuter: boolean;
   }>(`(()=>{
     const frame=document.querySelector('.owner-stage>iframe'),child=frame.contentDocument;
-    const frameFooter=child.querySelector('footer'),message=frameFooter.querySelector('#message[role=status]');
+    const message=child.querySelector('#message[role=status]'),status=message.closest('.status-bar')||message;
     const outerFooter=document.querySelector('#app>footer'),outerStatus=outerFooter.querySelector('[role=status]');
-    const frameBottom=frame.getBoundingClientRect().top+frameFooter.getBoundingClientRect().bottom;
+    const frameBottom=frame.getBoundingClientRect().top+status.getBoundingClientRect().bottom;
     return {
-      frameFooterVisible:!!message.getClientRects().length && !!message.nextElementSibling.getClientRects().length &&
-        frame.contentWindow.getComputedStyle(frameFooter).visibility==='visible' &&
-        frameFooter.getBoundingClientRect().top>=0 && frameFooter.getBoundingClientRect().bottom<=frame.contentWindow.innerHeight+1,
-      frameMessage:message.textContent.trim(),sourceLine:message.nextElementSibling.textContent.trim(),
-      outerMessage:outerStatus.textContent.trim(),
-      frameFooterAboveOuter:frameBottom<=outerFooter.getBoundingClientRect().top+1 && !!outerStatus.getClientRects().length,
+      frameStatusVisible:!!message.getClientRects().length && frame.contentWindow.getComputedStyle(status).visibility==='visible' &&
+        status.getBoundingClientRect().top>=0 && status.getBoundingClientRect().bottom<=frame.contentWindow.innerHeight+1,
+      frameMessage: message.textContent.trim(),
+      outerMessage: outerStatus.textContent.trim(),
+      retiredFooters:child.querySelectorAll('.pane-foot').length,
+      frameStatusAboveOuter:frameBottom<=outerFooter.getBoundingClientRect().top+1 && !!outerStatus.getClientRects().length,
     };
   })()`);
-  assert.ok(compareFooters.frameFooterVisible && compareFooters.frameFooterAboveOuter, 'F1 frame footer is visible above owner status');
-  assert.ok(compareFooters.frameMessage.length, 'F1 preserves the live Compare frame message');
-  assert.equal(compareFooters.sourceLine, localized('Source files remain unchanged.'));
-  assert.equal(compareFooters.outerMessage, localized('Select a target. Drafts stay with their original source.'));
+  assert.ok(compareStatus.frameStatusVisible && compareStatus.frameStatusAboveOuter, 'F1 shared frame status is visible above owner status');
+  assert.ok(compareStatus.frameMessage.length, 'F1 preserves the live Compare frame message');
+  assert.equal(compareStatus.retiredFooters, 0);
+  assert.equal(compareStatus.outerMessage, localized('Select a target. Drafts stay with their original source.'));
   const compareCapture = await page.screenshot();
   const {width: compareWidth, height: compareHeight} = PNG.sync.read(compareCapture);
   assert.deepEqual([compareWidth, compareHeight], [1600, 1000]);
   await writeFile(join(output, 'owner-compare-' + language + '.png'), compareCapture);
-  await record('compare-owner-chrome', {chrome: compareChrome, footers: compareFooters,
+  await record('compare-owner-chrome', {chrome: compareChrome, status: compareStatus,
     mode: 'animate', pickedBuild: 'b', viewport: [compareWidth, compareHeight], modeSync: ['owner to frame', 'frame to owner']});
   await open([0]);
   await wait(`document.querySelectorAll('.owner-list button').length===2`, 'Compare and single rig share the workspace');

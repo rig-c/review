@@ -17,7 +17,7 @@ export function bindHeaderModeAvailability(options:{model:boolean;preRig?:boolea
 }
 
 export interface WorkspaceStatusBarOptions {
- message:HTMLElement|string;readouts:readonly HTMLElement[];source?:HTMLElement;
+ message:HTMLElement|string;readouts:readonly HTMLElement[];source?:HTMLElement;container?:'div';
 }
 /** One C11 DOM constructor; screens supply their existing readout and source nodes. */
 export function mountStatusBar(options:{placement:'inline';message:HTMLElement|string}):{message:HTMLElement};
@@ -28,78 +28,46 @@ export function mountStatusBar(options:WorkspaceStatusBarOptions|{placement:'inl
  // Retained hosts already place their status in the header; preserve that node and geometry.
  if('placement' in options)return {message};
  const readouts=panelMake('div',{className:'status-readouts'},...options.readouts);readouts.setAttribute('aria-label','Status');
- const footer=panelMake('footer',{className:'status-bar'},message,readouts);
+ const footer=panelMake(options.container??'footer',{className:'status-bar'},message,readouts);
  if(options.source)footer.append(options.source);
  return {footer,message};
 }
 
-export type WorkspaceHeaderCompatibility = 'rigStep1'|'legacyCompareStep3'|'owner';
 export interface WorkspaceHeaderOptions {
- compatibility:WorkspaceHeaderCompatibility;embedded?:boolean;title?:string;revision?:string;
- /** Compare supplies its existing domain controls and actions. */
- compare?:{modeSwitch:HTMLElement;buildPicker:HTMLElement;actions:HTMLElement};
+ compatibility:'rigStep1'|'owner';embedded?:boolean;paired?:boolean;title?:string;revision?:string;
 }
 export interface WorkspaceHeader {
  header:HTMLElement;actRow:HTMLElement|null;title:HTMLElement;subtitle:HTMLElement|null;modeSwitch:HTMLElement|null;dirty:HTMLElement|null;
  stages:HTMLElement|null;status:HTMLParagraphElement|null;language:HTMLSelectElement|null;languageLabel:HTMLLabelElement|null;
  dispose:()=>void;
 }
-/** One C1 construction path; the finite legacy choices expire at their named screen migrations. */
 export function mountWorkspaceShell(options:WorkspaceHeaderOptions):WorkspaceHeader {
- const kind=options.compatibility,rig=kind==='rigStep1',compare=kind==='legacyCompareStep3',owner=kind==='owner';
- const branded=rig||compare||owner;
- const header=panelMake('header');
- const headerClass=rig||owner?'topbar':null;
- if(headerClass)header.className=headerClass;
- if(branded){
-  const brand=panelMake('div',{className:'brand'});
-  const mark=panelMake('span',compare?{}:{className:'brand-mark'},compare?'COMPARE':'r');
-  if(compare)brand.append('rig review ',mark);else brand.append(mark,'rig review');
-  header.append(brand);
+ const rig=options.compatibility==='rigStep1',paired=!!options.paired;
+ const header=panelMake('header',{className:'topbar'});
+ header.append(panelMake('div',{className:'brand'},panelMake('span',{className:'brand-mark'},'r'),'rig review'));
+ const title=panelMake('strong',{id:'package-title',textContent:options.title??(rig?'Review package':'')});
+ const subtitle=rig?panelMake('span',{id:'revision',className:'subtle',textContent:options.revision??''}):null;
+ header.append(subtitle?panelMake('div',{},title,subtitle):title);
+ const modeSwitch=panelMake('div',{className:'mode-switch'});
+ modeSwitch.setAttribute('role','group');modeSwitch.setAttribute('aria-label','Mode');
+ for(const [mode,label] of [['rig','Setup'],['playback','Animate'],['compare','Compare']] as const){
+  const button=actionButton(label,null);button.dataset.mode=mode;button.setAttribute('aria-pressed',String(mode===(paired?'compare':'rig')));
+  if(mode==='compare'&&!paired){button.disabled=true;button.title='No second build supplied: reopen with --compare <built> --reference <video>';}
+  else if(rig){button.dataset.inspector=mode;button.setAttribute('aria-controls','inspector-'+mode);}
+  modeSwitch.append(button);
  }
- const title=panelMake(rig||owner?'strong':'h1');
- const titleId=rig||owner?'package-title':compare?'title':null;
- if(titleId)title.id=titleId;
- title.textContent=options.title??(rig?'Review package':compare?'A / B comparison':'');
- let subtitle:HTMLElement|null=null;
- if(rig||compare){
-  subtitle=panelMake('span',{id:rig?'revision':'animation',className:rig?'subtle':'hint',textContent:options.revision??''});
-  const identity=panelMake('div',{},title,subtitle);header.append(identity);
- }else header.append(title);
- let modeSwitch:HTMLElement|null=null,dirty:HTMLElement|null=null;
- if(branded){
-  modeSwitch=compare?options.compare!.modeSwitch:panelMake('div',{className:'mode-switch'});
-  if(rig||owner){
-   modeSwitch.setAttribute('role','group');modeSwitch.setAttribute('aria-label','Mode');
-   for(const [mode,label] of [['rig','Setup'],['playback','Animate'],['compare','Compare']] as const){
-    const button=actionButton(label,null);button.dataset.mode=mode;button.setAttribute('aria-pressed',String(mode==='rig'));
-    if(mode==='compare'){button.disabled=true;button.title='No second build supplied: reopen with --compare <built> --reference <video>';}
-    else if(rig){button.dataset.inspector=mode;button.setAttribute('aria-controls','inspector-'+mode);}
-    modeSwitch.append(button);
-   }
-  }
-  header.append(modeSwitch);
-  if(compare)header.append(options.compare!.buildPicker,options.compare!.actions);
-  else if(rig){dirty=panelMake('span',{id:'dirty',className:'subtle',textContent:'Loading…'});header.append(panelMake('div',{className:'top-actions'},dirty));}
- }
- let stages:HTMLElement|null=null,status:HTMLParagraphElement|null=null;
-
- const language=panelMake('select');
- let languageLabel:HTMLLabelElement|null=null;
- if(branded){language.id='settings-language';language.dataset.appPreference='';}
- for(const value of ['en','ko']){
-  // Owner ruling #873: the top-bar choice is En or Kr, with no System option.
-  const text=branded?(value==='en'?'En':'Kr'):'';
-  language.append(panelMake('option',{value,textContent:text}));
- }
- if(rig||owner){language.setAttribute('aria-label','Language');header.append(language);}
- else if(compare)languageLabel=labelledControl('Language ',language);
- else header.append(language);
- const embeddedCompare=compare&&options.embedded;
- if(options.embedded&&(rig||compare))header.hidden=true;
- const actRow=rig||embeddedCompare?panelMake('div',{id:'workspace-act-row',className:'workspace-act-row',hidden:!embeddedCompare}):null;
- if(embeddedCompare)actRow!.append(options.compare!.buildPicker,options.compare!.actions);
- return {header,actRow,title,subtitle,modeSwitch,dirty,stages,status,language,languageLabel,dispose(){header.remove();actRow?.remove();languageLabel?.remove();}};
+ header.append(modeSwitch);
+ const dirty=rig?panelMake('span',{id:'dirty',className:'subtle',textContent:'Loading…'}):null;
+ if(dirty)header.append(panelMake('div',{className:'top-actions'},dirty));
+ const language=panelMake('select',{id:'settings-language'});
+ language.dataset.appPreference='';
+ for(const [value,label] of [['en','En'],['ko','Kr']])language.append(panelMake('option',{value,textContent:label}));
+ language.setAttribute('aria-label','Language');
+ const languageLabel=paired&&options.embedded?labelledControl('Language ',language):null;
+ if(!languageLabel)header.append(language);
+ if(options.embedded&&rig)header.hidden=true;
+ const actRow=rig?panelMake('div',{id:'workspace-act-row',className:'workspace-act-row',hidden:!paired}):null;
+ return {header,actRow,title,subtitle,modeSwitch,dirty,stages:null,status:null,language,languageLabel,dispose(){header.remove();actRow?.remove();languageLabel?.remove();}};
 }
 
 /** Reachable effective bounds, accounting for the other panel's saved desired size. */
@@ -139,6 +107,8 @@ export interface WorkspaceRegions {
  rightPending?:()=>boolean;
  /** False while no subject has mounted its blocks (a job waiting for its first publication): the frame keeps its bottom heading so it does not jump (#904). */
  bottomBound?:()=>boolean;
+ /** Some modes have bottom controls without a tab strip. */
+ bottomHasControls?:()=>boolean;
 }
 const pixels=(value:string)=>parseFloat(value)||0;
 const blockBorders=(style:CSSStyleDeclaration)=>pixels(style.borderTopWidth)+pixels(style.borderBottomWidth);
@@ -193,8 +163,8 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
  const store=new WorkspacePreferenceStore({onStatus:value=>{if(status)status.textContent=tr(value.detail);}});let desired={...store.get().panels};
  const stack=document.createElement('div');stack.className='workspace-stage-stack';for(const child of [...main.children])if(child!==inspector)stack.append(child);main.prepend(stack);
  const toolbar=stack.querySelector<HTMLElement>('.workspace-main-toolbar'),zoom=toolbar?.querySelector<HTMLElement>('#zoom-value');
- const rigPane=stage.querySelector<HTMLElement>('#rig-pane');
- const rigViewport=rigPane?.querySelector<HTMLElement>('#rig-viewport');
+ const rigPane=stage.querySelector<HTMLElement>('#rig-pane, #a-pane');
+ const rigViewport=rigPane?.querySelector<HTMLElement>('#rig-viewport, #a-viewport');
  const referencePane=rigViewport?stage.querySelector<HTMLElement>('#reference-pane'):null;
  let rigPaneFloor:number|undefined;
  const syncStageRows=()=>{
@@ -215,7 +185,7 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
  // A bottom panel with no view-controller block collapses to nothing; the stage takes the height.
  const controls=(node:HTMLElement):boolean=>[...node.children].some(child=>{const item=child as HTMLElement;if(item.hidden)return false;
   return item.tagName==='BUTTON'&&(item.dataset.blockTarget!==undefined||item.dataset.inspector!==undefined)&&!(item as HTMLButtonElement).disabled||controls(item);});
- const bottomEmpty=()=>!!bottom&&regions?.bottomBound?.()!==false&&!controls(bottom.strip);
+ const bottomEmpty=()=>!!bottom&&regions?.bottomBound?.()!==false&&!regions?.bottomHasControls?.()&&!controls(bottom.strip);
  for(const panel of present){
   const handle=document.createElement('div');handle.className='workspace-separator workspace-'+panel+(sides[panel]?' workspace-side-'+sides[panel]:'');handles[panel]=handle;
   if(sides[panel]==='left')node(panel).after(handle);else if(sides[panel]==='right')node(panel).before(handle);else inspector!.before(handle);

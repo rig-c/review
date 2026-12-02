@@ -22,24 +22,22 @@ window.__wind1301 = () => !persistence || persistence.restoring() || !rebuildSta
 });`;
 const compareProbe = `
 window.__wind1301 = () => {
-  const side = pickedTools?.pickedSide(), player = side && players[side];
-  if (!ready || !persistence || persistence.restoring() || !player?.current || !referenceFrames) return null;
-  const drawn = presentation.snapshot().lastDrawn;
-  if (!drawn) return null;
+  const proof = window.__pairWind1301?.(), trace = pairTransport?.trace;
+  if (!pairTransport?.ready || !persistence || persistence.restoring() || !player?.current || !trace || !proof) return null;
   return {
-    time: drawn.reference, playing: !video.paused, animation: player.current,
-    model: pickedTools.modelHashFor(side), playerTime: player.time,
-    frame: currentReviewFrame(side), decodedFrame: referenceFrameAtTime(referenceFrames, drawn.reference)?.index ?? null,
-    source: drawn.source, mode: pickedTools.mode(), side, generation: latestSeek,
-    seekMode: seekMode1301, settled: !seeking && !video.seeking && !!trace,
-    ...window.__pickedWind1301?.(),
-    vertices: Array.from(parts?.frame(side)?.order.find(part => part.kind === 'mesh')?.vertices ?? []),
+    time: trace.reference, playing: pairTransport.playing, animation: player.current,
+    model: stageModelHash, playerTime: player.time,
+    frame: pairTransport.frame(editSide), decodedFrame: pairTransport.decodedFrame(),
+    source: trace.source, mode: pairMode(), side: editSide, generation: proof.generation,
+    seekMode: proof.seekMode, settled: !pairTransport.seeking,
+    wind: wind.read(), vector: player.environment().wind, applied: environmentApplied(),
+    vertices: Array.from(parts?.frame(editSide)?.order.find(part => part.kind === 'mesh')?.vertices ?? []),
   };
 };`;
-const pickedProbe = `
-window.__pickedWind1301 = () => ({
-  wind: wind.read(), vector: currentPlayer()?.environment().wind, applied: environmentApplied(),
-});`;
+const transportProbe = `
+let seekMode1301 = null;
+window.__pairWind1301 = () => ({generation: latestSeek, seekMode: seekMode1301});
+`;
 
 function insertBefore(source: string, anchor: string, probe: string) {
   if (source.split(anchor).length !== 2) throw new Error(`Probe anchor missing or ambiguous: ${anchor}`);
@@ -50,14 +48,12 @@ async function buildInstrumentedWeb() {
   const result = await Bun.build({
     entrypoints: ['web/main.ts'], target: 'browser', format: 'esm', conditions: playBuildConditions(),
     plugins: [{ name: 'observe-paused-wind', setup(build) {
-      build.onLoad({ filter: /\/web\/(main|compare|compare-picked-tools)\.ts$/ }, async ({ path }) => {
+      build.onLoad({ filter: /\/web\/(main|pair-transport)\.ts$/ }, async ({ path }) => {
         let source = await readFile(path, 'utf8');
-        if (path.endsWith('/main.ts')) source = instrumentRigMount(source, rigProbe);
-        else if (path.endsWith('/compare.ts')) {
+        if (path.endsWith('/main.ts')) source = instrumentRigMount(source, `if(paired){${compareProbe}}else{${rigProbe}}`);
+        else {
           source = insertBefore(source, 'const inspected=presentation.inspect(', 'seekMode1301 = seekMode;');
-          source = insertBefore(source, '\nvoid start();', `let seekMode1301 = null;\n${compareProbe}`);
-        } else {
-          source = insertBefore(source, '  return {\n    mode: () => workspaceMode,', pickedProbe);
+          source = insertBefore(source, ' return {loadReference,initialize,seekTo,play:', transportProbe);
         }
         return { loader: 'ts', contents: source };
       });

@@ -441,8 +441,10 @@ for(const lang of (redMode?['en']:['en','ko']) as ('en'|'ko')[]){
    await check(`${kind} ${lang} bar1 escape read-only comment`,async()=>{
     await resetMode();
     if(kind==='compare'){
-     await click(p,'#submit');
-     await wait(p,`!document.getElementById('submit').disabled&&!document.getElementById('save-state').classList.contains('dirty')`,'compare submitted');
+     const headerState=`document.querySelector('header.topbar #dirty')`;
+     await wait(p,`${headerState}?.classList.contains('dirty')&&!document.getElementById('send-comments').disabled`,'compare ready to send');
+     await click(p,'#send-comments');
+     await wait(p,`document.querySelector('#send-comments:enabled')&&${headerState}?.matches(':not(.dirty)')`,'compare submitted');
     }else{
      await click(p,'#send-comments');
      await wait(p,`document.getElementById('review-draft-state')?.dataset.saveState==='saved'`,kind+' submitted');

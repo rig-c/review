@@ -3,7 +3,7 @@
  * - Samples every animation frame across one full playback loop and seeks at 1440x900
  *   and at every compare CSS width breakpoint (1600, 1440, 1100, 1050, 850, 780, 700, 550, 540, 460).
  * - Also checks the single-review page in Animate mode.
- * - Asserts that #a-viewport, #b-viewport, #reference-viewport, the reference pane, and every .pane-foot
+ * - Asserts that #a-viewport, #b-viewport, #reference-viewport, the reference pane, the overlaid labels, and shared status
  *   each have exactly one height (new Set(heights).size === 1), and that the rig's framing
  *   (left, top, transform, and drawn canvas/image width, height, top) does not change across frames at a fixed camera.
  */
@@ -80,14 +80,10 @@ export interface BreakpointMeasurement {
     bViewportHeights: number[];
     refViewportHeights: number[];
     refPaneHeights: number[];
-    paneFoot0Heights: number[];
-    paneFoot1Heights: number[];
-    paneFoot2Heights: number[];
-    allPaneFootHeights: number[];
-    footerHeights: number[];
-    refTimeWidths: number[];
-    aTimeWidths: number[];
-    bTimeWidths: number[];
+    paneLabelHeights: number[];
+    statusHeights: number[];
+    retiredPaneFooters: number[];
+    sharedTimeWidths: number[];
     aRootLefts: string[];
     aRootTops: string[];
     aRootTransforms: string[];
@@ -106,11 +102,7 @@ export interface BreakpointMeasurement {
   seenRendererLabels: string[];
   seenFrameLabels: string[];
   seenTimeLabels: string[];
-  tabularNums: {
-    refTime: string;
-    aTime: string;
-    bTime: string;
-  };
+  tabularNums: string;
   singleLineEllipsisOk: boolean;
   titlesMatchTextOk: boolean;
   titleMismatches: string[];
@@ -247,6 +239,7 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
           throw new Error('Timed out waiting for compare page readiness at ' + ${width} + ': msg=' + msg + ' a=' + aEmp + ' b=' + bEmp + ' ref=' + rEmp + ' v=' + JSON.stringify(vInfo));
         };
         await waitReady();
+        document.querySelector('.mode-switch [data-mode="playback"]').click();
         // First let viewport resize, workspace-ui apply(), ResizeObserver, and fit() settle completely
         window.dispatchEvent(new Event('resize'));
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
@@ -261,13 +254,13 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
           }
           return false;
         };
-        const settledBeforeReset = await waitSettled();
+        if (!await waitSettled()) throw new Error('Initial pair did not settle');
         // Reset to t=0 before starting this breakpoint's measurement if not already at 0
         const scrubReset = document.getElementById('scrub');
-        if (document.getElementById('a-time')?.textContent !== '0.000000 s') {
+        if (Number(scrubReset.value) !== 0) {
           scrubReset.value = '0';
           scrubReset.dispatchEvent(new Event('input', { bubbles: true }));
-          await waitSettled();
+          if (!await waitSettled()) throw new Error('Pair reset did not settle');
         }
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
 
@@ -276,14 +269,10 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
         const bViewportHeights = new Set();
         const refViewportHeights = new Set();
         const refPaneHeights = new Set();
-        const paneFoot0Heights = new Set();
-        const paneFoot1Heights = new Set();
-        const paneFoot2Heights = new Set();
-        const allPaneFootHeights = new Set();
-        const footerHeights = new Set();
-        const refTimeWidths = new Set();
-        const aTimeWidths = new Set();
-        const bTimeWidths = new Set();
+        const paneLabelHeights = new Set();
+        const statusHeights = new Set();
+        const retiredPaneFooters = new Set();
+        const sharedTimeWidths = new Set();
 
         const aRootLefts = new Set();
         const aRootTops = new Set();
@@ -312,20 +301,16 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
         const aVp = document.getElementById('a-viewport');
         const bVp = document.getElementById('b-viewport');
         const refVp = document.getElementById('reference-viewport');
-        const refPane = refVp.closest('.pane');
-        const paneFoots = [...document.querySelectorAll('.pane-foot')];
-        const footer = document.querySelector('footer');
-        const refTime = document.getElementById('reference-time');
-        const aTime = document.getElementById('a-time');
-        const bTime = document.getElementById('b-time');
-        const aFrame = document.getElementById('a-frame');
-        const bFrame = document.getElementById('b-frame');
+        const refPane = document.getElementById('reference-pane');
+        const paneLabels = ['reference-label', 'a-label', 'b-label'].map(id => document.getElementById(id));
+        const status = document.getElementById('message').closest('.status-bar') || document.getElementById('message');
+        const sharedTime = document.getElementById('time');
         const aRenderer = document.getElementById('a-renderer');
         const bRenderer = document.getElementById('b-renderer');
         const aRoot = document.getElementById('a-root');
         const bRoot = document.getElementById('b-root');
 
-        const statusItems = [refTime, aTime, aFrame, aRenderer, bTime, bFrame, bRenderer];
+        const rigLabels = paneLabels.slice(1);
 
         const sample = () => {
           frameSamples++;
@@ -339,21 +324,10 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
           refViewportHeights.add(r1(refVpRect.height));
           refPaneHeights.add(r1(refPaneRect.height));
 
-          const pf0 = r1(paneFoots[0].getBoundingClientRect().height);
-          const pf1 = r1(paneFoots[1].getBoundingClientRect().height);
-          const pf2 = r1(paneFoots[2].getBoundingClientRect().height);
-          paneFoot0Heights.add(pf0);
-          paneFoot1Heights.add(pf1);
-          paneFoot2Heights.add(pf2);
-          allPaneFootHeights.add(pf0);
-          allPaneFootHeights.add(pf1);
-          allPaneFootHeights.add(pf2);
-
-          footerHeights.add(r1(footer.getBoundingClientRect().height));
-
-          refTimeWidths.add(r1(refTime.getBoundingClientRect().width));
-          aTimeWidths.add(r1(aTime.getBoundingClientRect().width));
-          bTimeWidths.add(r1(bTime.getBoundingClientRect().width));
+          for (const label of paneLabels) paneLabelHeights.add(r1(label.getBoundingClientRect().height));
+          statusHeights.add(r1(status.getBoundingClientRect().height));
+          retiredPaneFooters.add(document.querySelectorAll('.pane-foot').length);
+          sharedTimeWidths.add(r1(sharedTime.getBoundingClientRect().width));
 
           aRootLefts.add(aRoot.style.left);
           aRootTops.add(aRoot.style.top);
@@ -381,11 +355,14 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
             bCanvasRelTops.add(r1(rect.top - bVpRect.top));
           }
 
-          seenRendererLabels.add(aRenderer.textContent || '');
-          seenFrameLabels.add(aFrame.textContent || '');
-          seenTimeLabels.add(aTime.textContent || '');
+          for (const renderer of [aRenderer, bRenderer]) {
+            const text = renderer.textContent.trim();
+            if (text) seenRendererLabels.add(text);
+          }
+          for (const label of rigLabels) if (label.textContent.includes(' · F')) seenFrameLabels.add(label.textContent);
+          if (sharedTime.textContent.trim()) seenTimeLabels.add(sharedTime.textContent);
 
-          for (const item of statusItems) {
+          for (const item of rigLabels) {
             const txt = item.textContent || '';
             const title = item.getAttribute('title') || '';
             if (txt && title !== txt) {
@@ -398,10 +375,9 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
           }
         };
 
-        // Observe DOM mutations on pane-foots and footer so even synchronous intermediate states are sampled
+        // Include intermediate label and status mutations between animation frames.
         const mo = new MutationObserver(() => sample());
-        for (const pf of paneFoots) mo.observe(pf, { childList: true, subtree: true, characterData: true });
-        mo.observe(footer, { childList: true, subtree: true, characterData: true });
+        for (const node of [...paneLabels, status]) mo.observe(node, { childList: true, subtree: true, characterData: true });
 
         let sampling = true;
         sample();
@@ -435,7 +411,7 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
         for (const seekT of ['0.08', '0.16', '0.45', '0.65', '0.85']) {
           scrub.value = seekT;
           scrub.dispatchEvent(new Event('input', { bubbles: true }));
-          await waitSettled();
+          if (!await waitSettled()) throw new Error('Pair seek did not settle');
           sample();
         }
 
@@ -443,16 +419,17 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
         const seekBtn = document.getElementById('seek');
         timeInput.value = '0.1234';
         seekBtn.click();
-        await waitSettled();
+        if (!await waitSettled()) throw new Error('Pair seconds seek did not settle');
         sample();
 
-        // Also check the initial placeholder '— s' width vs numeric time width on #reference-time, #a-time, #b-time
-        const prevRefText = refTime.textContent;
-        refTime.textContent = '— s';
-        refTime.title = '— s';
+        // Placeholder text also must leave stage dimensions and camera transforms fixed.
+        const [firstRigLabel] = rigLabels;
+        const prevText = firstRigLabel.textContent, prevTitle = firstRigLabel.title;
+        firstRigLabel.textContent = '— s';
+        firstRigLabel.title = '— s';
         sample();
-        refTime.textContent = prevRefText;
-        refTime.title = prevRefText || '';
+        firstRigLabel.textContent = prevText;
+        firstRigLabel.title = prevTitle;
         sample();
 
         sampling = false;
@@ -467,14 +444,10 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
             bViewportHeights: [...bViewportHeights],
             refViewportHeights: [...refViewportHeights],
             refPaneHeights: [...refPaneHeights],
-            paneFoot0Heights: [...paneFoot0Heights],
-            paneFoot1Heights: [...paneFoot1Heights],
-            paneFoot2Heights: [...paneFoot2Heights],
-            allPaneFootHeights: [...allPaneFootHeights],
-            footerHeights: [...footerHeights],
-            refTimeWidths: [...refTimeWidths],
-            aTimeWidths: [...aTimeWidths],
-            bTimeWidths: [...bTimeWidths],
+            paneLabelHeights: [...paneLabelHeights],
+            statusHeights: [...statusHeights],
+            retiredPaneFooters: [...retiredPaneFooters],
+            sharedTimeWidths: [...sharedTimeWidths],
             aRootLefts: [...aRootLefts],
             aRootTops: [...aRootTops],
             aRootTransforms: [...aRootTransforms],
@@ -493,11 +466,7 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
           seenRendererLabels: [...seenRendererLabels],
           seenFrameLabels: [...seenFrameLabels],
           seenTimeLabels: [...seenTimeLabels],
-          tabularNums: {
-            refTime: getComputedStyle(refTime).fontVariantNumeric,
-            aTime: getComputedStyle(aTime).fontVariantNumeric,
-            bTime: getComputedStyle(bTime).fontVariantNumeric,
-          },
+          tabularNums: getComputedStyle(sharedTime).fontVariantNumeric,
           singleLineEllipsisOk: wrappingItems.size === 0,
           titlesMatchTextOk: titleMismatches.size === 0,
           titleMismatches: [...titleMismatches].slice(0, 5),
@@ -633,14 +602,12 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
         failures.push(`${prefix}: #reference-viewport height changed: ${JSON.stringify(m.distinct.refViewportHeights)}`);
       if (m.distinct.refPaneHeights.length !== 1)
         failures.push(`${prefix}: reference pane height changed: ${JSON.stringify(m.distinct.refPaneHeights)}`);
-      if (m.distinct.paneFoot0Heights.length !== 1)
-        failures.push(`${prefix}: .pane-foot[0] height changed: ${JSON.stringify(m.distinct.paneFoot0Heights)}`);
-      if (m.distinct.paneFoot1Heights.length !== 1)
-        failures.push(`${prefix}: .pane-foot[1] height changed: ${JSON.stringify(m.distinct.paneFoot1Heights)}`);
-      if (m.distinct.paneFoot2Heights.length !== 1)
-        failures.push(`${prefix}: .pane-foot[2] height changed: ${JSON.stringify(m.distinct.paneFoot2Heights)}`);
-      if (m.distinct.allPaneFootHeights.length !== 1)
-        failures.push(`${prefix}: .pane-foot heights differ across panes/frames: ${JSON.stringify(m.distinct.allPaneFootHeights)}`);
+      if (m.distinct.paneLabelHeights.length !== 1 || m.distinct.paneLabelHeights[0] === 0)
+        failures.push(`${prefix}: pane label height changed: ${JSON.stringify(m.distinct.paneLabelHeights)}`);
+      if (m.distinct.statusHeights.length !== 1 || m.distinct.statusHeights[0] === 0)
+        failures.push(`${prefix}: shared status height changed: ${JSON.stringify(m.distinct.statusHeights)}`);
+      if (m.distinct.retiredPaneFooters.some(count => count !== 0))
+        failures.push(`${prefix}: retired Compare pane footer returned`);
       if (m.distinct.aRootLefts.length !== 1 || m.distinct.aRootTops.length !== 1 || m.distinct.aRootTransforms.length !== 1)
         failures.push(`${prefix}: #a-root framing shook: left=${JSON.stringify(m.distinct.aRootLefts)} top=${JSON.stringify(m.distinct.aRootTops)} transform=${JSON.stringify(m.distinct.aRootTransforms)}`);
       if (m.distinct.bRootLefts.length !== 1 || m.distinct.bRootTops.length !== 1 || m.distinct.bRootTransforms.length !== 1)
@@ -649,14 +616,14 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
         failures.push(`${prefix}: #a-root drawn canvas shook: width=${JSON.stringify(m.distinct.aCanvasWidths)} height=${JSON.stringify(m.distinct.aCanvasHeights)} top=${JSON.stringify(m.distinct.aCanvasTops)}`);
       if (m.distinct.bCanvasWidths.length !== 1 || m.distinct.bCanvasHeights.length !== 1 || m.distinct.bCanvasTops.length !== 1)
         failures.push(`${prefix}: #b-root drawn canvas shook: width=${JSON.stringify(m.distinct.bCanvasWidths)} height=${JSON.stringify(m.distinct.bCanvasHeights)} top=${JSON.stringify(m.distinct.bCanvasTops)}`);
-      if (m.tabularNums.refTime !== 'tabular-nums' || m.tabularNums.aTime !== 'tabular-nums' || m.tabularNums.bTime !== 'tabular-nums')
-        failures.push(`${prefix}: time readouts missing tabular-nums: ${JSON.stringify(m.tabularNums)}`);
-      if (m.distinct.refTimeWidths.length !== 1)
-        failures.push(`${prefix}: #reference-time width changed across '— s' and playback: ${JSON.stringify(m.distinct.refTimeWidths)}`);
+      if (m.tabularNums !== 'tabular-nums')
+        failures.push(`${prefix}: shared time readout missing tabular-nums: ${m.tabularNums}`);
+      if (m.distinct.sharedTimeWidths.length !== 1 || m.distinct.sharedTimeWidths[0] === 0)
+        failures.push(`${prefix}: shared time width changed or was unavailable: ${JSON.stringify(m.distinct.sharedTimeWidths)}`);
       if (!m.singleLineEllipsisOk)
-        failures.push(`${prefix}: .pane-foot items not single-line ellipsis: ${JSON.stringify(m.wrappingItems)}`);
+        failures.push(`${prefix}: rig pane labels are not single-line ellipsis: ${JSON.stringify(m.wrappingItems)}`);
       if (!m.titlesMatchTextOk)
-        failures.push(`${prefix}: .pane-foot items missing full text in title: ${JSON.stringify(m.titleMismatches)}`);
+        failures.push(`${prefix}: rig pane labels missing full text in title: ${JSON.stringify(m.titleMismatches)}`);
       if (m.seenTimeLabels.length < 5 || m.seenRendererLabels.length < 2)
         failures.push(`${prefix}: playback/seek did not sample multiple times/renderer states: times=${m.seenTimeLabels.length} renderers=${JSON.stringify(m.seenRendererLabels)}`);
     }

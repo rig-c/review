@@ -139,15 +139,13 @@ test('actual user scroll cancels a queued old restore; stale intent cannot repla
  }finally{app.close();}
 });
 
-test('drawer sources override the legacy important narrow sidebar hide in both real stylesheets',async()=>{
- for(const file of ['styles.css','compare.css']){
-  const css=await readFile(new URL('../web/'+file,import.meta.url),'utf8');
-  const matching=[...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((match,index)=>{
-   const display=match[2]!.match(/(?:^|;)\s*display\s*:\s*([^;]+)/);if(!display)return [];
-   return match[1]!.split(',').filter(selector=>['.left-panel','.workspace-drawer>.left-panel'].includes(selector.trim())).map(selector=>({selector:selector.trim(),important:display[1]!.includes('!important'),value:display[1]!.replace('!important','').trim(),index,specificity:selector.includes('workspace-drawer')?2:1}));
-  });
-  expect(matching.some(row=>row.value==='none'&&row.important)).toBe(true);matching.sort((a,b)=>Number(a.important)-Number(b.important)||a.specificity-b.specificity||a.index-b.index);expect(matching.at(-1)).toMatchObject({selector:'.workspace-drawer>.left-panel',value:'flex',important:true});
- }
+test('drawer sources override the legacy important narrow sidebar hide in the shared stylesheet',async()=>{
+ const css=await readFile(new URL('../web/styles.css',import.meta.url),'utf8');
+ const matching=[...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((match,index)=>{
+  const display=match[2]!.match(/(?:^|;)\s*display\s*:\s*([^;]+)/);if(!display)return [];
+  return match[1]!.split(',').filter(selector=>['.left-panel','.workspace-drawer>.left-panel'].includes(selector.trim())).map(selector=>({selector:selector.trim(),important:display[1]!.includes('!important'),value:display[1]!.replace('!important','').trim(),index,specificity:selector.includes('workspace-drawer')?2:1}));
+ });
+ expect(matching.some(row=>row.value==='none'&&row.important)).toBe(true);matching.sort((a,b)=>Number(a.important)-Number(b.important)||a.specificity-b.specificity||a.index-b.index);expect(matching.at(-1)).toMatchObject({selector:'.workspace-drawer>.left-panel',value:'flex',important:true});
 });
 
 test('an explorer inside the left column makes it the parts column: no right column, explorer width, three sections',()=>{
@@ -192,7 +190,8 @@ test('review dialog actions move once to the act row alongside Send comments wit
  expect(dialog).not.toContain('for="review-status"');
  const composition=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
  expect(composition).not.toContain('review-status');expect(composition).not.toContain("getElementById('save')");expect(composition).toContain('bottom.actHome.append(act)');expect(composition).toContain('actHome:actHome??heading');expect(composition).toContain('dialog.remove()');
- const main=await mainSource();expect(main).toContain("rigInspector.row.reveal=()=>");expect(main).not.toContain('dialog.showModal()');expect(main).not.toContain("button('write-review')");
+ const source=await mainSource(),main=source.slice(0,source.indexOf('async function connectPairPersistence('));
+ expect(main).toContain("rigInspector.row.reveal=()=>");expect(main).not.toContain('dialog.showModal()');expect(main).not.toContain("button('write-review')");
  expect(main).toContain("onStatus:value=>{draftStatus=value;renderDraftState();}");expect(main).toContain('rigInspector.actBar.setSaveState(');for(const id of ['review-draft-state','draft-state'])expect(main).not.toMatch(new RegExp(`text\\('${id}'|el\\('${id}'\\)\\.(title|textContent)`));expect(main).toContain("text('review-message', value);");
  for(const gone of ["button('export')","button('export-markdown')","select('review-status')","button('save')"])expect(main).not.toContain(gone);
  const answer=main.slice(main.indexOf('function renderAnswerControls('),main.indexOf('/** Navigation alone crosses'));
@@ -318,7 +317,7 @@ test('the footer View region body is a fixed popover above the footer, bounded b
  const css=await stylesCss(),body=ruleBodies(css,'.view-region-body').join(';');
  expect(body).toContain('position:fixed');expect(body).not.toContain('position:absolute');expect(body).toContain('bottom:calc(40px + 6px)');expect(body).toContain('right:8px');
  expect(body).toMatch(/max-height:calc\(100dvh - 40px - \d+px\)/);expect(body).toMatch(/max-width:calc\(100vw - \d+px\)/);expect(body).toContain('overflow:auto');
- expect(ruleBodies(css,'footer').join(';')).toContain('height:40px');
+ expect(ruleBodies(css,':is(footer,.status-bar)').join(';')).toContain('height:40px');
 });
 
 test('authored keys take the stage slot while the Inspector stays docked in at most two layout passes per transition',()=>{
@@ -356,19 +355,26 @@ test('authored keys take the stage slot while the Inspector stays docked in at m
 });
 
 
-test('#666 actual compare bookmark restoration delegates selection between the existing workspace hooks',async()=>{
- const source=await readFile(new URL('../web/compare.ts',import.meta.url),'utf8'),a=source.indexOf('async function applyInspection('),b=source.indexOf('async function setupPersistence(',a);
- const trace:string[]=[],inputs=new Map<string,{checked:boolean}>(),layers={},cameras={};
- const scope={cameraRestoring:false,turnPad:null,parts:{select(){},assertIdentity(){}},idleHeld:false,stop(){},appearance:null,layers,
-  input:(id:string)=>{if(!inputs.has(id))inputs.set(id,{checked:false});return inputs.get(id);},
-  workspace:{beforeTab:()=>trace.push('before'),afterTab:()=>trace.push('after')},inspectorTabs:{restore:(id:string)=>trace.push('restore:'+id)},
-  pickedTools:{setPickedSide:(id:string)=>trace.push('side:'+id),setMode:(id:string,options:unknown)=>trace.push('mode:'+id+':'+JSON.stringify(options))},
-  syncStageLayout(){},el(){return {};},fit(){},paneFrame(){return null;},cameras,cameraSync:false,activeCamera:'a',redrawOverlays(){},
+test('#666 actual compare bookmark restores the edit side and mode through the shared workspace without explicit reveal',async()=>{
+ const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const a=source.indexOf('async function restorePairBookmark('),b=source.indexOf('function applyPairLayers(',a);
+ if(a<0||b<a)throw Error('ordered pair bookmark adapter missing');
+ const trace:string[]=[],state={cameraRestoring:false,cameraSync:false,activeCamera:'a'};
+ const scope={
+  viewport:{state},pairData:{animation:'inspect',reference:{sha256:'ref'}},
+  pairTransport:{pause(){},restoreAudio(){}},parts:{validate(){},select(){}},turnPad:null,appearance:null,
+  setEditSide:(id:string)=>trace.push('side:'+id),
+  showInspector:(id:string,reveal:boolean)=>trace.push('mode:'+id+':'+reveal),
+  paneFrame:()=>null,applyPairLayers(){},fitCamera(){},redrawOverlay(){},
+  restoreTransaction:async(validate:()=>Promise<void>,_previous:unknown,apply:()=>Promise<void>)=>{await validate();await apply();},
  };
- const apply=new Function('scope','with(scope){'+new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(a,b))+';return applyInspection;}')(scope);
- await apply({selection:{inspector:'playback',side:'b',mode:'animate'},time:null,theme:'dark',layers:{images:true,meshes:false,bones:true},view:{cameras:{}}},new AbortController().signal);
- expect(trace).toEqual(['before','restore:playback','after','side:b','mode:animate:{"fromTab":true}']);expect(scope.cameraRestoring).toBe(false);
+ const apply=new Function('scope','with(scope){'+new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(a,b))+';return restorePairBookmark;}')(scope);
+ await apply({animation:'inspect',selection:{inspector:'playback',side:'b',mode:'animate',reference:'ref'},time:null,theme:'dark',layers:{images:true,meshes:false,bones:true},view:{cameras:{}}},new AbortController().signal);
+ expect(trace).toEqual(['side:b','mode:playback:false']);expect(state.cameraRestoring).toBe(false);
+ const bind=source.slice(source.indexOf('function bindInspector('),source.indexOf('function openReview('));
+ expect(bind.includes('workspace?.beforeTab()')).toBe(true);expect(bind.includes('workspace?.afterTab()')).toBe(true);
 });
+
 
 
 test('#671 real bottom tabs reveal selected Setup and Animate bodies in a short embedded-layout drawer without restore side effects',()=>{

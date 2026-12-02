@@ -1,4 +1,4 @@
-/** #1303. Run from the Review root with --out DIR. Requires Chromium and ffprobe. */
+/** #1303. Run from the Review root with --out DIR, or use --build-only to verify instrumentation. */
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -60,18 +60,15 @@ window.__turn1303 = {
 const compareProbe = `
 ${helpers}
 window.__turn1303 = {
-  seed: () => seed1303(window.__pickedReceivers1303),
+  seed: () => seed1303(receivers1303),
   read: () => {
-    if (!ready || !persistence || persistence.restoring() || !turnPad || !pickedTools || !referenceFrames || !trace) return null;
-    const drawn = presentation.snapshot().lastDrawn;
-    if (!drawn) return null;
-    const side = pickedTools.pickedSide();
+    const trace=pairTransport?.trace;
+    if (!pairTransport?.ready || !persistence || persistence.restoring() || !turnPad || !trace) return null;
     return {
-      time: drawn.reference, playing: !video.paused, model: pickedTools.modelHashFor(side),
-      pose: pose1303(players[side]), peer: pose1303(players[side === 'a' ? 'b' : 'a']),
-      pad: pad1303(turnPad), mode: pickedTools.mode(), side, generation: latestSeek,
-      decodedFrame: referenceFrameAtTime(referenceFrames, drawn.reference)?.index ?? null,
-      source: drawn.source, settled: !seeking && !video.seeking,
+      time: trace.reference, playing: pairTransport.playing, model: stageModelHash,
+      pose: pose1303(pairPlayers[editSide]), peer: pose1303(pairPlayers[editSide === 'a' ? 'b' : 'a']),
+      pad: pad1303(turnPad), mode: pairMode(), side: editSide, generation: window.__pairGeneration1303?.(),
+      decodedFrame: pairTransport.decodedFrame(), source: trace.source, settled: !pairTransport.seeking,
     };
   },
 };
@@ -95,24 +92,19 @@ function captureReceiver(source: string, lane: string, start: string, end: strin
 
 async function buildProbe() {
   const result = await Bun.build({
-    entrypoints: ['web/main.ts'], target: 'browser', format: 'esm', conditions: playBuildConditions(),
+    entrypoints: ['web/main.ts'], target: 'browser', format: 'esm', conditions: playBuildConditions(), throw: false,
     plugins: [{ name: 'observe-turn-pad-composition', setup(build) {
-      build.onLoad({ filter: /\/web\/(main|compare|compare-picked-tools|turn-pad)\.ts$/ }, async ({ path }) => {
+      build.onLoad({ filter: /\/web\/(main|pair-transport|turn-pad)\.ts$/ }, async ({ path }) => {
         let source = await readFile(path, 'utf8');
         if (path.endsWith('/main.ts')) {
-          source = replaceOnce(source, 'function setAdjust():void', receivers + 'function setAdjust():void');
+          source = replaceOnce(source, 'function setAdjust(', receivers + 'function setAdjust(');
           source = captureReceiver(source, 'idle', 'fn=>{idleAdjust=fn;', '},');
           source = captureReceiver(source, 'dial', 'fn=>{dialAdjust=fn', '},');
           source = captureReceiver(source, 'animation', 'fn=>{animAdjust=fn;', '},apply:ops=>stageApplyAnimation');
-          source = instrumentRigMount(source, rigProbe);
-        } else if (path.endsWith('/compare.ts')) {
-          source = replaceOnce(source, '\nvoid start();', `\n${compareProbe}\nvoid start();`);
-        } else if (path.endsWith('/compare-picked-tools.ts')) {
-          source = replaceOnce(source, '  function setAdjust(side:',
-            receivers + '\nwindow.__pickedReceivers1303 = receivers1303;\n  function setAdjust(side:');
-          source = captureReceiver(source, 'idle', 'fn => { idleAdjust = fn;', '},');
-          source = captureReceiver(source, 'dial', 'fn => { dialAdjust = fn', '},');
-          source = captureReceiver(source, 'animation', 'fn => {\n      sides[pickedSide].animAdjust = fn;', '},');
+          source = instrumentRigMount(source, `if(paired){${compareProbe}}else{${rigProbe}}`);
+        } else if (path.endsWith('/pair-transport.ts')) {
+          const anchor = ' return {loadReference,initialize,seekTo,play:';
+          source = replaceOnce(source, anchor, ` window.__pairGeneration1303 = () => latestSeek;\n${anchor}`);
         } else {
           source = replaceOnce(source, 'options.draw(state);render();',
             'options.draw(state);render();window.__afterTurnDraw1303?.();');
@@ -121,7 +113,11 @@ async function buildProbe() {
       });
     } }],
   });
-  if (!result.success || !result.outputs[0]) throw new Error(result.logs.map(log => log.message).join('\n'));
+  if (!result.success || !result.outputs[0]) {
+    const diagnostics = result.logs.map(({message, position}) => position?.file
+      ? `${position.file}:${position.line}:${position.column}: ${message}` : message);
+    throw new Error(['Turn pad probe bundle failed', ...diagnostics].join('\n'));
+  }
   return result.outputs[0];
 }
 
@@ -357,21 +353,26 @@ async function run(out: string) {
 
 if (import.meta.main) {
   try {
-    const index = Bun.argv.indexOf('--out'), directory = Bun.argv[index + 1];
-    if (index < 0 || !directory || directory.startsWith('--')) {
-      throw new Error('Usage: bun tests/compare-turn-pad-composition-browser.ts --out DIR');
+    if (Bun.argv.includes('--build-only')) {
+      const bundle = await buildProbe();
+      console.log('PASS turn pad probe bundle', bundle.size, 'bytes');
+    } else {
+      const index = Bun.argv.indexOf('--out'), directory = Bun.argv[index + 1];
+      if (index < 0 || !directory || directory.startsWith('--')) {
+        throw new Error('Usage: bun tests/compare-turn-pad-composition-browser.ts --out DIR | --build-only');
+      }
+      const out = resolve(directory);
+      await mkdir(out, { recursive: true });
+      const report = await run(out), path = join(out, 'report.json');
+      await writeFile(path, JSON.stringify(report, null, 2) + '\n');
+      if (report.status === 'harness-error') {
+        console.error('HARNESS_ERROR', path, ...report.errors);
+        process.exitCode = 2;
+      } else if (report.status === 'mismatch') {
+        console.error('MISMATCH', path, ...report.mismatches);
+        process.exitCode = 1;
+      } else console.log('PASS', path);
     }
-    const out = resolve(directory);
-    await mkdir(out, { recursive: true });
-    const report = await run(out), path = join(out, 'report.json');
-    await writeFile(path, JSON.stringify(report, null, 2) + '\n');
-    if (report.status === 'harness-error') {
-      console.error('HARNESS_ERROR', path, ...report.errors);
-      process.exitCode = 2;
-    } else if (report.status === 'mismatch') {
-      console.error('MISMATCH', path, ...report.mismatches);
-      process.exitCode = 1;
-    } else console.log('PASS', path);
   } catch (error) {
     console.error('HARNESS_ERROR', error);
     process.exitCode = 2;

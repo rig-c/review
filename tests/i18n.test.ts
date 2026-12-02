@@ -1,9 +1,6 @@
 import { setSourceText, applyDomI18n, getLanguage, getLanguagePreference, getLinkLanguage, languageFromSearch, resolveLanguage, setLanguagePreference, setSourceAttribute, setLinkLanguage, sourceTextContent, t, tr } from '../web/i18n.ts';
 import { WEB_STRING_EXEMPTIONS, assertCatalogParity, checkKoreanDomI18n, checkWebHardcodedStrings, classifyKoreanDomString } from './helpers/i18n-test-helpers.ts';
 import {rigWorkspaceMarkup,rigReviewDialogMarkup,rigLayerControlsMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/rig-workspace-markup.ts';
-import {legacyCompareHeaderContent} from '../src/compare-html.ts';
-import {entryHtml} from '../src/build.ts';
-import {compareWorkspaceMarkup} from '../web/compare-markup.ts';
 import {expect,test} from 'bun:test';
 import {readdir,readFile,writeFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -40,7 +37,8 @@ test('#788 Setup and historical still refusals retain paired EN/KO messages with
  }
  expect(enCatalog['job.refusal.JOB_MODEL_MISSING']).toBe('This request has no compiled model.');
  expect(koCatalog['job.refusal.JOB_MODEL_MISSING']).toBe('이 요청에는 컴파일된 모델이 없어요.');
- expect(legacyCompareHeaderContent.actions).toContain('<button id="submit" class="primary" disabled>Send comments</button>');
+ expect(enCatalog['Send comments']).toBe('Send comments');
+ expect(koCatalog['Send comments']).toBe('코멘트 보내기');
  for(const code of ['JOB_STILL_CAPTURE_FAILED',
   'JOB_STILL_UNAVAILABLE','JOB_STILL_OUTPUT_FAILED']) {
   expect(enCatalog[code]).toBeDefined();expect(koCatalog[code]).toBeDefined();
@@ -96,18 +94,14 @@ test('Bar 2: checkWebHardcodedStrings passes on web/, lists every exemption with
  const webDir=new URL('../web/',import.meta.url);
  const entries=await readdir(webDir);
  const files:Array<{path:string;content:string}>=[];
- const compareHtmlPath='web/compare-markup.ts#inline.html';
  for(const name of entries.sort()){
-  if(name==='compare-markup.ts'){
-   const entry=await entryHtml('compare');
-   files.push({path:compareHtmlPath,content:entry.replace('</body>',()=>compareWorkspaceMarkup+'</body>')});
-  }else if(name.endsWith('.html')||name.endsWith('.ts')){
+  if(name.endsWith('.html')||name.endsWith('.ts')){
    files.push({path:`web/${name}`,content:await readFile(new URL(name,webDir),'utf8')+(name==='index.html'?rigWorkspaceMarkup+rigReviewDialogMarkup+rigLayerControlsMarkup+sharedViewToolsMarkup+sharedCommentMarkup:'')});
   }
  }
  const clean=checkWebHardcodedStrings(files);
- expect(clean.ok).toBe(true);
  expect(clean.violations).toEqual([]);
+ expect(clean.ok).toBe(true);
 
  // Every exemption has a non-empty reason, and the temporary #276 stage-comments exemptions are removed.
  expect(WEB_STRING_EXEMPTIONS.length).toBeGreaterThan(0);
@@ -126,11 +120,11 @@ test('Bar 2: checkWebHardcodedStrings passes on web/, lists every exemption with
  expect(resHtml.ok).toBe(false);
  expect(resHtml.violations.some(v=>v.file==='web/index.html'&&v.kind==='html-text'&&v.text==='Planted hardcoded button label')).toBe(true);
 
- // Planted control 2: hardcoded visible attribute in the Compare markup fails.
- const plantedAttr=files.map(f=>f.path===compareHtmlPath?{...f,content:f.content.replace('</footer>','</footer><input aria-label="Planted hardcoded aria label">')}:f);
+ // Planted control 2: hardcoded visible attribute in shared entry markup fails.
+ const plantedAttr=files.map(f=>f.path==='web/index.html'?{...f,content:f.content.replace('</body>','<input aria-label="Planted hardcoded aria label"></body>')}:f);
  const resAttr=checkWebHardcodedStrings(plantedAttr);
  expect(resAttr.ok).toBe(false);
- expect(resAttr.violations.some(v=>v.file===compareHtmlPath&&v.kind==='html-attr'&&v.text==='Planted hardcoded aria label')).toBe(true);
+ expect(resAttr.violations.some(v=>v.file==='web/index.html'&&v.kind==='html-attr'&&v.text==='Planted hardcoded aria label')).toBe(true);
 
  // Planted control 3: hardcoded visible string literal in TypeScript fails.
  const plantedTs=files.map(f=>f.path==='web/main.ts'?{...f,content:f.content+'\nconst plantedVisibleWarning = "Planted hardcoded status message";\nvoid plantedVisibleWarning;\n'}:f);
@@ -583,10 +577,10 @@ function makeTestDoc(){
 
 test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comments, checkpoint notes, and finding inputs keep catalogue-matching reviewer text byte-identical in ko while old-code controls fail',async()=>{
  const mainSource=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
- const compareSource=await readFile(new URL('../web/compare.ts',import.meta.url),'utf8');
+ const compareSource=await readFile(new URL('../web/pair-review.ts',import.meta.url),'utf8');
  const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replaceAll('export const','const');
 
- // Extract the real renderProposals() from web/main.ts and renderFeedback() from web/compare.ts.
+ // Extract the real standalone proposals renderer and ordered pair feedback renderer.
  const rpStart=mainSource.indexOf('function renderProposals(): void {');
  const rpEnd=mainSource.indexOf('\nfunction download(',rpStart);
  expect(rpStart).toBeGreaterThan(0);
@@ -594,7 +588,7 @@ test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comme
  const rpSource=mainSource.slice(rpStart,rpEnd).replace('function renderProposals(): void {','function renderProposals() {');
 
  const rfStart=compareSource.indexOf('function renderFeedback(): void {');
- const rfEnd=compareSource.indexOf('\nfunction download(',rfStart);
+ const rfEnd=compareSource.indexOf('\nconst md = ',rfStart);
  expect(rfStart).toBeGreaterThan(0);
  expect(rfEnd).toBeGreaterThan(rfStart);
  const rfSource=compareSource.slice(rfStart,rfEnd).replace('function renderFeedback(): void {','function renderFeedback() {');
@@ -689,7 +683,7 @@ test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comme
   expect(oldSingle.summaryText).toBe('현재 포즈에서 그려지지 않음');
   expect(oldSingle.headingText).toBe('defect · slot:Idle preview 사용 불가 · F0–12');
 
-  // --- Surface 2: Compare renderFeedback() in web/compare.ts ---
+  // --- Surface 2: ordered pair feedback ---
   const runCompareFeedbackSurface=(fnSource:string)=>{
    const {doc,root}=makeTestDoc();
    const feedbackList=doc.createElement('div');feedbackList.id='feedback-list';
@@ -710,14 +704,14 @@ test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comme
    const jsSource=new Bun.Transpiler({loader:'ts'}).transformSync(`${controls}\n${fnSource}`);
    const run=new Function('scope',`with(scope){${jsSource}; renderFeedback();}`);
    run({
-    comments:null,
+    host:{refreshComments(){}},
     el:(id:string)=>doc.getElementById(id),
     session,
     appliedCheckRefusal:()=>null,
     document:doc,
     submittedBaseline:null,
-    markDirty:()=>{},
-    savedState:()=>{},
+    markPairDraftChanged:()=>{},
+    renderPairSubmissionState:()=>{},
    });
    applyDomI18n(doc as unknown as Document);
    const row=feedbackList.children[0]!;
@@ -1338,9 +1332,9 @@ test('#743 live host notices and act status retain English source and render in 
    for (const id of ['message', 'review-message', 'review-draft-state', 'status-copy']) {
     const node = doc.createElement('span'); node.id = id; root.append(node);
    }
-   const render = new Function('el', 'setSourceText', 'setSourceAttribute', 'titledIds', 'host',
+   const render = new Function('el', 'setSourceText', 'setSourceAttribute', 'titledIds', 'host', 'paired',
     transpiler.transformSync(text + message) + ';return message;')(
-     (id: string) => doc.getElementById(id), setSourceText, setSourceAttribute, new Set(['message']), {});
+     (id: string) => doc.getElementById(id), setSourceText, setSourceAttribute, new Set(['message']), {}, false);
    // Use the existing act bar renderer and its copies, through the same source-text writer.
    const renderStatus = new Function('options', 'setSourceText', 'setSourceAttribute',
     transpiler.transformSync('let current=null,retry=null;'+saveState) + ';return setSaveState;')({
@@ -1403,7 +1397,7 @@ test('#756 rendered semantic refusals remain idempotent across repeated translat
 
 test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN while keeping supplied hex prefixes untranslated in code',async()=>{
  const mainSource=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
- const compareSource=await readFile(new URL('../web/compare.ts',import.meta.url),'utf8');
+ const compareSource=await readFile(new URL('../web/pair-review.ts',import.meta.url),'utf8');
  const transpiler=new Bun.Transpiler({loader:'ts'});
  const rpStart=mainSource.indexOf('function renderProvenance(): void {'),rpEnd=mainSource.indexOf('\nfunction renderCheckpoints(',rpStart);
  const partsStart=mainSource.indexOf(' const renderPartsProvenance='),partsEnd=mainSource.indexOf('\n text(\'provenance-full\'',partsStart);

@@ -21,7 +21,8 @@ const started=performance.now();
 const observations:any[]=[],defects:any[]=[],errors:any[]=[],representatives:any[]=[];
 const exclusions={checkbox:'Native toggle glyph, not an editable text line.',radio:'Native toggle glyph, not an editable text line.',range:'Native slider track/thumb, not a text line.',hidden:'No painted text.',file:'Native file-picker compound widget; not a single text field.',color:'Native colour swatch, not a text line.',button:'Button widget, outside the text-field audit.',submit:'Button widget, outside the text-field audit.',reset:'Button widget, outside the text-field audit.'};
 let page:InputCdpSession|undefined;
-const sourceStyles=await Promise.all(['web/styles.css','web/compare.css'].map(async path=>({path,sha256:createHash('sha256').update(await readFile(path)).digest('hex')})));
+const sharedStylesPath='web/styles.css';
+const sourceStyles=[{path:sharedStylesPath,sha256:createHash('sha256').update(await readFile(sharedStylesPath)).digest('hex')}];
 async function save(complete=false){
  const report={complete,diagnostic:'select/input vertical text fit',viewport:{width:1440,height:900},seconds:(performance.now()-started)/1000,sourceStyles,exclusions,observations,representatives,defects,errors};
  await writeFile(join(output,'report.json'),JSON.stringify(report,null,2)+'\n');

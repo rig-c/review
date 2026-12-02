@@ -22,9 +22,11 @@ export interface PatternMatcher {
   except?: readonly string[];
   /** Count only inside CSS rules whose selector matches this expression. */
   cssSelector?: RegExp;
-  /** One planted hit (for the mutant test): text appended to `plantIn`. */
+  /** One planted hit (for the mutant test): text appended to `plantIn` in a test tree. */
   plant: string;
   plantIn: string;
+  /** The mutant adds this retired path to its test tree. */
+  plantCreatesFile?: true;
 }
 
 export interface CopyRow {
@@ -110,23 +112,23 @@ export const ROWS: readonly CopyRow[] = [
   {name: 'legacy parts build modes in src/build.ts', step: '5', ceiling: 0, matchers: [
     {pattern: /['"]stage-parts['"]|(?:mode:[^\n]+?\||buildWeb\(\s*)['"]parts['"]/gu, files: ['src/build.ts'], plant: "\nbuildWeb('parts');\n", plantIn: 'src/build.ts'},
   ]},
-  layoutRow('legacyCompareStep3', '3', 3),
+  layoutRow('legacyCompareStep3', '3', 0),
   layoutRow('legacyCompiled' + 'JobStep5', '5', 0),
-  {name: 'compare camera stack definitions in web/compare.ts', step: '3', ceiling: 2, matchers: [
-    {pattern: new RegExp(`^[\\t ]*function\\s+(?:${compareCameraStack.join('|')})\\s*\\(`, 'gmu'), files: ['web/compare.ts'], plant: '\nfunction zoomCamera(): void {}\n', plantIn: 'web/compare.ts'},
+  {name: 'compare camera stack definitions in web/compare.ts', step: '3', ceiling: 0, matchers: [
+    {pattern: new RegExp(`^[\\t ]*function\\s+(?:${compareCameraStack.join('|')})\\s*\\(`, 'gmu'), files: ['web/compare.ts'], plant: '\nfunction zoomCamera(): void {}\n', plantIn: 'web/compare.ts', plantCreatesFile: true},
   ]},
-  identifierRow('legacyCompareLayerControlsMarkup', '3', 3, 'web/compare.ts'),
-  {name: 'compare static inspector tab strip in web/compare-markup.ts', step: '3', ceiling: 1, matchers: [
-    {pattern: /role="tablist"/gu, files: ['web/compare-markup.ts'], plant: '\n<div role="tablist"></div>\n', plantIn: 'web/compare-markup.ts'},
+  identifierRow('legacyCompareLayerControlsMarkup', '3', 0, 'web/main.ts'),
+  {name: 'compare static inspector tab strip in web/compare-markup.ts', step: '3', ceiling: 0, matchers: [
+    {pattern: /role="tablist"/gu, files: ['web/compare-markup.ts'], plant: '\n<div role="tablist"></div>\n', plantIn: 'web/compare-markup.ts', plantCreatesFile: true},
   ]},
-  {name: 'compare static status footer in web/compare-markup.ts', step: '3', ceiling: 1, matchers: [
-    {pattern: /<footer\b/gu, files: ['web/compare-markup.ts'], plant: '\n<footer></footer>\n', plantIn: 'web/compare-markup.ts'},
+  {name: 'compare static status footer in web/compare-markup.ts', step: '3', ceiling: 0, matchers: [
+    {pattern: /<footer\b/gu, files: ['web/compare-markup.ts'], plant: '\n<footer></footer>\n', plantIn: 'web/compare-markup.ts', plantCreatesFile: true},
   ]},
   {name: 'per-screen CSS web/parts.css', step: '2', ceiling: 0, files: ['web/parts.css']},
-  {name: 'per-screen CSS web/compare.css', step: '3', ceiling: 1, files: ['web/compare.css']},
+  {name: 'per-screen CSS web/compare.css', step: '3', ceiling: 0, files: ['web/compare.css']},
   {name: 'per-screen CSS web/interview.css', step: '4', ceiling: 0, files: ['web/interview.css']},
   {name: 'per-screen CSS web/owner-workspace.css', step: '6', ceiling: 0, files: ['web/owner-workspace.css']},
-  {name: 'CSS files besides web/styles.css', step: '2-6', ceiling: 1, fileGlob: {pattern: /^web\/[^/]+\.css$/u, except: ['web/styles.css']}},
+  {name: 'CSS files besides web/styles.css', step: '2-6', ceiling: 0, fileGlob: {pattern: /^web\/[^/]+\.css$/u, except: ['web/styles.css']}},
   {name: 'job fixed row grid-template-rows:250px in .job-inspection', step: '5', ceiling: 0, matchers: [
     {pattern: /grid-template-rows\s*:\s*250px\b/gu, files: ['web/styles.css'], cssSelector: /\.job-inspection\b/u, plant: '\n.job-window .job-inspection{grid-template-rows:250px}\n', plantIn: 'web/styles.css'},
   ]},

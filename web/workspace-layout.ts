@@ -97,7 +97,7 @@ export function bindWorkspaceDrawer(options:{trigger:HTMLButtonElement;drawer:HT
  trigger.addEventListener('click',toggle);drawer.addEventListener('close',closed);options.close?.addEventListener('click',close);
  return ()=>{if(opened)close();trigger.removeEventListener('click',toggle);for(const attr of ['aria-haspopup','aria-controls','aria-expanded'])trigger.removeAttribute(attr);drawer.removeEventListener('close',closed);options.close?.removeEventListener('click',close);};
 }
-export const inspectorTabs=['view','rig','playback','feedback'] as const;
+export const inspectorTabs=['view','rig','playback','feedback','compare'] as const;
 export type InspectorTab=typeof inspectorTabs[number];
 export interface InspectorScrollOffset {x:number;y:number}
 export type InspectorScrollSnapshot=Partial<Record<InspectorTab,InspectorScrollOffset>>;

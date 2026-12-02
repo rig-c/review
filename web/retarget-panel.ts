@@ -40,6 +40,7 @@ function readMap(text:string):{map:PoseMap}|{error:string} {
 }
 
 export interface RetargetPanelDeps {
+ editContext?:()=>number;
  apply:(body:{sequence:string;map:PoseMap;flags:RetargetFlags})=>Promise<RetargetJobView|RebuildRefusal|null>;
  reset:()=>void;
  seek:(animation:string,frame:number,time:number|null,label:string)=>void;
@@ -130,7 +131,7 @@ export function bindRetargetPanel(deps:RetargetPanelDeps):RetargetPanel {
  const say=(text:string,error:boolean)=>{statusLine.textContent=text;statusLine.title=text;statusLine.classList.toggle('error',error);};
 
  template.onclick=()=>setMap(templateMap());
- file.onchange=()=>{const f=file.files?.[0];if(!f)return;void f.text().then(text=>{const read=readMap(text);if('error' in read)say(read.error,true);else{setMap(read.map);say(`Map loaded from ${f.name} (by content; nothing is sent until Apply).`,false);}file.value='';});};
+ file.onchange=()=>{const f=file.files?.[0];if(!f)return;const context=deps.editContext?.();void f.text().then(text=>{if(context!==deps.editContext?.())return;const read=readMap(text);if('error' in read)say(read.error,true);else{setMap(read.map);say(`Map loaded from ${f.name} (by content; nothing is sent until Apply).`,false);}file.value='';});};
  useJson.onclick=()=>{const read=readMap(json.value);if('error' in read)say(read.error,true);else{setMap(read.map);say('Map taken from the JSON field.',false);}};
  // #186: `clean first` follows the selected sequence whenever the selection changes — on for a raw one (the producer
  // refuses an uncleaned sequence, POSE_NOT_CLEANED), off for one already cleaned. A reload that keeps the selection keeps

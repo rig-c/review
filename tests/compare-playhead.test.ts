@@ -1,12 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { loadModel, RigPlayer, type ModelAssets } from '@rig-c/play';
-import { commonDomain, compareSeekStep, feedbackTrace, inspectionFrame, seekSynchronizedPair, type CompareTrace, requireCommonTime } from '../src/compare-playhead.ts';
-import { ComparePresentation } from '../src/compare-presentation.ts';
-import { ReferenceSelectionUnavailable, inspectionReferenceFrame, referenceFrameAtTime, referenceSeekPosition } from '../src/reference-frames.ts';
-import { RendererBadge } from '../web/renderer-status.ts';
-import { formatSeconds } from '../web/animation-inspection.ts';
-import { requestDecodedReferenceTime } from '../web/playback-clock.ts';
+import { commonDomain, compareSeekStep, feedbackTrace, inspectionFrame, seekSynchronizedPair, type CompareTrace } from '../src/compare-playhead.ts';
+import { bindPairTransport } from '../web/pair-transport.ts';
 
 async function fixture(): Promise<ModelAssets> {
   const bytes = await readFile(new URL('./fixtures/compare-probe/skeleton.model.json', import.meta.url), 'utf8');
@@ -26,16 +22,15 @@ function player(assets: ModelAssets): RigPlayer {
 
 describe('reference-locked compare playhead', () => {
   test('#1200 formats the shared range label and preserves the exact input bounds', async () => {
-    const source = await readFile(new URL('../web/compare.ts', import.meta.url), 'utf8');
-    const line = source.split('\n').find(line => line.includes("text('domain', `Shared range"));
-    expect(line).toBeDefined();
-    const end = 10 / 3;
-    const fields = { scrub: { max: '' }, 'time-input': { max: '' } };
-    const labels = new Map<string, string>();
-    const render = new Function('domain', 'formatSeconds', 'input', 'text', 'let ready = false; ' + line);
-    render({ end }, formatSeconds, (id: keyof typeof fields) => fields[id], (id: string, value: string) => labels.set(id, value));
-    expect(labels.get('domain')).toBe('Shared range 0–3.3333 s · Neither side is independently clamped or looped');
-    expect(Object.values(fields).map(field => field.max)).toEqual([String(end), String(end)]);
+    const end = 10 / 3, assets = await fixture(), a = player(assets), b = player(assets);
+    try {
+      await withPairTransport(bindPairTransport, {a, b}, end, app => {
+        expect(app.labels.get('domain')).toBe('Shared range 0–3.3333 s · Neither side is independently clamped or looped');
+        expect(['scrub', 'time-input'].map(id => app.control(id).max)).toEqual([String(end), String(end)]);
+      });
+    } finally {
+      a.dispose(); b.dispose(); assets.dispose();
+    }
   });
 
   test('feedback requires a current successful pair and becomes ineligible after a seek or failure', () => {
@@ -110,59 +105,144 @@ describe('reference-locked compare playhead', () => {
   });
 });
 
-test('actual compare seek adapter refuses mismatched decoded frame without disabling transport, then recovers on a supported seconds seek', async()=>{
-  // Exercise the app's actual callback, catch, cleanup and transport-failure
-  // bodies without starting a browser or replacing the public rig poser.
-  const source=await readFile(new URL('../web/compare.ts',import.meta.url),'utf8');
-  const between=(from:string,to:string)=>{const start=source.indexOf(from),end=source.indexOf(to,start);if(start<0||end<start)throw new Error('compare adapter test boundary missing');return source.slice(start,end);};
-  const stateFunctions=between('function invalidateTrace(', 'function renderPresentation(');
-  const seekFunctions=between('function seekReferenceFrame(', 'function fit()');
-  // seekTo now routes through the actual held-frame draw adapter. Keep that
-  // source body in this extraction too; these bone-only players have no part
-  // catalog, while the separate part suite measures its registered draw path.
-  const playerAdapter=between('function inspectionPlayer(', 'const layers=');
-  class VideoAdapter extends EventTarget {
-    paused=true;seeking=false;actual=.5;private position=0;private serial=0;private callbacks=new Map<number,VideoFrameRequestCallback>();
-    pause(){this.paused=true;}
-    get currentTime(){return this.position;}
-    set currentTime(value:number){this.position=value;this.seeking=true;queueMicrotask(()=>{this.seeking=false;this.dispatchEvent(new Event('seeked'));for(const [id,callback] of this.callbacks){this.callbacks.delete(id);callback(0,{mediaTime:this.actual} as VideoFrameCallbackMetadata);}});}
-    requestVideoFrameCallback(callback:VideoFrameRequestCallback){const id=++this.serial;this.callbacks.set(id,callback);return id;}
-    cancelVideoFrameCallback(id:number){this.callbacks.delete(id);}
-    get pendingCallbacks(){return this.callbacks.size;}
+class VideoAdapter extends EventTarget {
+  paused = true;
+  seeking = false;
+  actual = .5;
+  private position = 0;
+  private serial = 0;
+  private callbacks = new Map<number, VideoFrameRequestCallback>();
+
+  pause() { this.paused = true; }
+  get currentTime() { return this.position; }
+  set currentTime(value: number) {
+    this.position = value;
+    this.seeking = true;
+    queueMicrotask(() => {
+      this.seeking = false;
+      this.dispatchEvent(new Event('seeked'));
+      for (const [id, callback] of this.callbacks) {
+        this.callbacks.delete(id);
+        callback(0, {mediaTime: this.actual} as VideoFrameCallbackMetadata);
+      }
+    });
   }
-  const assets=await fixture(),a=player(assets),b=player(assets);
-  const open=(legacyGenericError=false)=>{
-    const video=new VideoAdapter(),controls=new Map<string,{disabled:boolean;textContent:string;setAttribute():void}>();
-    const control=(id:string)=>{let value=controls.get(id);if(!value){value={disabled:false,textContent:'',setAttribute(){}};controls.set(id,value);}return value;};
-    const callbacks=legacyGenericError?seekFunctions.replace("new ReferenceSelectionUnavailable('REFERENCE_FRAME_MISMATCH:","new Error('REFERENCE_FRAME_MISMATCH:"):seekFunctions;
-    if(legacyGenericError&&callbacks===seekFunctions)throw new Error('legacy mismatch mutant was not applied');
-    const script=`function openAdapter(deps){const {video,players,referenceFrames,presentation,rendererBadges,overlays,ReferenceSelectionUnavailable,inspectionReferenceFrame,referenceFrameAtTime,referenceSeekPosition,requireCommonTime,requestDecodedReferenceTime,feedbackTrace,button,input}=deps;let ready=true,seeking=false,trace=null,seekAbort=null,latestSeek=0,lastPresented=null,requestedProducer=null,endStopReason=null,idleHeld=true,loopRestarting=false;const parts=null;${playerAdapter}\nconst domain={start:0,end:2},traceRows=[];const text=()=>{},message=()=>{},describe=error=>error instanceof Error?error.message:String(error),frameControls=()=>{},renderTrace=value=>{trace=value;},renderPresentation=()=>{};${stateFunctions}\n${callbacks}\nreturn {seekTo,state:()=>({ready,seeking,trace})};}`;
-    const compiled=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(script);
-    const adapter=new Function('deps',compiled+'\nreturn openAdapter(deps);')({video,players:{a,b},referenceFrames:{frames:[0,.5,1].map((time,index)=>({index,time})),duration:1.5},presentation:new ComparePresentation(),rendererBadges:{a:new RendererBadge(),b:new RendererBadge()},overlays:{},ReferenceSelectionUnavailable,inspectionReferenceFrame,referenceFrameAtTime,referenceSeekPosition,requireCommonTime,requestDecodedReferenceTime,feedbackTrace,button:control,input:control}) as {seekTo(time:number):Promise<void>;state():{ready:boolean;seeking:boolean;trace:CompareTrace|null}};
-    return {video,control,...adapter};
+  requestVideoFrameCallback(callback: VideoFrameRequestCallback) {
+    const id = ++this.serial;
+    this.callbacks.set(id, callback);
+    return id;
+  }
+  cancelVideoFrameCallback(id: number) { this.callbacks.delete(id); }
+  get pendingCallbacks() { return this.callbacks.size; }
+}
+
+async function withPairTransport(
+  bind: typeof bindPairTransport,
+  players: Record<'a' | 'b', RigPlayer>,
+  end: number,
+  check: (app: {
+    video: VideoAdapter;
+    transport: ReturnType<typeof bindPairTransport>;
+    labels: Map<string, string>;
+    control: (id: string) => {max: string; disabled: boolean};
+  }) => void | Promise<void>,
+) {
+  const video = new VideoAdapter(), labels = new Map<string, string>(), lifetime = new AbortController();
+  const makeControl = () => ({
+    max: '', value: '', textContent: '', disabled: false,
+    setAttribute() {}, querySelector() { return null; }, classList: {toggle() {}},
+  });
+  const controls = new Map<string, ReturnType<typeof makeControl>>();
+  const control = (id: string) => {
+    let value = controls.get(id);
+    if (!value) controls.set(id, value = makeControl());
+    return value;
   };
-  try{
-    const app=open();app.video.actual=1;
-    await app.seekTo(.5);
-    expect(app.state()).toEqual({ready:true,seeking:false,trace:null});expect(app.control('play').disabled).toBe(false);expect(app.control('seek').disabled).toBe(false);expect(app.control('scrub').disabled).toBe(false);expect(app.video.pendingCallbacks).toBe(0);expect(a.time).toBe(0);expect(b.time).toBe(0);
-    app.video.actual=.5;await app.seekTo(.5);
-    expect(app.state().ready).toBe(true);expect(app.state().trace?.reference).toBe(.5);expect(a.time).toBeCloseTo(.5,12);expect(b.bone('probe')).toEqual(a.bone('probe'));expect(app.video.pendingCallbacks).toBe(0);
-    // Negative control: only revert the error classification in memory. The
-    // exact same actual app catch/failPair path now reproduces permanent stop.
-    const legacy=open(true);legacy.video.actual=1;await legacy.seekTo(.5);
-    expect(legacy.state().ready).toBe(false);expect(legacy.control('play').disabled).toBe(true);expect(legacy.control('seek').disabled).toBe(true);expect(legacy.control('scrub').disabled).toBe(true);legacy.video.actual=.5;await legacy.seekTo(.5);expect(legacy.state().trace).toBeNull();expect(legacy.video.pendingCallbacks).toBe(0);
-  }finally{a.dispose();b.dispose();assets.dispose();}
+  type Host = Parameters<typeof bindPairTransport>[0];
+  const data = {a: {}, b: {}, animation: 'inspect', sourceHash: 'pair', reference: {sha256: 'ref'}};
+  const oldDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {configurable: true, value: new EventTarget()});
+  try {
+    const transport = bind({
+      data: data as Host['data'], access: {route: path => path} as Host['access'],
+      video: video as unknown as HTMLVideoElement, signal: lifetime.signal,
+      el: <T extends HTMLElement>(id: string) => control(id) as unknown as T,
+      input: id => control(id) as unknown as HTMLInputElement,
+      select: id => control(id) as unknown as HTMLSelectElement,
+      button: id => control(id) as unknown as HTMLButtonElement,
+      api: async <T>() => ({
+        available: true, sourceHash: data.sourceHash, referenceSha256: data.reference.sha256,
+        video: {frames: [0, .5, 1].map((time, index) => ({index, time})), duration: 1.5},
+      }) as T,
+      text: (id, value) => { labels.set(id, value); }, message() {},
+      players, player: side => players[side], seekMode: () => 'seek', repeat: () => false,
+      presented() {}, redraw() {}, labels() {}, clear() {},
+    });
+    const duration = {status: 'fulfilled', value: end} as const;
+    transport.initialize([duration, duration, duration]);
+    await Promise.resolve();
+    expect(labels.get('frame-index-status')).toContain('Exact selection');
+    await check({video, transport, labels, control});
+  } finally {
+    lifetime.abort();
+    if (oldDocument) Object.defineProperty(globalThis, 'document', oldDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+}
+
+test('actual compare seek adapter refuses mismatched decoded frame without disabling transport, then recovers on a supported seconds seek', async () => {
+  const sourceUrl = new URL('../web/pair-transport.ts', import.meta.url);
+  const source = await readFile(sourceUrl, 'utf8');
+  const planted = source.replace("new ReferenceSelectionUnavailable('REFERENCE_FRAME_MISMATCH:", "new Error('REFERENCE_FRAME_MISMATCH:");
+  if (planted === source) throw new Error('legacy mismatch mutant was not applied');
+  const absoluteImports = planted.replace(/from '([.][^']+)'/g, (_, specifier: string) => `from '${new URL(specifier, sourceUrl).href}'`);
+  const moduleText = new Bun.Transpiler({loader: 'ts', target: 'bun'}).transformSync(absoluteImports);
+  const mutant = await import('data:text/javascript;base64,' + Buffer.from(moduleText).toString('base64')) as {
+    bindPairTransport: typeof bindPairTransport;
+  };
+  const assets = await fixture(), a = player(assets), b = player(assets);
+  try {
+    await withPairTransport(bindPairTransport, {a, b}, 2, async ({video, transport, control}) => {
+      video.actual = 1;
+      await transport.seekTo(.5);
+      expect({ready: transport.ready, seeking: transport.seeking, trace: transport.trace}).toEqual({ready: true, seeking: false, trace: null});
+      for (const id of ['play', 'seek', 'scrub']) expect(control(id).disabled).toBe(false);
+      expect(video.pendingCallbacks).toBe(0);
+      expect([a.time, b.time]).toEqual([0, 0]);
+
+      video.actual = .5;
+      await transport.seekTo(.5);
+      expect(transport.ready).toBe(true);
+      expect(transport.trace?.reference).toBe(.5);
+      expect(a.time).toBeCloseTo(.5, 12);
+      expect(b.bone('probe')).toEqual(a.bone('probe'));
+      expect(video.pendingCallbacks).toBe(0);
+    });
+
+    await withPairTransport(mutant.bindPairTransport, {a, b}, 2, async ({video, transport, control}) => {
+      video.actual = 1;
+      await transport.seekTo(.5);
+      expect(transport.ready).toBe(false);
+      for (const id of ['play', 'seek', 'scrub']) expect(control(id).disabled).toBe(true);
+      video.actual = .5;
+      await transport.seekTo(.5);
+      expect(transport.trace).toBeNull();
+      expect(video.pendingCallbacks).toBe(0);
+    });
+  } finally {
+    a.dispose(); b.dispose(); assets.dispose();
+  }
 });
 
 test('actual idle restart cancellation aborts its old generation and restores a held inspection; uncancelled restart resumes once',async()=>{
- const source=await readFile(new URL('../web/compare.ts',import.meta.url),'utf8');
- const start=source.indexOf('async function cancelPendingPlayback('),end=source.indexOf('function localDraft(',start);
+ const source=await readFile(new URL('../web/pair-transport.ts',import.meta.url),'utf8');
+ const start=source.indexOf('async function cancelPendingPlayback('),end=source.indexOf('async function hold(',start);
  if(start<0||end<start)throw new Error('idle restart adapter boundary missing');
  // Exercise the actual app orchestration, including its post-await guard. The
  // browser's asynchronous reference-seek boundary is deliberately held here;
  // public poser/actual seek accuracy is covered by the adjacent real-player test.
  const body=source.slice(start,end);
- const script=`function open(){let idleHeld=false,loopRestarting=false,latestSeek=0,seeking=false,requestedProducer=null,ready=true,disposed=false,resumes=0,trace={reference:.5};let release;const gate=new Promise(resolve=>release=resolve),seekAbort=new AbortController(),document={hidden:false};const presentation={snapshot:()=>({lastDrawn:{reference:.5}})},stop=()=>{},invalidateTrace=()=>{trace=null;},frameControls=()=>{},message=()=>{},describe=e=>String(e),canRepeatIdle=()=>true;let calls=[];async function seekTo(target){calls.push(target);const generation=++latestSeek;if(target===0)await gate;if(generation===latestSeek){trace={reference:target};seeking=false;}}async function playComparison(){resumes++;}${body};return {start:restartIdle,cancel:cancelPendingPlayback,release:()=>release(),state:()=>({idleHeld,loopRestarting,latestSeek,aborted:seekAbort.signal.aborted,resumes,trace,calls})};}`;
+ const script=`function open(){let idleHeld=false,loopRestarting=false,latestSeek=0,seeking=false,requestedProducer=null,ready=true,disposed=false,resumes=0,trace={reference:.5};let release;const gate=new Promise(resolve=>release=resolve),seekAbort=new AbortController(),document={hidden:false};const presentation={snapshot:()=>({lastDrawn:{reference:.5}})},stop=()=>{},invalidateTrace=()=>{trace=null;},frameControls=()=>{},message=()=>{},describe=e=>String(e),host={repeat:()=>true};let calls=[];async function seekTo(target){calls.push(target);const generation=++latestSeek;if(target===0)await gate;if(generation===latestSeek){trace={reference:target};seeking=false;}}async function playComparison(){resumes++;}${body};return {start:restartIdle,cancel:cancelPendingPlayback,release:()=>release(),state:()=>({idleHeld,loopRestarting,latestSeek,aborted:seekAbort.signal.aborted,resumes,trace,calls})};}`;
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(script);
  type Harness={start():Promise<void>;cancel():Promise<void>;release():void;state():{idleHeld:boolean;loopRestarting:boolean;latestSeek:number;aborted:boolean;resumes:number;trace:{reference:number}|null;calls:number[]}};
  const open=()=>new Function(code+';return open();')() as Harness;

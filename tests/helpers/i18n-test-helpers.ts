@@ -35,46 +35,6 @@ export const WEB_STRING_EXEMPTIONS: readonly WebStringExemption[] = [
     file: 'web/index.html',
     match: '● L',
     reason: 'Left chest region compact coordinate symbol badge.'
-  },
-  {
-    file: 'web/compare.ts',
-    match: 'Frames: {0}–{1} (inclusive; explicit producer frame numbers)',
-    reason: 'Exported Markdown issue body stays English and byte-identical across languages (Bar 6).'
-  },
-  {
-    file: 'web/compare.ts',
-    match: 'Inspection context:',
-    reason: 'Exported Markdown issue body heading stays English and byte-identical across languages (Bar 6).'
-  },
-  {
-    file: 'web/compare.ts',
-    match: 'Ordered A/B and reference provenance:',
-    reason: 'Exported Markdown issue body heading stays English and byte-identical across languages (Bar 6).'
-  },
-  {
-    file: 'web/compare.ts',
-    match: 'Ordered compare provenance:',
-    reason: 'Exported Markdown issue body heading stays English and byte-identical across languages (Bar 6).'
-  },
-  {
-    file: 'web/compare.ts',
-    match: 'Side: {0}',
-    reason: 'Exported Markdown issue body field stays English and byte-identical across languages (Bar 6).'
-  },
-  {
-    file: 'web/compare.ts',
-    match: 'Target: {0} / {1}',
-    reason: 'Exported Markdown issue body field stays English and byte-identical across languages (Bar 6).'
-  },
-  {
-    file: 'web/compare.ts',
-    match: 'Validation warnings (must be corrected before submission):',
-    reason: 'Exported Markdown issue body heading stays English and byte-identical across languages (Bar 6).'
-  },
-  {
-    file: 'web/compare.ts',
-    match: 'Validation warnings:',
-    reason: 'Exported Markdown issue body heading stays English and byte-identical across languages (Bar 6).'
   }
 ];
 

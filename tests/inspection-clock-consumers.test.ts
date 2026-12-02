@@ -71,7 +71,7 @@ test('actual in-place swap keeps matching-canvas zoom/pan, skips Difference fram
    const data={feedbackCatalog:{slots:[]},manifest:{animations:[]}},location={origin:'http://local'};
    const select=()=>({disabled:true,value:'',replaceChildren(){}}),el=()=>({});
    const stageLoadInputs=()=>({}),loadModel=async()=>next,createInspectionPlayer=()=>({dispose(){},draw(){}}),readSetupChest=()=>null;
-   const refreshAnimationInspection=()=>{},pause=()=>{},configureTurnPad=()=>{},pageRegionTable=()=>({}),PartThumbnails=class{};
+   const refreshAnimationInspection=()=>{},pause=()=>{},configureTurnPad=()=>{},pageRegionTable=()=>({}),PartThumbnails=class{},toolSide=()=>'single';
    const loadPartModel=async()=>({model:{},entries}),configurePartSets=()=>{},environmentApplied=()=>false;
    const keptAnimation=()=>false,drawRig=(fn)=>fn(),renderTransport=()=>{},renderCues=()=>{},renderIdle=()=>{};
    const updateChestMapping=()=>{},fitCamera=()=>{},loadModelDocument=async()=>({ok:false}),playPreview=()=>{},message=(...args)=>messages.push(args);
@@ -111,7 +111,7 @@ test('#858 actual swap preserves the entire numeric camera when equal-stage buil
    let player=newPlayer(),assets={stage,animations:[],dispose(){}},animation='',time=.375,playing=false,duration=1;
    let selected={side:'single',slot:'torso',mode:'solo'};
    const parts={value:()=>selected,frame:()=>({generation:0,order:[]}),bounds:()=>null,register(){},restoreSelection(value){selected=removed?null:value;}};
-   const partsOnly=false,sceneBox=()=>null,referenceSize=null,referenceGeneration=0,view='rig',rigRaster={el,active:()=>false};
+   const partsOnly=false,paired=false,toolSide=()=>'single',sceneBox=()=>null,referenceSize=null,referenceGeneration=0,view='rig',rigRaster={el,active:()=>false};
    const text=()=>{},message=()=>{},redrawOverlay=()=>{},viewportState=createViewportState();
    ${framingDeclaration}
    ${wiring}

@@ -1,5 +1,4 @@
 import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/rig-workspace-markup.ts';
-import {compareWorkspaceMarkup} from '../web/compare-markup.ts';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -30,24 +29,8 @@ function cssRuleMap(css: string): Map<string, string[]> {
   return map;
 }
 
-test('Change 1 & 4: compare and single-review HTML separate fixed tools from the scrolling [data-part-list]', () => {
-  const compareHtml = compareWorkspaceMarkup;
-  const singleHtml = (rigWorkspaceMarkup+rigReviewDialogMarkup);
-
-  // Compare panel: heading, Whole rig button, search label + input, Solo toggle, and status count are inside .parts-tools before <ul data-part-list>
-  const compareExplorerMatch = compareHtml.match(/<aside id="parts-explorer"[^>]*>([\s\S]*?)<\/aside>/);
-  expect(compareExplorerMatch).not.toBeNull();
-  const compareInner = compareExplorerMatch![1]!;
-  const compareToolsMatch = compareInner.match(/<div class="parts-tools">([\s\S]*?)<\/div><ul data-part-list/);
-  expect(compareToolsMatch).not.toBeNull();
-  const compareTools = compareToolsMatch![1]!;
-  expect(compareTools).toContain('<h2>PARTS</h2>');
-  expect(compareTools).toContain('data-part-whole');
-  expect(compareTools).toContain('id="part-search"');
-  expect(compareTools).toContain('data-part-solo');
-  expect(compareTools).toContain('data-part-status');
-
-  // Single-review panel: .left-header.parts-header holds PARTS + #part-search, and #parts-explorer wraps Whole rig, Solo toggle, and status count in .parts-tools before <ul data-part-list>
+test('Change 1 & 4: shared markup separates fixed tools from the scrolling [data-part-list]', () => {
+  const singleHtml = rigWorkspaceMarkup + rigReviewDialogMarkup;
   expect(singleHtml).toContain('<div class="left-header parts-header"><h2>PARTS</h2><input id="part-search"');
   const singleExplorerMatch = singleHtml.match(/<aside id="parts-explorer"[^>]*>([\s\S]*?)<\/aside>/);
   expect(singleExplorerMatch).not.toBeNull();
@@ -60,60 +43,60 @@ test('Change 1 & 4: compare and single-review HTML separate fixed tools from the
   expect(singleTools).toContain('data-part-status');
 });
 
-test('Change 1, 2, 3, 4: compare.css and styles.css enforce fixed tool area, scrolling list, one-line ellipsis labels, and one row height', () => {
-  const compareCss = readFileSync(new URL('../web/compare.css', import.meta.url), 'utf8');
-  const singleCss = readFileSync(new URL('../web/styles.css', import.meta.url), 'utf8');
+test('Change 1, 2, 3, 4: the shared stylesheet enforces fixed tools, scrolling list, ellipsis and one row height', () => {
+  const rules = cssRuleMap(readFileSync(new URL('../web/styles.css', import.meta.url), 'utf8'));
+  const joinRules = (sel: string) => (rules.get(sel) ?? []).join(';');
 
-  for (const [name, css] of [
-    ['compare.css', compareCss],
-    ['styles.css', singleCss],
-  ] as const) {
-    const rules = cssRuleMap(css);
-    const joinRules = (sel: string) => (rules.get(sel) ?? []).join(';');
+  expect(joinRules('.parts-explorer')).toContain('display:flex');
+  expect(joinRules('.parts-explorer')).toContain('flex-direction:column');
+  expect(joinRules('.parts-explorer')).toContain('overflow:hidden');
+  expect(joinRules('.workspace-layout>.parts-explorer')).toContain('overflow:hidden');
+  expect(joinRules('.workspace-drawer>.parts-explorer')).toContain('overflow:hidden');
 
-    expect(joinRules('.parts-explorer')).toContain('display:flex');
-    expect(joinRules('.parts-explorer')).toContain('flex-direction:column');
-    expect(joinRules('.parts-explorer')).toContain('overflow:hidden');
-    expect(joinRules('.workspace-layout>.parts-explorer')).toContain('overflow:hidden');
-    expect(joinRules('.workspace-drawer>.parts-explorer')).toContain('overflow:hidden');
+  expect(joinRules('.parts-tools')).toContain('flex:none');
+  expect(joinRules('.parts-explorer ul')).toContain('flex:1 1 0%');
+  expect(joinRules('.parts-explorer ul')).toContain('min-height:0');
+  expect(joinRules('.parts-explorer ul')).toContain('overflow-y:auto');
 
-    expect(joinRules('.parts-tools')).toContain('flex:none');
-    expect(joinRules('.parts-explorer ul')).toContain('flex:1 1 0%');
-    expect(joinRules('.parts-explorer ul')).toContain('min-height:0');
-    expect(joinRules('.parts-explorer ul')).toContain('overflow-y:auto');
-
-    // One-height rows across the full list (including 460px compact media query)
-    const buttonRules = rules.get('.parts-explorer li button') ?? [];
-    expect(buttonRules.length).toBeGreaterThanOrEqual(2);
-    for (const body of buttonRules) {
-      expect(`${name}: ${body}`).toContain('height:36px');
-      expect(`${name}: ${body}`).toContain('min-height:36px');
-      expect(`${name}: ${body}`).toContain('max-height:36px');
-    }
-    expect(joinRules('.parts-explorer li button')).toContain('white-space:nowrap');
-    expect(joinRules('.parts-explorer li button')).toContain('overflow:hidden');
-
-    // Single-line ellipsis on .part-label
-    expect(joinRules('.part-label')).toContain('white-space:nowrap');
-    expect(joinRules('.part-label')).toContain('overflow:hidden');
-    expect(joinRules('.part-label')).toContain('text-overflow:ellipsis');
-
-    // Thumbnail box rules present in both stylesheets
-    expect(joinRules('.part-thumb')).toContain('width:24px');
-    expect(joinRules('.part-thumb')).toContain('height:24px');
-    expect(joinRules('.part-thumb canvas')).toContain('width:24px');
-    expect(joinRules('.part-thumb canvas')).toContain('height:24px');
-    expect(joinRules('.part-thumb[data-thumbnail=image]')).toContain('background:var(--rv-field)');
+  // One-height rows across the full list (including 460px compact media query)
+  const buttonRules = rules.get('.parts-explorer li button') ?? [];
+  expect(buttonRules.length).toBeGreaterThanOrEqual(2);
+  for (const body of buttonRules) {
+    expect(body).toContain('height:36px');
+    expect(body).toContain('min-height:36px');
+    expect(body).toContain('max-height:36px');
   }
+  expect(joinRules('.parts-explorer li button')).toContain('white-space:nowrap');
+  expect(joinRules('.parts-explorer li button')).toContain('overflow:hidden');
+
+  // Single-line ellipsis on .part-label
+  expect(joinRules('.part-label')).toContain('white-space:nowrap');
+  expect(joinRules('.part-label')).toContain('overflow:hidden');
+  expect(joinRules('.part-label')).toContain('text-overflow:ellipsis');
+
+  // Thumbnail box rules
+  expect(joinRules('.part-thumb')).toContain('width:24px');
+  expect(joinRules('.part-thumb')).toContain('height:24px');
+  expect(joinRules('.part-thumb canvas')).toContain('width:24px');
+  expect(joinRules('.part-thumb canvas')).toContain('height:24px');
+  expect(joinRules('.part-thumb[data-thumbnail=image]')).toContain('background:var(--rv-field)');
 });
 
 
-test('Change 2: compare.ts reuses PartThumbnails, pageRegionTable, and loadPartModel without copying, and draws per-side thumbnails', async () => {
-  const compareTs = readFileSync(new URL('../web/compare.ts', import.meta.url), 'utf8');
-  expect(compareTs).toContain("import {PartExplorer,loadPartModel} from './part-selection.ts';");
-  expect(compareTs).toContain("import {PartThumbnails,pageRegionTable} from './part-thumbnails.ts';");
-  expect(compareTs).toContain('new PartThumbnails(pageRegionTable(catalog.model),loaded.pageImages)');
-  expect(compareTs).toContain('parts?.register(side,catalog.entries,player,thumbnails[side])');
+test('Change 2: ordered rigs register side-specific thumbnails through the shared parts explorer', async () => {
+  const main = readFileSync(new URL('../web/main.ts', import.meta.url), 'utf8');
+  const catalogStart = main.indexOf('function releasePairThumbnails(');
+  const loadStart = main.indexOf('async function loadOrderedRig(', catalogStart);
+  const swapStart = main.indexOf('async function swapOrderedRig(', loadStart);
+  const end = main.indexOf('function presentOrderedPose(', swapStart);
+  expect(catalogStart).toBeGreaterThan(-1);
+  expect(loadStart).toBeGreaterThan(catalogStart);
+  expect(swapStart).toBeGreaterThan(loadStart);
+  expect(end).toBeGreaterThan(swapStart);
+  const load = main.slice(loadStart, swapStart), swap = main.slice(swapStart, end);
+  expect(load).toContain('loadPartModel(url,hash,value.feedbackCatalog.slots??[],inputs.fetch)');
+  expect(load).toContain("setPairPartCatalog(side,rig,loaded,catalog.status==='fulfilled'?catalog.value:{error:catalog.reason})");
+  expect(swap).toContain('setPairPartCatalog(side,rig,loaded,catalog)');
 
   const draws: Array<{ image: unknown; args: number[] }> = [];
   class DetailNode {
@@ -281,8 +264,10 @@ test('Change 2: compare.ts reuses PartThumbnails, pageRegionTable, and loadPartM
 
     const fakeImageA = { tag: 'img-a' } as unknown as CanvasImageSource;
     const fakeImageB = { tag: 'img-b' } as unknown as CanvasImageSource;
-    const thumbsA = new PartThumbnails(pageRegionTable(modelA), new Map([['a-page.png', fakeImageA]]));
-    const thumbsB = new PartThumbnails(pageRegionTable(modelB), new Map([['b-page.png', fakeImageB]]));
+    const pairThumbnails: Partial<Record<'a' | 'b', PartThumbnails>> = {};
+    const catalogCode = new Bun.Transpiler({loader: 'ts'}).transformSync(main.slice(catalogStart, loadStart));
+    const {setPairPartCatalog, releasePairThumbnails} = new Function('parts', 'pairThumbnails', 'PartThumbnails', 'pageRegionTable',
+      catalogCode + ';return {setPairPartCatalog, releasePairThumbnails};')(explorer, pairThumbnails, PartThumbnails, pageRegionTable);
 
     const makePlayer = (pageName: string): PartPlayer => {
       const frame: PosedFrame = {
@@ -323,8 +308,8 @@ test('Change 2: compare.ts reuses PartThumbnails, pageRegionTable, and loadPartM
       };
     };
 
-    explorer.register('a', entriesA, makePlayer('a-page.png'), thumbsA);
-    explorer.register('b', entriesB, makePlayer('b-page.png'), thumbsB);
+    setPairPartCatalog('a', makePlayer('a-page.png'), {pageImages: new Map([['a-page.png', fakeImageA]])}, {model: modelA, entries: entriesA});
+    setPairPartCatalog('b', makePlayer('b-page.png'), {pageImages: new Map([['b-page.png', fakeImageB]])}, {model: modelB, entries: entriesB});
     explorer.present('a');
     explorer.present('b');
 
@@ -358,8 +343,8 @@ test('Change 2: compare.ts reuses PartThumbnails, pageRegionTable, and loadPartM
     expect(bFallback.querySelector('.part-thumb')?.textContent).toBe('◇');
     expect(bFallback.title).toContain('type icon: no active attachment (timeline-null)');
 
-    thumbsA.dispose();
-    thumbsB.dispose();
+    releasePairThumbnails('a');
+    releasePairThumbnails('b');
   } finally {
     if (oldDoc) Object.defineProperty(globalThis, 'document', oldDoc);
     else Reflect.deleteProperty(globalThis, 'document');

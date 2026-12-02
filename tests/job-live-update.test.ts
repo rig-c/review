@@ -183,7 +183,7 @@ test('#743 rollback resume waits for workspace redocking and persistence before 
 test('#743 scoped element lookup resolves only the mount root or its owned workspace portals',async()=>{
  const source=await Bun.file(new URL('../web/main.ts',import.meta.url)).text(),body=source.slice(source.indexOf('const el = <'),source.indexOf('const input ='));
  const {Transpiler}=await import('bun');const js=new Transpiler({loader:'ts'}).transformSync(body),own={id:'feedback-target-name'},other={id:'other-source-only'};
- const lookup=new Function('screenRoot','workspace','document',js+';return el;')({querySelector:()=>null},{element:(id:string)=>id===own.id?own:null},{getElementById:()=>other});
+ const lookup=new Function('screenRoot','workspace','document','paired',js+';return el;')({querySelector:()=>null},{element:(id:string)=>id===own.id?own:null},{getElementById:()=>other},false);
  expect(lookup(own.id)).toBe(own);expect(()=>lookup(other.id)).toThrow('Missing UI element: other-source-only');
 });
 

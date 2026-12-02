@@ -57,8 +57,8 @@ for (const row of ROWS) {
   });
   for (const [i, matcher] of (row.matchers ?? []).entries()) test(`#686 planted extra hit refuses: ${row.name} [${i}]`, () => {
     const map = new Map(sources);
-    expect(map.has(matcher.plantIn)).toBe(true);
-    map.set(matcher.plantIn, map.get(matcher.plantIn)! + matcher.plant);
+    expect(map.has(matcher.plantIn)).toBe(!matcher.plantCreatesFile);
+    map.set(matcher.plantIn, (map.get(matcher.plantIn) ?? '') + matcher.plant);
     expect(countRow(row, map)).toBe(row.ceiling + 1);
     expect(checkScreenCopies(map, [row])[0]!.failure).toBe(`SCREEN_COPY_ROSE: ${row.name}: ${row.ceiling + 1} > ceiling ${row.ceiling} (step ${row.step})`);
     expect(failuresOf(map).filter(failure => !failure.startsWith('SCREEN_ENTRY_SET_CHANGED:'))).toEqual([`SCREEN_COPY_ROSE: ${row.name}: ${row.ceiling + 1} > ceiling ${row.ceiling} (step ${row.step})`]);
@@ -103,9 +103,14 @@ test('#686 a row at 0 with ceiling 0 passes, and one hit on it refuses', () => {
 test('#686 CLI exits non-zero on a planted tree', () => {
   const dir = mkdtempSync(join(tmpdir(), 'review-screen-copies-'));
   try {
-    for (const [path, text] of sources) {
+    const row = ROWS.find(candidate => candidate.name === 'compare camera stack definitions in web/compare.ts')!;
+    const matcher = row.matchers![0]!;
+    const map = new Map(sources);
+    expect(map.has(matcher.plantIn)).toBe(!matcher.plantCreatesFile);
+    map.set(matcher.plantIn, (map.get(matcher.plantIn) ?? '') + matcher.plant);
+    for (const [path, text] of map) {
       mkdirSync(dirname(join(dir, path)), {recursive: true});
-      writeFileSync(join(dir, path), path === 'web/compare.ts' ? text + '\nfunction zoomCamera(): void {}\n' : text);
+      writeFileSync(join(dir, path), text);
     }
     const result = Bun.spawnSync([process.execPath, 'scripts/screen-copies.ts', dir], {cwd: root});
     expect(result.exitCode).toBe(1);

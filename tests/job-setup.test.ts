@@ -23,7 +23,7 @@ async function screen(visible=true,direction?:DirectionInspection){
  const source={publicationId:'publication-1',instanceKey:'instance-1',sourceHash:'a'.repeat(64),pageId:'page-1'};
  const drawTimes:number[]=[];
  const camera={center:{x:20,y:20},zoom:2},clock={value:''},nodes=new Map<string,{hidden:boolean;value:string}>();
- const scope={player,assets:loaded.assets,source,camera,parts,RigPlayer,ModelAssets:undefined,partModel:doc,inspectionSourceState:'ready',data:{feedbackCatalog:{slots:doc.slots.map((s:{name:string})=>s.name)}},partCatalog,PartThumbnails:class{},pageRegionTable:()=>({}),readSetupChest:()=>null,setupChestWorld:null,animation:'',time:0,duration:0,axisInspection:false,rigDifference:null,video:null,repeat:true,
+ const scope={paired:false,pairTransport:null,toolSide:()=> 'single',player,assets:loaded.assets,source,camera,parts,RigPlayer,ModelAssets:undefined,partModel:doc,inspectionSourceState:'ready',data:{feedbackCatalog:{slots:doc.slots.map((s:{name:string})=>s.name)}},partCatalog,PartThumbnails:class{},pageRegionTable:()=>({}),readSetupChest:()=>null,setupChestWorld:null,animation:'',time:0,duration:0,axisInspection:false,rigDifference:null,video:null,repeat:true,
   pause(){player.pause();},clipMoved(){},leaveRigDifference(){},renderLayout(){},
   el(id:string){if(id==='rig-root')return root as never;if(!nodes.has(id))nodes.set(id,{hidden:false,value:''});return nodes.get(id)!;},select(id:string){return this.el(id);},
   activeScene:()=>direction,takeSample,boundSceneCamera:()=>null,selectedSceneCamera:()=>null,sceneCameraTrack:null,
@@ -116,6 +116,7 @@ test('#841 and #1090 label repeating direction and standalone clips by name in E
  const rendered=(lang:'en'|'ko')=>{setLanguagePreference(lang);applyDomI18n(idleStateEl);return idleStateEl.textContent;};
  let scene:DirectionInspection|undefined=direction;
  const scope={
+  paired:false,
   player:{},
   assets:{animations:[{name:'idle',duration:2},{name:'look_around',duration:2}]},
   data:{manifest:{animations:[{id:'idle',label:'Idle'},{id:'look_around',label:'Look around'}] as {id:string;label?:string}[]}},

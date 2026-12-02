@@ -113,32 +113,29 @@ test('#345 the detail block\'s Markers button mirrors the toggle: off at bind, e
  expect(getEl('chest-unavailable').hidden).toBe(true);
 }));
 
-test('#345 both pages draw the chest overlay only while the toggle is on',async()=>{
+test('#345 the shared workspace draws the chest overlay only while the toggle is on',async()=>{
  const editor=await readFile(new URL('../web/chest-editor.ts',import.meta.url),'utf8');
  const circles=editor.slice(editor.indexOf('export function chestCircles('),editor.indexOf('export function chestMarkers('));
  expect(circles).toMatch(/!chestEditor\?\.active\(\)\)\s*return \[\]/);
- for(const file of ['../web/main.ts','../web/compare-picked-tools.ts']){
-  const source=await readFile(new URL(file,import.meta.url),'utf8');
-  // The guard sits at the top of each overlay source, before anything is drawn.
-  const regions=source.indexOf('function chestRegions()');
-  expect(regions).toBeGreaterThan(-1);
-  expect(source.slice(regions,regions+260)).toMatch(/!chestEditor\?\.active\(\)\)\s*return \[\]/);
-  const caller=source.indexOf('function chestCircles()');
-  expect(caller).toBeGreaterThan(-1);
-  expect(source.slice(caller,caller+260)).toMatch(/return readChestCircles\(activeChestMapping\(\),\s*chestEditor,\s*chestField\);/);
- }
+ const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ // The guard sits at the top of each overlay source, before anything is drawn.
+ const regions=source.indexOf('function chestRegions()');
+ expect(regions).toBeGreaterThan(-1);
+ expect(source.slice(regions,regions+260)).toMatch(/!chestEditor\?\.active\(\)\)\s*return \[\]/);
+ const caller=source.indexOf('function chestCircles()');
+ expect(caller).toBeGreaterThan(-1);
+ expect(source.slice(caller,caller+260)).toMatch(/return readChestCircles\(activeChestMapping\(\),\s*chestEditor,\s*chestField\);/);
 });
 
 /** Every rule of a sheet whose selector names the chest detail block (#345), in source order. */
 function chestBlockRules(css:string):string[] {
  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m=>/\.chest-(regions|head|markers|crop|label|unavailable|table|side|row|check|more|foot|contour)\b|#chest-(status|export)\b/.test(m[1]!)).map(m=>`${m[1]!.trim()}{${m[2]}}`);
 }
-test('#345 the compare page (served web/compare.css) carries the same chest block rules as web/styles.css',async()=>{
- const [main,compare]=await Promise.all(['styles.css','compare.css'].map(f=>readFile(new URL('../web/'+f,import.meta.url),'utf8')));
- const rules=chestBlockRules(main!);
+test('#345 the shared stylesheet keeps the chest block rules',async()=>{
+ const css=await readFile(new URL('../web/styles.css',import.meta.url),'utf8');
+ const rules=chestBlockRules(css);
  // The rules the new layout needs: one Markers state label at a time, the regions table, the crop pair, the one-row contour.
  for(const needle of ['.chest-markers[aria-pressed=true] .chest-markers-off,.chest-markers:not([aria-pressed=true]) .chest-markers-on{display:none}','.chest-table{','.chest-crop{','.chest-row{'])expect(rules.some(r=>r.startsWith(needle)||r.includes(needle))).toBe(true);
- expect(chestBlockRules(compare!)).toEqual(rules);
 });
 
 test('#342 planted control: a re-enabled button on a grid-only config fails the bar by name',()=>withEditor((getEl,editor)=>{
@@ -162,12 +159,10 @@ test('#342 REBUILD_PART_NOT_CONTOUR reads as a statement about the rig first, th
  expect(reviewerRefusal('REBUILD_BUSY: an Apply is still running')).toBe('REBUILD_BUSY: an Apply is still running');
 });
 
-test('#342 both pages gate the chest editor on the same reason',async()=>{
- for(const file of ['../web/main.ts','../web/compare-picked-tools.ts']){
-  const source=await readFile(new URL(file,import.meta.url),'utf8');
-  expect(source).toMatch(/noContourReason\((rebuildStatus|status)\)/);
-  expect(source).toMatch(/chestEditor\?\.unavailable\(noContour\?\.text\s*\?\?\s*null\)/);
- }
+test('#342 the shared workspace gates the chest editor on the same reason',async()=>{
+ const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ expect(source).toMatch(/noContourReason\((rebuildStatus|status)\)/);
+ expect(source).toMatch(/chestEditor\?\.unavailable\(noContour\?\.text\s*\?\?\s*null\)/);
 });
 
 test('#342 aria-description follows the language: on a grid-only rig the toggle and Apply read the ko catalog, then en after a switch',()=>{

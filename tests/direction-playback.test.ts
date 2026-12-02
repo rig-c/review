@@ -25,7 +25,7 @@ function transport(player:RigPlayer,direction:DirectionInspection,peer?:RigPlaye
  const seek=main.slice(main.indexOf('function seek(value:'),main.indexOf('\nfunction stopAudio('));
  const noop=()=>{};
  const previousBuildView=peer?priorPresentation(null,{},peer):null;
- const scope={...scene,advancePlayback,cueDue,player,time:0,duration:direction.take.duration,playbackCarry:0,lastFrame:1000,idleHeld:false,video:null,rigDifference:null,
+ const scope={...scene,advancePlayback,cueDue,pairTransport:null,player,time:0,duration:direction.take.duration,playbackCarry:0,lastFrame:1000,idleHeld:false,video:null,rigDifference:null,
   previousBuildView,activeScene:()=>direction,canRepeatIdle:()=>direction.take.loop,stopAudio:noop,clipMoved:noop,stepEnvironment:noop,
   drawRig(action:()=>void,paired?:'seek'|((view:NonNullable<typeof previousBuildView>)=>void)){
    action();if(peer&&paired==='seek'){peer.seek(player.time);peer.draw();}
