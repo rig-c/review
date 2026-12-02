@@ -8,6 +8,7 @@ import {panelNode as node,panelMake as make} from './view-controls.ts';
 import {applyRamp,componentValue,draftEdits,draftText,nearestChain,patchOps,physicsChains,rowControls,setEdit,TUNING_FIELDS,COMPONENT_FIELDS,type PendingEdit,type PhysicsChain,type PhysicsField,type TuningRow,type TuningTable} from '../src/physics-tuning.ts';
 import type {PatchOp} from '../src/config-patch.ts';
 import type {PhysicsPreviewRead} from './preview.ts';
+import {shown} from './format-panel-number.ts';
 
 export interface PhysicsPanelDeps {
  apply:(ops:PatchOp[])=>Promise<void>;
@@ -35,8 +36,6 @@ export interface PhysicsPanel {
  busy(value:boolean):void;
  dispose():void;
 }
-
-const shown=(value:number|undefined)=>value===undefined?'—':String(Number(value.toPrecision(6)));
 
 export function bindPhysicsPanel(deps:PhysicsPanelDeps):PhysicsPanel {
  const state=node('physics-panel-state'),rowsArea=node('physics-rows'),editor=node('physics-row-editor'),locked=node('physics-locked'),pending=node('physics-pending-list');

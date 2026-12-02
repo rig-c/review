@@ -33,11 +33,11 @@ import {InspectionSelection} from './inspection-selection.ts';
 import {animationPreviewAdjust} from './preview.ts';
 import {actionButton as button} from './view-controls.ts';
 import {formatSeconds} from './format-seconds.ts';
+import {svg} from './svg-elements.ts';
 
 export {formatSeconds} from './format-seconds.ts';
 
 const NS='http://www.w3.org/2000/svg';
-const svg=(tag:string,attrs:Record<string,string|number>)=>{const n=document.createElementNS(NS,tag);for(const [k,v]of Object.entries(attrs))n.setAttribute(k,String(v));return n;};
 const numeric=(value:number)=>Object.is(value,-0)?'-0':String(value);
 
 /** Clean ruler tick positions from 0 to end for the given horizontal zoom factor. */
@@ -2436,16 +2436,16 @@ export class AnimationInspectionPanel {
   const span=activeDrag?activeDrag.span:(high-low||1);
   const end=activeDrag?activeDrag.end:Math.max(this.runtimeDuration,t.keys.at(-1)!.time,Number.MIN_VALUE);
   const plot=this.plot=(time:number,value:number)=>({x:48+time/end*728,y:195-(value-low)/span*160});
-  host.append(svg('path',{d:'M48 20 V195 H776',class:'animation-axes'}));
-  for(const [time,value]of [[0,low],[end,high]]){const n=svg('text',{x:time===0?48:650,y:time===0?220:15});n.textContent=`${formatSeconds(time)} s · ${formatSeconds(value)}`;host.append(n);}
+  host.append(svg(NS,'path',{d:'M48 20 V195 H776',class:'animation-axes'}));
+  for(const [time,value]of [[0,low],[end,high]]){const n=svg(NS,'text',{x:time===0?48:650,y:time===0?220:15});n.textContent=`${formatSeconds(time)} s · ${formatSeconds(value)}`;host.append(n);}
   for(const [index,s]of segments.entries()){
    const a=plot(...s.from),b=plot(...s.to);let d=`M${a.x} ${a.y}`;
    if(Array.isArray(s.curve)){const c=plot(s.curve[0]!,s.curve[1]!),e=plot(s.curve[2]!,s.curve[3]!);d+=` C${c.x} ${c.y} ${e.x} ${e.y} ${b.x} ${b.y}`;
-    const hLine=svg('path',{d:`M${a.x} ${a.y} L${c.x} ${c.y} M${b.x} ${b.y} L${e.x} ${e.y}`,class:'animation-handles'});
+    const hLine=svg(NS,'path',{d:`M${a.x} ${a.y} L${c.x} ${c.y} M${b.x} ${b.y} L${e.x} ${e.y}`,class:'animation-handles'});
     hLine.dataset.handleLines=String(index);
     host.append(hLine);
     for(const [hIdx,p] of [[1,c],[2,e]] as const){
-     const hCircle=svg('circle',{cx:p.x,cy:p.y,r:trackEditable?5:3,class:`animation-handle${index===this.curveSegment?' active':''}`});
+     const hCircle=svg(NS,'circle',{cx:p.x,cy:p.y,r:trackEditable?5:3,class:`animation-handle${index===this.curveSegment?' active':''}`});
      hCircle.dataset.curveHandle=String(hIdx);
      hCircle.dataset.segment=String(index);
      hCircle.dataset.editable=String(trackEditable);
@@ -2453,10 +2453,10 @@ export class AnimationInspectionPanel {
      host.append(hCircle);
     }
    }else d+=s.curve==='stepped'?` H${b.x} V${b.y}`:` L${b.x} ${b.y}`;
-   const path=svg('path',{d,class:'animation-curve'});path.dataset.segment=String(index);path.dataset.stored=JSON.stringify(s);host.append(path);
+   const path=svg(NS,'path',{d,class:'animation-curve'});path.dataset.segment=String(index);path.dataset.stored=JSON.stringify(s);host.append(path);
   }
-  for(const k of t.keys){const p=plot(k.time,k[field] as number);host.append(svg('circle',{cx:p.x,cy:p.y,r:3,class:'animation-curve-key'}));}
-  this.cursor=svg('circle',{r:5,class:'animation-runtime-cursor'});host.append(this.cursor);
+  for(const k of t.keys){const p=plot(k.time,k[field] as number);host.append(svg(NS,'circle',{cx:p.x,cy:p.y,r:3,class:'animation-curve-key'}));}
+  this.cursor=svg(NS,'circle',{r:5,class:'animation-runtime-cursor'});host.append(this.cursor);
  }
 
  update(time:number,duration:number){

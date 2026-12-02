@@ -8,6 +8,8 @@
  * one output review consumes. Pure: no IO.
  */
 import { formatPointer, jsonDiff, parsePointer, type JsonValue, type PatchOp } from './config-patch.ts';
+import { isObject } from './setup-mesh.ts';
+import { same } from './value-checks.ts';
 
 /** The first `@rig-c/parts` release whose `propose --cloth --write-config` splices bones, constraints and tracks entry by entry (its CHANGELOG: 1.49.1, parts#552). */
 export const CLOTH_WRITE_SINCE = '1.49.1';
@@ -20,8 +22,7 @@ export const CLOTH_PATCH_MIXED = 'CLOTH_PATCH_MIXED: a cloth recipe patch holds 
 /** propose reads the painting the parts were assembled from (`--source`). */
 export const CLOTH_SOURCE_UNAVAILABLE = 'MODELING_INPUT_UNAVAILABLE: source painting — rig-parts propose reads the painting the parts were assembled from (--source), and the handoff declares none; declare it with rig-review open <dir> --config <path> --source <png> --full <dir> [--head <dir>] or the review.json "producer" block';
 
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const under = (tokens: readonly string[], prefix: readonly string[]) => prefix.length <= tokens.length && prefix.every((t, i) => tokens[i] === t);
+export const under = (tokens: readonly string[], prefix: readonly string[]) => prefix.length <= tokens.length && prefix.every((t, i) => tokens[i] === t);
 
 /** True when the op's pointer lies under `/cloth` (the whole block included). */
 const isClothOp = (op: Pick<PatchOp, 'path'>) => parsePointer(op.path)[0] === CLOTH_PATH;
@@ -130,7 +131,6 @@ export function recipeFromFields(values: Readonly<Record<string, string>>): Reco
   return out;
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /**
  * The ops that turn the config's recipe for `tag` into `next` (null: the tag's recipe removed). Keys the form does not
  * know (an annotation, a record) are kept: only form keys are replaced, added or removed. A tag the config does not

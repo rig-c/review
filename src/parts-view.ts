@@ -29,6 +29,8 @@ import { destinationDirectory } from './destination-directory.ts';
 import {commentsObject, jobSha, jobInteger, parseComments} from './job-api.ts';
 import {PARTS_COMMENTS_VERDICT_SCHEMA, type PartsCommentsVerdict} from './job-contract.ts';
 import {jsonBlock} from './feedback-export.ts';
+import { finite as finiteAtLeast, record } from './value-checks.ts';
+import {refuse} from './correction-handoff.ts';
 
 export const PARTS_VERDICT_SCHEMA = 'rig-review-parts-verdict/4';
 const LEGACY_VERDICT_SCHEMAS = ['rig-review-parts-verdict/1', 'rig-review-parts-verdict/2', 'rig-review-parts-verdict/3'] as const;
@@ -96,10 +98,6 @@ export interface PartsViewPackage {
 
 export interface PartsViewOptions { rig?: string; meshReport?: string; check?: string; verdict?: string; painting?: string; paintingRoot?: string }
 
-const record = (v: unknown): Record<string, unknown> | null => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
-const finite = (v: unknown, min: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min;
-const refuse = (code: string, message: string): never => { throw new Error(`${code}: ${message}`); };
-
 /**
  * The file's real path, refused by name when it resolves outside `root`. The same invariant `safeFile` holds for a
  * review package: a symlink inside the package may not reach a file outside it, since the view hashes and serves it.
@@ -158,7 +156,7 @@ export function meshReportFlags(rows: unknown, names: ReadonlySet<string>): Prod
     if (!Array.isArray(faint)) continue;
     faint.forEach((value, i) => {
       const f = record(value), box = f?.box;
-      if (!f || !finite(f.art, 0) || !finite(f.maxAlpha, 0) || !Array.isArray(box) || box.length !== 4 || !box.every(n => finite(n, 0))) return;
+      if (!f || !finiteAtLeast(f.art, 0) || !finiteAtLeast(f.maxAlpha, 0) || !Array.isArray(box) || box.length !== 4 || !box.every(n => finiteAtLeast(n, 0))) return;
       flags.push({ id: `faint:${i}`, item: row.part as string, source: 'mesh_report', kind: 'faint', art: f.art, maxAlpha: f.maxAlpha, box: box as [number, number, number, number] });
     });
   }
@@ -284,7 +282,7 @@ export function readPartMeshes(raw: unknown, items: ViewItem[], reports: unknown
       const item = byName.get(name);
       if (!item) refuse('PARTS_MESH_UNKNOWN_PART', `${name}: found mesh; required a part in parts.json`);
       if (item!.mesh || item!.meshUnavailable) refuse('PARTS_MESH_AMBIGUOUS', `${name}: found multiple meshes; required one attachment`);
-      if (!finite(a.width, 1) || !Number.isInteger(a.width) || !finite(a.height, 1) || !Number.isInteger(a.height) || typeof a.image !== 'string') refuse('PARTS_MESH_SIZE', `${name}: found invalid raster declaration; required image and positive integer dimensions`);
+      if (!finiteAtLeast(a.width, 1) || !Number.isInteger(a.width) || !finiteAtLeast(a.height, 1) || !Number.isInteger(a.height) || typeof a.image !== 'string') refuse('PARTS_MESH_SIZE', `${name}: found invalid raster declaration; required image and positive integer dimensions`);
       if (Object.hasOwn(a, 'generator')) {
         if (!record(a.generator) || Object.hasOwn(a, 'uvs')) refuse('PARTS_MESH_UV', `${name}: found invalid uvs; required nonempty coordinate pairs in [0,1]`);
         if (Object.hasOwn(a, 'triangles')) refuse('PARTS_MESH_TRIANGLE', `${name}: found invalid triangles; required nonempty index triples`);
@@ -295,7 +293,7 @@ export function readPartMeshes(raw: unknown, items: ViewItem[], reports: unknown
       }
       const uv = a.uvs, triangles = a.triangles;
       if (!Array.isArray(uv) || !uv.length || uv.length % 2) refuse('PARTS_MESH_UV', `${name}: found invalid uvs; required nonempty coordinate pairs in [0,1]`);
-      for (const v of uv as unknown[]) if (!finite(v, 0) || v > 1) refuse('PARTS_MESH_UV', `${name}: found ${String(v)}; required UV in [0,1]`);
+      for (const v of uv as unknown[]) if (!finiteAtLeast(v, 0) || v > 1) refuse('PARTS_MESH_UV', `${name}: found ${String(v)}; required UV in [0,1]`);
       const count = (uv as number[]).length / 2;
       if (!Array.isArray(triangles) || !triangles.length || triangles.length % 3) refuse('PARTS_MESH_TRIANGLE', `${name}: found invalid triangles; required nonempty index triples`);
       for (const v of triangles as unknown[]) if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v >= count) refuse('PARTS_MESH_TRIANGLE', `${name}: found ${String(v)}; required integer index in [0,${count - 1}]`);
@@ -351,7 +349,7 @@ export async function resolvePartsPaintingInRig(root: string, manifestBytes: Buf
   const doc = record(JSON.parse(manifestBytes.toString('utf8')));
   if (!doc) return refuse('PARTS_JSON_MALFORMED', 'parts.json must be an object');
   const size = doc.rig_size;
-  const rigSize = Array.isArray(size) && size.length === 2 && size.every(n => finite(n, 1)) ? size : null;
+  const rigSize = Array.isArray(size) && size.length === 2 && size.every(n => finiteAtLeast(n, 1)) ? size : null;
   const files: LocalFile[] = [];
   let d = record(doc.painting_in_rig), sidecar: true | undefined;
   if (Object.hasOwn(doc, 'painting_in_rig')) {
@@ -411,12 +409,12 @@ async function loadPartsMode(root: string, options: PartsViewOptions): Promise<P
   const list = doc?.parts;
   if (!doc || !Array.isArray(list)) return refuse('PARTS_JSON_MALFORMED', 'parts.json has no parts[] array');
   const size = doc.rig_size;
-  const rigSize: [number, number] | null = Array.isArray(size) && size.length === 2 && finite(size[0], 1) && finite(size[1], 1) ? [size[0], size[1]] : null;
+  const rigSize: [number, number] | null = Array.isArray(size) && size.length === 2 && finiteAtLeast(size[0], 1) && finiteAtLeast(size[1], 1) ? [size[0], size[1]] : null;
   const items: ViewItem[] = [], imagePaths: string[] = [], files: LocalFile[] = [hashBytes(partsJson, partsBytes)];
   const seen = new Set<string>();
   for (const [index, raw] of list.entries()) {
     const p = record(raw);
-    if (!p || typeof p.name !== 'string' || !finite(p.x, -1e9) || !finite(p.y, -1e9) || !finite(p.w, 1) || !finite(p.h, 1)) refuse('PARTS_JSON_MALFORMED', `parts[${index}] needs name, x, y, w, h`);
+    if (!p || typeof p.name !== 'string' || !finiteAtLeast(p.x, -1e9) || !finiteAtLeast(p.y, -1e9) || !finiteAtLeast(p.w, 1) || !finiteAtLeast(p.h, 1)) refuse('PARTS_JSON_MALFORMED', `parts[${index}] needs name, x, y, w, h`);
     const part = p as { name: string; x: number; y: number; w: number; h: number };
     if (seen.has(part.name)) refuse('PARTS_JSON_MALFORMED', `part ${part.name} appears twice`);
     seen.add(part.name);
@@ -485,7 +483,7 @@ export async function loadPartsAtlas(p: ReviewPackage, options: PartsViewOptions
   const names = new Set<string>();
   for (const raw of pagesRaw) {
     const page = record(raw);
-    if (!page || typeof page.name !== 'string' || !finite(page.width, 1) || !finite(page.height, 1) || !Array.isArray(page.regions)) continue;
+    if (!page || typeof page.name !== 'string' || !finiteAtLeast(page.width, 1) || !finiteAtLeast(page.height, 1) || !Array.isArray(page.regions)) continue;
     const abs = await safeFile(p.root, posix.join(posix.dirname(modelPath), page.name));
     const index = pages.length;
     pages.push({ name: page.name, width: page.width, height: page.height, index });
@@ -493,7 +491,7 @@ export async function loadPartsAtlas(p: ReviewPackage, options: PartsViewOptions
     files.push(await hashFile(abs));
     for (const value of page.regions) {
       const r = record(value);
-      if (!r || typeof r.name !== 'string' || !finite(r.x, 0) || !finite(r.y, 0) || !finite(r.width, 1) || !finite(r.height, 1)) continue;
+      if (!r || typeof r.name !== 'string' || !finiteAtLeast(r.x, 0) || !finiteAtLeast(r.y, 0) || !finiteAtLeast(r.width, 1) || !finiteAtLeast(r.height, 1)) continue;
       items.push({ name: r.name, index: items.length, x: r.x, y: r.y, w: r.width, h: r.height, page: page.name, degrees: typeof r.degrees === 'number' ? r.degrees : 0 });
       names.add(r.name);
     }

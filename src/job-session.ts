@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import {
   JOB_API_SCHEMA, JOB_API_V3_SCHEMA, JOB_ACT_SCHEMA, JOB_COMMENTS_ACT_SCHEMA, JOB_COMMENT_CONTEXT_ACT_SCHEMA, JOB_MESH_EDITS_ACT_SCHEMA, JOB_CHEST_LANDMARKS_ACT_SCHEMA, JOB_COMMENT_ONLY_ACT_SCHEMA, JOB_RIG_REVIEW_ACT_SCHEMA, JOB_RECORD_READER_ID, jobStillByteLimit, jobActDeliveryLimit, JOB_CAPABILITIES, JOB_CAPABILITIES_V3,
   type ActV3, type AgentRequestV3, type EventV3, type JobPartsEnumerator, type JobAct, type JobAgentRequest, type JobDisplayAcknowledgment,
@@ -16,7 +16,7 @@ import {
   type JobPublicationReader, type JobRetainedSource, type JobRetainedSourceV3, type JobRootIdentity,
 } from './job-source.ts';
 import { JobError, JobStore, jobCropReferences, type JobSnapshotOwner, type StoredJob } from './job-store.ts';
-import { canonicalStatePath } from './state-dir.ts';
+import { canonicalStatePath, within } from './state-dir.ts';
 import { loadPartsView } from './parts-view.ts';
 import { validateStoredPartsComment } from './parts-comment-crops.ts';
 import { commentPartsIssues, type PartsIssue } from './parts-comment.ts';
@@ -201,11 +201,6 @@ function assertStoredEvidenceCopy(value: unknown, data: JobData, publication = f
       requestDigest(copy.source.checkpointEvidence ?? null) !== requestDigest(bound.checkpointEvidence ?? null) ||
       !('plan' in copy.source) || requestDigest(copy.source.plan) !== requestDigest(bound.plan)) throw new JobError('JOB_SOURCE_MISMATCH');
   if (isRecordSource(copy.source)) parseRecordSource(copy.source);
-}
-
-function within(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return !rel || rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
 }
 
 /** Trusted daemon service. Only createJobHostPorts exposes network operations.

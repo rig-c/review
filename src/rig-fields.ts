@@ -15,6 +15,9 @@
  * its line verbatim. Pure: no IO, no DOM, no clock.
  */
 import {formatPointer,parsePointer,type JsonValue,type PatchOp} from './config-patch.ts';
+import {asPoint} from './bone-anchors.ts';
+import { finite, isObject } from './setup-mesh.ts';
+import { same } from './value-checks.ts';
 
 /** rig-c's five inherit modes as rig-parts AUTHORING (`CONFIG_BONE_INHERIT`) spells them. */
 export const INHERIT_MODES=['normal','onlyTranslation','noRotationOrReflection','noScale','noScaleOrReflection'] as const;
@@ -45,9 +48,6 @@ export interface RigFieldsSource {
 }
 class RigFieldsError extends Error {constructor(readonly code:string,detail:string){super(`${code}: ${detail}`);}}
 
-const isObject=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
-const asPoint=(v:unknown):RigPoint|null=>Array.isArray(v)&&v.length===2&&v.every(n=>typeof n==='number'&&Number.isFinite(n))?[v[0] as number,v[1] as number]:null;
-const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
 
 /** The config's fields as the Fields block reads them; an entry it cannot read is named in `skipped`, never guessed. */
 export function rigFieldsSource(config:unknown):RigFieldsSource {
@@ -88,7 +88,6 @@ export function rigFieldsSource(config:unknown):RigFieldsSource {
 /** One pending field edit, keyed by its pointer: what the config holds (`from`, undefined when absent) and the value. */
 export interface FieldEdit {field:'region'|'still'|'stop'|'inherit'|'turn';path:string;op:'replace'|'add'|'remove';from:JsonValue|undefined;value?:JsonValue;name?:string;label:string}
 export type FieldEdits=ReadonlyMap<string,FieldEdit>;
-const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 function put(edits:FieldEdits,edit:FieldEdit):Map<string,FieldEdit> {
  const next=new Map(edits);
  // Back to what the config holds: no pending op.

@@ -15,6 +15,7 @@ import {
 import type {JsonValue} from '../src/config-patch.ts';
 import type {CropWorldMapping} from '../src/chest-regions.ts';
 import type {OverlayCircle,OverlayProject,OverlayRegion} from './rig-overlays.ts';
+import { isJsonObject as isObject } from '../src/setup-mesh.ts';
 
 export interface MeshPanelHost {
  pane:HTMLElement;
@@ -51,7 +52,6 @@ export interface MeshPanel {
 }
 
 const shown=(v:JsonValue|undefined)=>v===undefined?'(absent)':JSON.stringify(v);
-const isObject=(v:unknown):v is Record<string,JsonValue>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 
 /** Rig px (crop, y down) → world, and pane px → rig px, through the crop mapping and the camera's projection. */
 export function paneToRig(project:OverlayProject,mapping:Extract<CropWorldMapping,{available:true}>,at:{x:number;y:number}):Point|null {

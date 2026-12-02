@@ -15,6 +15,7 @@
  * A one-off Gust (Repeat off) is an event on the live clock, not part of the settings, and is not in the schedule.
  */
 import { breezeAt, gustEnvelope, gustPeriod, type WindSnapshot } from './environment.ts';
+import { isRecord } from './checkpoint-evidence-packet.ts';
 
 const ENVIRONMENT_SPEC = 'rigc-environment/1';
 /** The grid the schedule is sampled on: `rigc render`'s default fps and `rig-parts check`'s IDLE_FPS. */
@@ -82,7 +83,6 @@ export function windSchedule(s: WindSnapshot, gravity: number, duration: number,
 export const scheduleText = (s: EnvironmentSchedule) => JSON.stringify(s, null, 1) + '\n';
 
 const bad = (detail: string): never => { throw new ScheduleError('ENVIRONMENT_SCHEDULE_INVALID', detail); };
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const pair = (v: unknown, field: string): [number, number] => {
   if (!Array.isArray(v) || v.length !== 2 || !v.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e4)) bad(`${field} must be [x, y], finite`);
   return [(v as number[])[0]!, (v as number[])[1]!];

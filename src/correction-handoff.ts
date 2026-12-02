@@ -44,7 +44,7 @@ const id = (value: string) => /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value);
 const checkStatuses = new Set(['PASS', 'SKIP', 'WARN', 'CLEAR', 'REPORTED', 'UNCLASSIFIED']);
 const nonblank = (value: string) => value.trim().length > 0;
 
-function refuse(code: string, reason: string): never {
+export function refuse(code: string, reason: string): never {
   throw new Error(`${code}: ${reason}`);
 }
 

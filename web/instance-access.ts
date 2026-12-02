@@ -3,7 +3,9 @@
  * sessionStorage under the instance key, and is stripped from the address bar. No endpoint serves it, so a
  * copied link without the fragment opens read-only. Managed pages live under `/instances/<key>/`; direct and
  * foreground pages under `/`. */
-export const capabilityHeader='X-Review-Capability';
+import {capabilityHeader} from '../src/open-capability-header.ts';
+
+export {capabilityHeader};
 export const readOnlyMessage='Read-only view: reopen with rig-review open to edit.';
 export interface InstanceAccess {readonly base:string;readonly key:string;readonly capability:string|null;route(path:string):string;headers(init?:HeadersInit):Headers}
 /** Shared hash handoff core; callers retain their existing slot and storage/stripping policy. */

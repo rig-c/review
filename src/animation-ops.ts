@@ -4,6 +4,7 @@ import {
   type InspectionTrack,
   type StoredKey,
 } from './animation-inspection.ts';
+import { isRecord } from './checkpoint-evidence-packet.ts';
 
 export const MOTION_SPEC_VERSION = 'rigc-motion/1';
 export const MAX_ANIMATION_OPS = 200;
@@ -406,10 +407,6 @@ export interface TrackClassification {
 export interface BoneConstraintInfo {
   name: string;
   kind: 'physics' | 'ik' | 'transform' | 'path' | 'slider';
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 /**

@@ -8,7 +8,6 @@
  * The client sends ops and the config hash only — never a path or a flag. Nothing is written into the package; the
  * scratch directory is removed after the run.
  */
-import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import type { ReviewPackage } from './manifest.ts';
@@ -17,11 +16,11 @@ import { applyConfigPatch, assertOpNames, assertPatchFresh, ConfigPatchError, CO
 import { assertNamedFilesHeld, producerInputs, RebuildError, scratchConfigText } from './rebuild.ts';
 import { assertBoneOps, BoneAnchorError, compareOrigins, proposeLines, type OriginRow } from './bone-anchors.ts';
 import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
+import { sha256 } from './retarget.ts';
 
 const BONES_CHECK_SCHEMA = 'rig-review-bones-check/1';
 export const BONES_CHECK_LIMIT = 64 * 1024;
 const MAX_LINES = 2000;
-const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 /** What `propose --from-config` needs beyond the handoff config and parts, refused by name when the handoff lacks it. */
 export const BONES_SOURCE_UNAVAILABLE = 'MODELING_INPUT_UNAVAILABLE: source painting — propose --from-config reads the painting (--source) and the handoff declares none; declare it with rig-review open <dir> --config <path> --source <png> --full <dir> or the review.json "producer" block';

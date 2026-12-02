@@ -4,6 +4,7 @@ import {parseTurnSnapshot,type TurnSnapshot} from '../src/turn-pad.ts';
 /** Versioned local drafts and public numeric view links. No capability or review decision is put in a URL. */
 import {parseControlPart,parseControlView,type ControlPart,type ControlView} from '../src/control.ts';
 import type {Json} from '../src/manifest.ts';
+import {record} from '../src/report.ts';
 /** Feedback stores an inert JSON value, independently copied from the typed control observation. */
 export function serializableView(view:ControlView):Record<string,Json> {
  const camera=(value:ControlView['cameras']['rig']):Record<string,Json>|null=>value===null?null:{space:value.space,center:{x:value.center.x,y:value.center.y},zoom:value.zoom,viewport:{width:value.viewport.width,height:value.viewport.height},visible:{x:value.visible.x,y:value.visible.y,width:value.visible.width,height:value.visible.height}};
@@ -20,7 +21,6 @@ export interface InputValue {value:string;checked?:boolean}
 export type FormInputs=Record<string,InputValue>;
 export interface LocalInspectionDraft {schema:'rig-review-local-draft/1';sourceHash:string;baseline:string;savedAt:string;reviewDirty:boolean;bookmark:InspectionBookmark;inputs:FormInputs;session:unknown;ui:Record<string,string|number|null>}
 export const maximumLinkBytes=16384,maximumDraftBytes=512*1024;
-const record=(value:unknown,name:string):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value))throw new Error(`${name}: expected object`);return value as Record<string,unknown>;};
 const keys=(o:Record<string,unknown>,allowed:string[],name:string)=>{for(const key of Object.keys(o))if(!allowed.includes(key))throw new Error(`${name}.${key}: unknown field`);};
 const text=(value:unknown,name:string,max=256):string=>{if(typeof value!=='string'||value.length>max||/[\x00-\x1f]/.test(value))throw new Error(`${name}: invalid text`);return value;};
 const hash=(value:unknown):string=>{const s=text(value,'source hash',64);if(!/^[a-f0-9]{64}$/.test(s))throw new Error('View source hash: expected SHA-256');return s;};

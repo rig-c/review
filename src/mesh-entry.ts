@@ -12,6 +12,8 @@
  * producer's to say, in its words: those lines come back verbatim. No IO, no clock.
  */
 import { jsonDiff, parsePointer, pointerToken, type ConfigPatch, type JsonValue, type PatchOp } from './config-patch.ts';
+import { finite, isJsonObject as isObject } from './setup-mesh.ts';
+import { onGrid } from './chest-regions.ts';
 
 export const MESH_PANEL_SCHEMA = 'rig-review-mesh-entry/1';
 /** The 1/256 px grid every region number sits on (parts `GRID`). */
@@ -31,10 +33,7 @@ export type MeshRegion =
 export type MeshEntry = Record<string, JsonValue>;
 
 export class MeshEntryError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
-const isObject = (v: unknown): v is Record<string, JsonValue> => !!v && typeof v === 'object' && !Array.isArray(v);
-const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const whole = (v: unknown, min: number) => typeof v === 'number' && Number.isInteger(v) && v >= min;
-const onGrid = (v: number) => Number.isInteger(v * MESH_GRID);
 
 /** The entry's mode, or the loader's refusal when it states none or several. */
 export function meshMode(entry: unknown, part: string): { mode: MeshMode } | { error: string } {

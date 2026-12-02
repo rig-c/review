@@ -9,6 +9,7 @@
  */
 import type { ConfigPatch, JsonValue } from './config-patch.ts';
 import { assertMeshPatch, MeshEntryError, meshMode, type MeshCounts } from './mesh-entry.ts';
+import { isJsonObject as isObject } from './setup-mesh.ts';
 
 export const DENSITY_STRIP_SCHEMA = 'rig-review-density-strip/1';
 /** At most this many values per strip (the card's N ≤ 5); at least two (one value is an Apply). */
@@ -21,7 +22,6 @@ export const densityPath = (field: DensityField): readonly string[] => (field ==
 
 export class DensityStripError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
 const invalid = (detail: string): never => { throw new DensityStripError('DENSITY_STRIP_REQUEST_INVALID', detail); };
-const isObject = (v: unknown): v is Record<string, JsonValue> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** The density field of an entry: `grid` for a lattice, `contour.spacing` for a contour; any other mode has none here. */
 export function densityField(entry: unknown, part: string): DensityField {

@@ -17,6 +17,7 @@ import {itemApplied} from '../src/applied-blocks.ts';
 import type {CropWorldMapping} from '../src/chest-regions.ts';
 import type {OverlayPoint,OverlayProject,OverlayRegion} from './rig-overlays.ts';
 import type {ClothStatusView,PatchJobView,RebuildRefusal} from './rebuild-client.ts';
+import { isObject } from '../src/setup-mesh.ts';
 
 export interface ClothPanelDeps {
  project:()=>OverlayProject|null;mapping:()=>CropWorldMapping;inspector:()=>string|undefined;
@@ -42,7 +43,6 @@ export interface ClothPanel {
  status(text:string,error:boolean):void;busy(value:boolean):void;
  restore():void;clear():void;sync():void;dispose():void;
 }
-const isObject=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 
 export function bindClothPanel(deps:ClothPanelDeps):ClothPanel {
  const state=node('cloth-panel-state'),toggle=node<HTMLButtonElement>('cloth-links'),picker=node<HTMLSelectElement>('cloth-tag'),declared=node<HTMLInputElement>('cloth-declared'),fields=node('cloth-fields'),pending=node('cloth-pending-list');

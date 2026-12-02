@@ -9,6 +9,8 @@
  * `rotate` on every link, link `i` at phase `phase + lag·i` and amplitude `amps[i]`, about 0 (`idleMotion`).
  */
 import { formatPointer, parsePointer, type JsonValue, type PatchOp } from './config-patch.ts';
+import { finite, isObject } from './setup-mesh.ts';
+import { same } from './value-checks.ts';
 
 /** rig-parts `SINGLE_PROPS` (`src/config.ts`). */
 export const SINGLE_PROPS = ['rotate', 'translatex', 'translatey', 'scalex', 'scaley', 'shearx', 'sheary'] as const;
@@ -44,8 +46,6 @@ export type IdleSourceResult = { available: true; source: IdleSource } | { avail
 export interface IdleEntry { key: string; origin: number | null; track: IdleTrack }
 export interface IdleState { entries: IdleEntry[]; blink: IdleBlink | null }
 
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const clone = <T>(v: T): T => structuredClone(v);
 const unavailable = (reason: string): IdleSourceResult => ({ available: false, reason: `IDLE_TRACKS_UNAVAILABLE: ${reason}` });
 
@@ -220,7 +220,6 @@ export function setBlink(state: IdleState, field: BlinkField, value: number): Id
 /** The order fields are diffed in (then any other key, sorted), so the same edit always gives the same ops. */
 const FIELD_ORDER = ['bone', 'prop', 'chain', 'amp', 'amps', 'period', 'phase', 'lag', 'base', 't', 'squash', 'brow_drop'];
 const keyOrder = (a: Record<string, unknown>, b: Record<string, unknown>) => { const all = [...new Set([...Object.keys(a), ...Object.keys(b)])]; return [...FIELD_ORDER.filter(k => all.includes(k)), ...all.filter(k => !FIELD_ORDER.includes(k)).sort()]; };
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 function diffObject(path: (string | number)[], before: Record<string, unknown>, after: Record<string, unknown>, ops: PatchOp[]): void {
   for (const k of keyOrder(before, after)) {
     const had = Object.hasOwn(before, k), has = Object.hasOwn(after, k), at = formatPointer([...path, k]);

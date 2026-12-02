@@ -19,16 +19,17 @@ import { CONFIG_PATCH_SCHEMA, parseConfigPatch, type ConfigPatch } from './confi
 import { parseBustSpec } from './chest-landmarks.ts';
 import { PRODUCER_DOCUMENTS, type ProducerDocument } from './producer-files.ts';
 import { MESH_EDIT_BASIS, MESH_EDIT_MAX_OPS, MESH_EDIT_SCHEMA } from './mesh-edit.ts';
-import { assertRetargetRecord, RETARGET_LINE_CODES, type MotionSummary, type RetargetLine, type RetargetRecord } from './retarget.ts';
-import { parseAnimationSourceOp, type AnimationSourceOp } from './animation-ops.ts';
+import { assertRetargetRecord, hex, RETARGET_LINE_CODES, type MotionSummary, type RetargetLine, type RetargetRecord } from './retarget.ts';
+import { MAX_ANIMATION_OPS, parseAnimationSourceOp, type AnimationSourceOp } from './animation-ops.ts';
+import { isObject } from './setup-mesh.ts';
 
-const APPLIED_REGIONS_SCHEMA = 'rig-review-applied/1';
+export const APPLIED_REGIONS_SCHEMA = 'rig-review-applied/1';
 export const APPLIED_PATCH_SCHEMA = 'rig-review-applied/2';
 export const APPLIED_DELTA_SCHEMA = 'rig-review-applied/3';
 export const APPLIED_RETARGET_SCHEMA = 'rig-review-applied/4';
 export const APPLIED_ANIMATION_SCHEMA = 'rig-review-applied/5';
 /** At most this many animation source ops are kept in a record. */
-export const MAX_ANIMATION_OPS = 200;
+export { MAX_ANIMATION_OPS } from './animation-ops.ts';
 /** At most this many retarget lines are kept in a record. */
 export const MAX_RETARGET_LINES = 200;
 export const CHECK_SUMMARY_SCHEMA = 'rig-review-check-summary/1';
@@ -191,8 +192,6 @@ const meshCounts = (v: unknown, field: string) => {
   if (![c.vertices, c.triangles, c.hull].every(n => Number.isSafeInteger(n) && (n as number) >= 0)) throw new Error(`${field}: vertices, triangles and hull are whole numbers`);
 };
 
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const hex = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const exact = (v: unknown, keys: string, field: string): Record<string, unknown> => {
   if (!isObject(v) || Object.keys(v).sort().join(',') !== keys.split(',').sort().join(',')) throw new Error(`${field}: expected exactly {${keys.split(',').join(', ')}}`);
   return v;

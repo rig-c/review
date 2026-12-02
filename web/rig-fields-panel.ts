@@ -10,6 +10,8 @@
 import {panelNode as node,panelMake as make} from './view-controls.ts';
 import {arcBound,dragRow,readingPair,fieldsApplyEnabled,fieldsDraftEdits,fieldsDraftText,INHERIT_MODES,rigFieldOps,rigFieldsSource,seedStill,setInherit,setRegion,setStill,setStop,setTurn,stillParts,stopArcs,turnDial,TURN_DIAL_RANGE,TURN_PREVIEW_LABEL,type FieldEdit,type RigFieldsSource,type RigPoint,type StillEntry} from '../src/rig-fields.ts';
 import type {JsonValue,PatchOp} from '../src/config-patch.ts';
+import {SVG} from './stage-pick.ts';
+import {svg} from './svg-elements.ts';
 
 type DialAdjust=((bones:{bone(name:string):{x:number}})=>void)|null;
 interface PaneBox {left:number;right:number;top:number;bottom:number}
@@ -55,8 +57,6 @@ export interface RigFieldsPanel {
  place():void;restore():void;clear():void;dispose():void;
 }
 
-const SVG='http://www.w3.org/2000/svg';
-const svg=<K extends keyof SVGElementTagNameMap>(tag:K,attrs:Record<string,string|number>):SVGElementTagNameMap[K]=>{const e=document.createElementNS(SVG,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));return e;};
 const shown=(v:JsonValue|undefined)=>v===undefined?'(absent)':typeof v==='string'?v:JSON.stringify(v);
 /** Arc radius on the stage, pane px. */
 const ARC_R=46;
@@ -174,7 +174,7 @@ export function bindRigFieldsPanel(deps:RigFieldsDeps):RigFieldsPanel {
  function render(){renderRegion();renderStill();renderStops();renderInherit();renderTurn();renderPending();renderLabel();place();}
 
  // ---- stage: the still row and the stop arcs ----
- const svgLayer=svg('svg',{class:'rig-fields-svg','aria-hidden':'true'});
+ const svgLayer=svg(SVG,'svg',{class:'rig-fields-svg','aria-hidden':'true'});
  function stillGeometry(){
   if(!source||!selStill)return null;const now=valueAt(`/motion/blink/still/${selStill}`,source.blink?.still?.[selStill] as JsonValue|undefined) as StillEntry|undefined;if(!now)return null;
   const eye=source.bones.find(b=>!b.chain&&b.name===source!.regions?.[selStill!]),box=deps.slotBox(selStill),cx=eye?.at?.[0]??0;
@@ -194,11 +194,11 @@ export function bindRigFieldsPanel(deps:RigFieldsDeps):RigFieldsPanel {
   stage.hidden=false;svgLayer.replaceChildren();
   const handles:HTMLButtonElement[]=[];
   const handle=(kind:'still'|'inward'|'outward',at:{x:number;y:number},label:string)=>{const h=make('button',{type:'button',className:`rig-fields-handle ${kind}`});h.dataset.kind=kind;h.setAttribute('aria-label',label);h.style.left=`${at.x}px`;h.style.top=`${at.y}px`;h.append(make('span',{textContent:label}));h.onpointerdown=event=>down(event,kind);handles.push(h);};
-  if(still){svgLayer.append(svg('line',{class:'rig-fields-still-line',x1:still.left,y1:still.y,x2:still.right,y2:still.y}));handle('still',{x:still.right,y:still.y},`${selStill} still row ${still.row}`);}
+  if(still){svgLayer.append(svg(SVG,'line',{class:'rig-fields-still-line',x1:still.left,y1:still.y,x2:still.right,y2:still.y}));handle('still',{x:still.right,y:still.y},`${selStill} still row ${still.row}`);}
   if(stop&&!('reason' in stop)){
    const {arcs,c}=stop;
-   svgLayer.append(svg('path',{class:'rig-fields-arc inward',d:arcPath(c,arcs.from,arcs.rest)}),svg('path',{class:'rig-fields-arc outward',d:arcPath(c,arcs.rest,arcs.to)}));
-   const r=onCircle(c,arcs.rest,ARC_R+14);svgLayer.append(svg('line',{class:'rig-fields-rest',x1:c.x,y1:c.y,x2:r.x,y2:r.y}));
+   svgLayer.append(svg(SVG,'path',{class:'rig-fields-arc inward',d:arcPath(c,arcs.from,arcs.rest)}),svg(SVG,'path',{class:'rig-fields-arc outward',d:arcPath(c,arcs.rest,arcs.to)}));
+   const r=onCircle(c,arcs.rest,ARC_R+14);svgLayer.append(svg(SVG,'line',{class:'rig-fields-rest',x1:c.x,y1:c.y,x2:r.x,y2:r.y}));
    handle('inward',onCircle(c,arcs.from),`inward ${Number((arcs.rest-arcs.from).toFixed(3))}°`);handle('outward',onCircle(c,arcs.to),`outward ${Number((arcs.to-arcs.rest).toFixed(3))}°`);
   }
   stage.replaceChildren(svgLayer,...handles);

@@ -10,7 +10,6 @@ import {MESH_DELTA_APPLIED_SOURCE,recordFor,type AnyJobView} from '../web/rebuil
  * designation reuses its build. Once per session the baseline (`src/baseline.ts`) rebuilds the whole rig from the
  * handoff and says whether it reproduces the inspected rig.
  */
-import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { copyFile, mkdir, readFile, readdir, realpath, rename, rm, writeFile, lstat } from 'node:fs/promises';
@@ -27,7 +26,7 @@ import { checkSummary, filesDiffText, MAX_ANIMATION_OPS, MAX_RETARGET_LINES, typ
 import { AnimationOpBuilder, animationOpsText, parseAnimationSourceOp, type AnimationSourceOp } from './animation-ops.ts';
 import { idleKeying, idleSource, type IdleStatus } from './idle-tracks.ts';
 import { CHEST_REGIONS_MAX } from './chest-regions.ts';
-import { bustMeshEntry, deriveBust, parseBustSpec, BustSpecError, type BustSpec } from './chest-landmarks.ts';
+import { bustMeshEntry, deriveBust, parseBustSpec, BustSpecError, GRID, type BustSpec } from './chest-landmarks.ts';
 import { modelMeshTriangles, remeshCounts, type RemeshCounts } from './mesh-entry.ts';
 import { patchRoute } from './retune-route.ts';
 import { producerHint } from './baseline-reach.ts';
@@ -38,15 +37,15 @@ import { CHECK_ENVIRONMENT_SINCE, parseSchedule, ScheduleError, scheduleText } f
 import { availableParallelism } from 'node:os';
 import { candidateRow, DENSITY_STRIP_SCHEMA, DensityStripError, stripLabels, stripPatches, stripShape, type DensityField, type StripRow } from './density-strip.ts';
 import { samplesClock } from './frame-clock.ts';
-import { cleanArgs, mapText, motionSummary, parseRetargetRequest, retargetArgs, retargetLines, retargetRecord, retargetRecordText, RetargetError, type MotionSummary, type RetargetLine, type RetargetRecord } from './retarget.ts';
+import { cleanArgs, mapText, motionSummary, parseRetargetRequest, retargetArgs, retargetLines, retargetRecord, retargetRecordText, RetargetError, sha256, type MotionSummary, type RetargetLine, type RetargetRecord } from './retarget.ts';
 import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
+import { exists } from './path-exists.ts';
 import type { JoinedProject } from './joined-project.ts';
 
 const REBUILD_SCHEMA = 'rig-review-rebuild/1';
-const MAX_REGIONS = CHEST_REGIONS_MAX, MAX_POINTS = 256, MAX_LINES = 4000, GRID = 256;
+const MAX_REGIONS = CHEST_REGIONS_MAX, MAX_POINTS = 256, MAX_LINES = 4000;
 
 export interface ProducerInputs { config: string; parts: string; rig: string; configText: string; configHash: string; handoff: HandoffRecord | null; requirements?: { source: string; sha256: string } }
-const sha256 = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 /** Without any handoff, Apply refuses by this name and says which flag declares one. */
 const modelingHandoffMissing = (reason: string | null) => `MODELING_HANDOFF_MISSING: no producer handoff — declare it with ${HANDOFF_DECLARATION}${reason ? ` (${reason})` : ''}`;
@@ -831,7 +830,6 @@ export interface DensityStripView {
 const baselineDir = (stateDir: string, key: string) => join(stateDir, 'baseline', key);
 
 const tool = (t: InstalledTool) => ({ package: t.package, version: t.version });
-async function exists(path: string): Promise<boolean> { try { await lstat(path); return true; } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false; throw e; } }
 
 type Resolved = Extract<ReturnType<typeof resolveProducer>, { ok: true }>;
 type PageEdges = CompileRequest['pageEdges'];

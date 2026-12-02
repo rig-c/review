@@ -5,7 +5,6 @@
  * applied-state diff reads) is compared with the inspected rig directory, file by file. Reproduced means the handoff is what the inspected rig was built from, so an op that
  * rebuilds the whole rig may run; otherwise the first differing path is named. Nothing is written into the package.
  */
-import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -16,6 +15,7 @@ import { firstRefusal, runTool, type InstalledTool } from './producer.ts';
 import { checkSummary, MAX_DIFF_PATHS, type CheckSummary, type FilesDiff } from './applied-context.ts';
 import { jsonDiff } from './config-patch.ts';
 import { baselineReach, reachOps, type BaselineReach } from './baseline-reach.ts';
+import { sha256 } from './retarget.ts';
 
 const BASELINE_SCHEMA = 'rig-review-baseline/1';
 type BaselineStatus = 'running' | 'reproduced' | 'not-reproduced' | 'refused' | 'failed';
@@ -30,7 +30,6 @@ export interface BaselineResult {
   reach?: BaselineReach | null;
   line: string; exitCode: number | null; wallMs: number | null;
 }
-const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const RIG_RUN_RECEIPT = 'run.json';
 const RUN_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 async function present(path: string): Promise<boolean> { try { await lstat(path); return true; } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false; throw e; } }

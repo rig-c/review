@@ -1,5 +1,4 @@
 /** Browser-free host for the published player. No posing or raster math lives here. */
-import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,11 +12,10 @@ import { toolVersions } from './versions.ts';
 
 export interface StripTools { ffmpeg?:string; ffprobe?:string }
 import {nearestReferenceFrame} from './reference-frames.ts';
-import {probeReference} from './probe-reference.ts';
+import {command, fail, probeReference} from './probe-reference.ts';
 export {nearestReferenceFrame} from './reference-frames.ts';
 type NativeCanvas=typeof import('@napi-rs/canvas');
 interface OpenRig {id:StripSide;assets:ModelAssets;player:RigPlayer;renderer:CanvasRenderer;clock:StripRenderInput['rigs'][number]['clock']}
-function fail(code:string,text:string):never {throw new Error(`${code}: ${text}`);}
 let hostQueue=Promise.resolve();
 
 // @napi-rs/canvas does not resolve CSS generic families: `monospace`, `sans-serif`
@@ -38,14 +36,6 @@ function requireStripFonts(native:NativeCanvas):void {
   if(missing.length)fail('STRIP_FONT',`no listed ${missing.join(' or ')} family is installed; mono needs one of ${cssFamilies(STRIP_MONO_FAMILIES)}, sans one of ${cssFamilies(STRIP_SANS_FAMILIES)}; the strip never draws in an unlisted fallback`);
 }
 
-function command(binary:string,args:string[],kind:string):Promise<Buffer>{
-  return new Promise((resolveCommand,reject)=>{
-    execFile(binary,args,{encoding:'buffer',timeout:60000,maxBuffer:32*1024*1024,windowsHide:true},(error,stdout,stderr)=>{
-      if(error){reject(new Error(`STRIP_${kind}: ${binary}: ${error.message}; ${stderr.toString('utf8').slice(0,1200)}`));return;}
-      resolveCommand(stdout);
-    });
-  });
-}
 export async function referenceFramePng(path:string,index:number,binary:string,width:number,height:number):Promise<Buffer>{
   // Downsize before native image decode; output cells must not retain hundreds
   // of full-resolution source rasters merely because the video was 4K.

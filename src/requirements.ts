@@ -10,6 +10,8 @@
  * (`may_fold`) — the envelope carries `spec`, `fps` and `requirements` only.
  */
 import { firstRefusal } from './producer.ts';
+import { finite } from './setup-mesh.ts';
+import { isRecord } from './checkpoint-evidence-packet.ts';
 
 const REQUIREMENTS_SPEC = 'spine-parts-requirements/1';
 export const REQUIREMENTS_RUN_SCHEMA = 'rig-review-requirements/1';
@@ -64,8 +66,6 @@ export function requirementEntry(r: Requirement): Record<string, unknown> {
 
 export class RequirementsError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
 const bad = (detail: string): never => { throw new RequirementsError('REQUIREMENTS_REQUEST_INVALID', detail); };
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const KEY = /^[a-z][a-z_]{0,31}$/;
 const TEXT = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 200 && !/[\u0000-\u001f]/.test(v);
 
