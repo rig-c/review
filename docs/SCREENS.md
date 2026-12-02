@@ -105,8 +105,8 @@ act bar, not another mode switch.
   Parts' native image scale remains distinct from compiled-rig Fit-relative scale.
 - Setup Difference inspects original versus subject pixels in the main view.
   It does not create a sidebar evidence panel or grant compiler acceptance.
-- Compare retains reference/A/B inspection and its existing camera/layout path;
-  the parked card D does not authorize replacing it.
+- Compare inspects Reference, Build A and Build B side by side on this shared viewport (#1363);
+  the parked card D does not authorize replacing A/B comparison.
 
 #### C5b View control set
 
@@ -124,8 +124,8 @@ act bar, not another mode switch.
   Difference can also compare with that draft.
 - Overlay is a secondary-toolbar control, not another menu group. Do not restore
   the superseded grouped Part/Overlay/Atlas menu.
-- Compare keeps its existing **Side by side · Reference · Build A · Build B**
-  menu and legacy controls. It is not a Difference mode or an approved migration.
+- Compare uses the shared control set with **Side by side** in View switch (#1363).
+  It is not a Difference mode or an approved Difference migration.
 
 ### C6 Bottom panel
 
@@ -145,12 +145,15 @@ act bar, not another mode switch.
   with the missing-rig reason. With no controller block left, the panel collapses
   to nothing and the main view takes the height (#1041).
 - Reuse `mountRigInspector`, `bindInspectorBlocks` and `mountBottomPanel` in
-  `inspector-blocks.ts`. On the single review page the bottom rows carry no
-  Comments or Question selection; both live in the communication panel (C7).
+  `inspector-blocks.ts`. On a pair, **Compare** mode shows `#inspector-compare`
+  (pair provenance, synchronization trace, frame-strip export and feedback list)
+  in this same bottom panel (#1363). The bottom rows carry no Comments or Question
+  selection; both live in the communication panel (C7).
 - **Historical:** old parts Issues/Producer flags tabs, bottom
   Setup/Animate/Write review mode tabs, the visible bottom **Comments (n)** tab
-  (#741, removed by #835) and the proposed Compare tab replacement are
-  superseded. Compare's existing View/Rig/Playback/Feedback sections are retained.
+  (#741, removed by #835), Compare's former View/Rig/Playback/Feedback sections
+  (removed in #1363) and the proposed Compare tab replacement are
+  superseded.
 
 ### C7 Side panel (right)
 
@@ -197,12 +200,13 @@ instrument is not the removed parts numbers panel.
 Survey answers are distinct from feedback comments. Preserve interview choices,
 inline Other text and per-question notes through the existing answer contract.
 
-- **Shipped:** #754 hosts the existing record interview answer forms on the
-  inspection screen, in the right communication panel since #1041. It reuses the current forms rather than replacing
-  their answer contract.
-- **Planned:** B (#722) is the remaining interview-modal work. Existing
-  `interview-panel.ts` is the component to extend; no new interview page, image
-  viewport or question renderer is authorized by this document.
+- **Historical (until 5.0.0):** #754 hosted the record interview answer forms on
+  the inspection screen (in the right communication panel from #1041 until #1251
+  and #1328 retired the answer forms and interview panel). Option-set
+  pictures now render in the shared main view and receive feedback through
+  Comments and **Send comments** (#1230, #1247); questions and answers go through
+  chat and Create's CLI, while historical interview records and acts remain
+  readable to agents and the CLI.
 
 ### C10 Act bar
 
@@ -238,7 +242,8 @@ source hash. Status is not another feedback input or approval action.
 
 Animate retains its existing transport and timeline. Time navigation does not
 write motion; typed keyed edits go through the installed producer's scratch
-build path. Compare retains its existing playback controls.
+build path. Compare drives both builds from the shared reference video playhead,
+adding a seconds seek to the transport and a Review frame row below it (#1363).
 
 ### C13 Read-only context blocks
 
@@ -254,9 +259,9 @@ These are subjects and hosts of the existing tool, not designs for new screens.
 | --- | --- | --- |
 | Rig package, including hosted rig | Shipped | Header Setup/Animate; shared rig/reference view; mode blocks + Comments; act bar |
 | Parts package, including hosted parts | Shipped (#745, #749; comment-only #1314, #1321, superseding #751 comments verdict) | Same Setup workspace and parts list; original follows selection; **Send comments** in act row |
-| Two builds and a reference | Shipped, unchanged | Header Compare; existing A/B host and controls; card D PARKED |
+| Two builds and a reference | Shipped (#1363) | Shared workspace with Reference, Build A and Build B on one playhead; header Compare/Setup/Animate; card D PARKED |
 | Record publications (plan, option-set, checkpoint evidence) | Shipped hosting (#754; checkpoint, signoff and interview forms removed before 5.0.0 in #1246, #1251, #1252) | Existing screen with Comments in the right panel and **Send comments** in the act row; no model fabricated for a record without a picture |
-| Remaining interview-modal work | Planned B (#722) | Extend existing interview component |
+| Interview surfaces | Superseded in 5.0.0 (#1251, #1328; replaces B, #722) | Option-set pictures in the shared main view; Comments and **Send comments** in the act row |
 | Remaining record-modal feedback cleanup | Planned C (#715) | Move existing memo feedback to Comments without changing contracts |
 | Legacy job-window owner surfaces | #756 shipped in [2.13.0](../CHANGELOG.md#2130); remainder removed in [4.0.0](../CHANGELOG.md#400) | Existing shared inspection and record-dialog homes |
 | Hub and owner workspace | F (#734) shipped in [2.13.0](../CHANGELOG.md#2130); hub removed in [4.0.0](../CHANGELOG.md#400) | The single entry shows owner targets as tabs (#1363) |
@@ -275,17 +280,17 @@ shared screen), #749 (selection-following reference), #751 (comments verdict),
 Only the following work remains planned here; this list establishes no new order
 or ownership beyond the existing cards:
 
-- B (#722): remaining interview-modal work.
 - C (#715): remaining record-modal work, including memo feedback to Comments.
 - #743: in-place update when the agent publishes a new result, keeping the
   selection, camera and time, and the act bar's status text after submit.
 - #725: a joined Create project opens at its current stage, including an
   interview-stage project with no build yet.
 
+B (#722): superseded in 5.0.0 (#1251 in 4.22.0, #1328 in 5.0.0), which retired the interview answer forms and panel.
 F (#734): hub/owner single-entry adoption shipped in [2.13.0](../CHANGELOG.md#2130); hub removed in [4.0.0](../CHANGELOG.md#400).
 #756: shipped in [2.13.0](../CHANGELOG.md#2130); remaining job window removed in [4.0.0](../CHANGELOG.md#400).
 
-Card D is **PARKED**. Compare remains A/B with a reference. Difference is already
-shipped in Setup; neither a Compare-to-diff conversion nor a Compare migration
-is planned. UI follow-ups still need the owner's layout and working-screen
+Card D is **PARKED**. Compare remains A/B with a reference on the shared
+workspace (#1363), and Difference is already shipped in Setup; a Compare-to-diff
+conversion is not planned. UI follow-ups still need the owner's layout and working-screen
 rulings. Public-contract changes still require the existing HQ approval boundary.
