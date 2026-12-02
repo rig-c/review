@@ -1255,6 +1255,7 @@ export const koCatalog: Readonly<Record<string, string>> = {
   "Not found": "찾을 수 없음",
   "Not in the config (the producer default applies)": "설정에 없음 (프로듀서 기본값 적용)",
   "inspect": "검사",
+  " · inspect · F{0} · {1} s": " · 검사 · F{0} · {1} s",
   "Not rendered": "렌더링되지 않음",
   "Not rendered · held": "렌더링되지 않음 · 유지됨",
   "Not submitted": "제출되지 않음",

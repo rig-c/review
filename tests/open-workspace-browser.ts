@@ -11,7 +11,7 @@ import {launchCdpSession, type InputCdpSession} from './parts-explorer-browser.t
 import {jobInputHashes} from './helpers/job-api-fixture.ts';
 import {PROBE_MP4_BASE64} from './compare-mode-browser.ts';
 import {parseWorkspaceRecord, readPrivate} from '../src/open-workspace-state.ts';
-import type {CompareBinding} from '../src/compare.ts';
+import type {CompareBinding, CompareResponse} from '../src/compare.ts';
 
 const foreground = Bun.argv.includes('--foreground');
 const singleEntry = Bun.argv.includes('--single-entry');
@@ -626,8 +626,15 @@ try {
   await record('compare-render-observations', renderObservations);
   const pair = await inside<{binding: CompareBinding; reference: unknown; trace: unknown}>(0,
     `({binding:JSON.parse(document.querySelector('#inspector-compare #provenance-full').textContent),reference:{readyState:document.querySelector('#reference-video').readyState,width:document.querySelector('#reference-video').videoWidth,height:document.querySelector('#reference-video').videoHeight,time:document.querySelector('#reference-video').currentTime},trace:JSON.parse(document.querySelector('#trace').textContent)})`);
+  const admitted = await inside<CompareResponse>(0, `(async()=>{
+    const response=await window.fetch(new URL('api/compare',window.location.href));
+    if(!response.ok)throw Error('Bound Compare metadata HTTP '+response.status);
+    return response.json();
+  })()`);
+  assert.deepEqual(pair.binding, admitted.binding, 'Compare provenance matches the bound API response');
   assert.equal(pair.binding.animation, 'pair-inspect');
   const [hashesA, hashesB] = before;
+  assert.notEqual(hashesA['build/skeleton.model.json'], hashesB['build/skeleton.model.json'], 'fixture has independently identifiable rigs');
   assert.equal(pair.binding.a.reviewedSource.rig?.sha256, hashesA['build/skeleton.model.json']);
   assert.equal(pair.binding.b.reviewedSource.rig?.sha256, hashesB['build/skeleton.model.json']);
   assert.equal(pair.binding.reference.sha256, hashesA['browser-reference.mp4']);
@@ -661,8 +668,15 @@ try {
   const buildBLabel = await inside<string>(0, `document.querySelector('#b-label').innerText`);
   assert.ok(buildBLabel.includes(` · ${localized('inspect')} · F`), 'Animate shows the localized Build B inspection label');
   assert.match(buildBLabel, / · F[0-9—]+ · [\d.]+ s$/, 'Build B label includes frame readback and time');
-  assert.match(await inside<string>(0, `document.querySelector('#inspector-compare #provenance-brief').textContent`), /\bB\b.*synthetic-2/,
-    'Compare provenance shows the existing Build B revision');
+  const provenanceRows = await inside<string[]>(0,
+    `[...document.querySelectorAll('#inspector-compare #provenance-brief > p')].map(row=>row.textContent)`);
+  for (const [index, side] of (['a', 'b'] as const).entries()) {
+    const {packageRevision, rig, motion} = admitted.binding[side].reviewedSource;
+    const expected = localized('{0} · {1} / rig {2} / motion {3}').replace('{0}', side.toUpperCase())
+      .replace('{1}', packageRevision).replace('{2}', rig!.sha256.slice(0, 12))
+      .replace('{3}', motion?.sha256.slice(0, 12) ?? localized('Not supplied'));
+    assert.equal(provenanceRows[index], expected, `Compare shows Build ${side.toUpperCase()} revision and hashes from its bound metadata`);
+  }
   await inside(0, `new Promise(resolve=>window.requestAnimationFrame(()=>window.requestAnimationFrame(resolve)))`);
   const compareStatus = await page.evaluate<{
     frameStatusVisible: boolean; frameMessage: string; outerMessage: string; retiredFooters: number;

@@ -379,7 +379,9 @@ test('#496 one framing box encloses declared stage and initial drawn bounds in r
 async function singleControlReadbackHarness(h:ReturnType<typeof rigFramingHarness>) {
  const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
  const start=source.indexOf('function controlState()'),end=source.indexOf('async function inspectControlTime(',start);
+ const sharedStart=source.indexOf('function applyControlLayers('),sharedEnd=source.indexOf('function pairControlState()',sharedStart);
  expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start);
+ expect(sharedStart).toBeGreaterThan(0);expect(sharedEnd).toBeGreaterThan(sharedStart);
  const script=`function open(viewport,source){
   const {player,assets}=source,{paneFrame,updateCamera,fitActiveCamera,fitCamera,setCameraSync,numericView}=viewport;
   const parts=null,appearance=null,referenceSize=null,animation='idle',time=.25,duration=1,playing=false,video=null,persistence=null;
@@ -387,6 +389,7 @@ async function singleControlReadbackHarness(h:ReturnType<typeof rigFramingHarnes
   let seekingControl=false;
   const el=()=>({dataset:{orientation:'horizontal'}}),canRepeatIdle=()=>false,localDraft=()=>false;
   const layoutEligibility=()=>null,controlComparison=()=>({});
+  ${source.slice(sharedStart,sharedEnd)}
   ${source.slice(start,end)}
   return {observe:controlState,apply:command=>applyControl(command,new AbortController().signal)};
  }`;

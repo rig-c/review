@@ -23,13 +23,25 @@ test('fractionally placed viewport crop matches actual page device pixels withou
  }
 });
 for(const mode of ['compare','main'])test(`${mode} comment hold preserves the already displayed pose and overlays without replaying a paused inspection`,async()=>{
- const source=readFileSync(new URL(`../web/${mode}.ts`,import.meta.url),'utf8'),body=source.match(/pause:async\(\)=>\{(.*?)\},\s*bookmark:/s)?.[1];expect(body).toBeDefined();
+ const source=readFileSync(new URL('../web/main.ts',import.meta.url),'utf8');
+ const adapter=source.indexOf(mode==='compare'?'function bindPairComments()':'function setupComments()');
+ expect(adapter).toBeGreaterThanOrEqual(0);
+ const body=source.slice(adapter).match(/pause:async\(\)=>\{(.*?)\},\s*bookmark:/s)?.[1];expect(body).toBeDefined();
+ let transportPause:((context:object)=>(settle:boolean)=>Promise<void>)|undefined;
+ if(mode==='compare'){
+  const transport=readFileSync(new URL('../web/pair-transport.ts',import.meta.url),'utf8');
+  const start=transport.indexOf('async function hold('),end=transport.indexOf('function initialize(',start);
+  if(start<0||end<=start)throw new Error('Missing ordered transport hold slice');
+  const code=new Bun.Transpiler({loader:'ts'}).transformSync(transport.slice(start,end));
+  transportPause=new Function('context',`with(context){${code};return hold;}`) as typeof transportPause;
+ }
  for(const running of [false,true])for(const authored of mode==='main'?[false,true]:[false]){
   let drawnBoneY=40,held=false;const camera={x:2,y:3,zoom:1.5};
-  const context:any={idleHeld:false,seekingControl:false,playing:running,time:.5,trace:{reference:.5},lastPresented:{time:.5},video:{paused:!running,readyState:4},player:{time:.5}};
+  const context:any={idleHeld:false,seekingControl:false,loopRestarting:false,seeking:false,playing:running,time:.5,trace:{reference:.5},lastPresented:{time:.5},video:{paused:!running,readyState:4},player:{time:.5}};
   context.stop=context.pause=()=>{context.video.paused=true;context.playing=false;};
   context.heldSceneCamera=()=>authored?{}:null;
   context.seekTo=context.inspectControlTime=async()=>{drawnBoneY+=10;};
+  if(transportPause)context.transport={pause:transportPause(context)};
   context.turnPad={snapshot:()=>({held,values:{yaw:7.25}}),restore:(snapshot:any,redraw=true)=>{held=snapshot.held;if(redraw)drawnBoneY+=10;}};
   const hold=new Function('context',`with(context){return async()=>{${body}}}`)(context);await hold();
   expect(context.video.paused).toBe(true);expect(held).toBe(true);expect(camera).toEqual({x:2,y:3,zoom:1.5});

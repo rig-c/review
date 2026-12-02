@@ -85,12 +85,18 @@ test('Change 1, 2, 3, 4: the shared stylesheet enforces fixed tools, scrolling l
 
 test('Change 2: ordered rigs register side-specific thumbnails through the shared parts explorer', async () => {
   const main = readFileSync(new URL('../web/main.ts', import.meta.url), 'utf8');
-  const start = main.indexOf('async function loadOrderedRig('), end = main.indexOf('function presentOrderedPose(', start);
-  expect(start).toBeGreaterThan(-1);
-  expect(end).toBeGreaterThan(start);
-  const load = main.slice(start, end);
+  const catalogStart = main.indexOf('function releasePairThumbnails(');
+  const loadStart = main.indexOf('async function loadOrderedRig(', catalogStart);
+  const swapStart = main.indexOf('async function swapOrderedRig(', loadStart);
+  const end = main.indexOf('function presentOrderedPose(', swapStart);
+  expect(catalogStart).toBeGreaterThan(-1);
+  expect(loadStart).toBeGreaterThan(catalogStart);
+  expect(swapStart).toBeGreaterThan(loadStart);
+  expect(end).toBeGreaterThan(swapStart);
+  const load = main.slice(loadStart, swapStart), swap = main.slice(swapStart, end);
   expect(load).toContain('loadPartModel(url,hash,value.feedbackCatalog.slots??[],inputs.fetch)');
-  expect(load).toContain('parts?.register(side,catalog.value.entries,rig,new PartThumbnails(pageRegionTable(catalog.value.model),loaded.pageImages))');
+  expect(load).toContain("setPairPartCatalog(side,rig,loaded,catalog.status==='fulfilled'?catalog.value:{error:catalog.reason})");
+  expect(swap).toContain('setPairPartCatalog(side,rig,loaded,catalog)');
 
   const draws: Array<{ image: unknown; args: number[] }> = [];
   class DetailNode {
@@ -258,8 +264,10 @@ test('Change 2: ordered rigs register side-specific thumbnails through the share
 
     const fakeImageA = { tag: 'img-a' } as unknown as CanvasImageSource;
     const fakeImageB = { tag: 'img-b' } as unknown as CanvasImageSource;
-    const thumbsA = new PartThumbnails(pageRegionTable(modelA), new Map([['a-page.png', fakeImageA]]));
-    const thumbsB = new PartThumbnails(pageRegionTable(modelB), new Map([['b-page.png', fakeImageB]]));
+    const pairThumbnails: Partial<Record<'a' | 'b', PartThumbnails>> = {};
+    const catalogCode = new Bun.Transpiler({loader: 'ts'}).transformSync(main.slice(catalogStart, loadStart));
+    const {setPairPartCatalog, releasePairThumbnails} = new Function('parts', 'pairThumbnails', 'PartThumbnails', 'pageRegionTable',
+      catalogCode + ';return {setPairPartCatalog, releasePairThumbnails};')(explorer, pairThumbnails, PartThumbnails, pageRegionTable);
 
     const makePlayer = (pageName: string): PartPlayer => {
       const frame: PosedFrame = {
@@ -300,8 +308,8 @@ test('Change 2: ordered rigs register side-specific thumbnails through the share
       };
     };
 
-    explorer.register('a', entriesA, makePlayer('a-page.png'), thumbsA);
-    explorer.register('b', entriesB, makePlayer('b-page.png'), thumbsB);
+    setPairPartCatalog('a', makePlayer('a-page.png'), {pageImages: new Map([['a-page.png', fakeImageA]])}, {model: modelA, entries: entriesA});
+    setPairPartCatalog('b', makePlayer('b-page.png'), {pageImages: new Map([['b-page.png', fakeImageB]])}, {model: modelB, entries: entriesB});
     explorer.present('a');
     explorer.present('b');
 
@@ -335,8 +343,8 @@ test('Change 2: ordered rigs register side-specific thumbnails through the share
     expect(bFallback.querySelector('.part-thumb')?.textContent).toBe('◇');
     expect(bFallback.title).toContain('type icon: no active attachment (timeline-null)');
 
-    thumbsA.dispose();
-    thumbsB.dispose();
+    releasePairThumbnails('a');
+    releasePairThumbnails('b');
   } finally {
     if (oldDoc) Object.defineProperty(globalThis, 'document', oldDoc);
     else Reflect.deleteProperty(globalThis, 'document');

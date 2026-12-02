@@ -105,6 +105,7 @@ const paired=screenRoot.dataset.reviewScreen==='compare';
 let editSide:PairSide='a',editRevision=0;
 const editContext=paired?()=>editRevision:undefined;
 const pairPlayers:Partial<Record<PairSide,RigPlayer>>={},pairAssets:Partial<Record<PairSide,ModelAssets>>={};
+const pairThumbnails:Partial<Record<PairSide,PartThumbnails>>={};
 const pairScales:Record<PairSide,number>={a:1,b:1};
 const pairOverlays:Partial<Record<PairSide,RigOverlays>>={};
 let pairData:CompareResponse|null=null,pairTransport:ReturnType<typeof bindPairTransport>|null=null,pairReview:ReturnType<typeof bindPairReview>|null=null;
@@ -191,7 +192,7 @@ rigInspector.act.hidden=!paired;
 if(paired){
  const act=rigInspector.act.querySelector<HTMLElement>('.review-dialog-actions')!;
  for(const child of Array.from(act.children))if(!['review-message','review-draft-recovery','review-draft-state'].includes(child.id))(child as HTMLElement).hidden=true;
- for(const id of ['provenance-full','strip-scope','strip-format','strip-export','strip-status','strip-panel','feedback-warnings','feedback-applied-check'])document.getElementById(id)?.remove();
+ for(const id of ['provenance-full','feedback-warnings','feedback-applied-check'])document.getElementById(id)?.remove();
  app.querySelector('.stage-footer')?.remove();
  for(const selector of ['.review-summary','#checkpoint-detail','#correction-controls','#proposal-boundary','#frame-controls']){
   app.querySelector<HTMLElement>(selector)?.setAttribute('hidden','');
@@ -200,7 +201,7 @@ if(paired){
  for(const id of ['animation-select','frame-label','frame-number','frame-jump','frame-scrub','package-context','block-tab-report-panel']){
   app.querySelector<HTMLElement>('#'+id)?.setAttribute('hidden','');
  }
- mountPairReview(el('inspector-compare'),act,app.querySelector('.view-region-body')!,el('transport'),app.querySelector('.status-readouts')!);
+ mountPairReview(el('inspector-compare'),act,app.querySelector('.view-region-body')!,el('transport'),app.querySelector('.status-readouts')!,el('strip-panel'));
 }
 const rigAsk=panelMake('button',{className:'workspace-act-ask',id:'workspace-pending-ask',hidden:true});rigAsk.type='button';
 const askHeadline=panelMake('span',{id:'workspace-ask-headline',className:'workspace-act-ask',hidden:true});
@@ -382,10 +383,16 @@ let idlePanel:IdlePanel|null=null;
 /** Setup · Rig fields (#110): the panel; its turn dial and the idle preview share `player.adjust` (both run, idle first). */
 let rigFieldsPanel:RigFieldsPanel|null=null,idleAdjust:BoneAdjust|null=null,dialAdjust:BoneAdjust|null=null;
 let turnPad:TurnPad|null=null,turnAdjust:BoneAdjust|null=null,animAdjust:BoneAdjust|null=null,inDrawRig=false;
-function setAdjust():void {
+function setAdjust(reposeHeld=false):void {
  if(!player||switchingSide)return;
  player.adjust=composeStageAdjust(idleAdjust,dialAdjust,turnAdjust,animAdjust);
- if(paired){if(!pairTransport?.playing){player.draw();parts?.present(toolSide());redrawOverlay(true);}return;}
+ if(paired){
+  if(!pairTransport?.playing){
+   if(reposeHeld&&player.current)player.seek(player.time);
+   player.draw();parts?.present(toolSide());redrawOverlay(true);
+  }
+  return;
+ }
  if(!playing&&!inDrawRig)drawRig(()=>drawPlayer(player!));
 }
 /** #106: the Setup Mesh panel, and the overlay's last snapshot (bar 1 reads its per-slot triangle count). */
@@ -2559,7 +2566,10 @@ function disposeScreen():void {checkpointPair?.release();releaseInterview?.();re
  comments?.dispose();partsSubject?.dispose();turnPad?.dispose();inspectorBlocks?.dispose();inspectorTabs?.dispose();
  workspace?.dispose();controlDispose?.();appearance?.dispose();rigInspector.actBar.dispose();shell.dispose();
  viewDisposers.forEach(dispose=>dispose());handoffRefresh.cancel();
- if(paired){for(const side of ['a','b'] as const){pairOverlays[side]?.dispose();pairPlayers[side]?.dispose();pairAssets[side]?.dispose();}}else{overlays?.dispose();player?.dispose();assets?.dispose();}
+ if(paired){
+  for(const side of ['a','b'] as const){releasePairThumbnails(side);pairOverlays[side]?.dispose();pairPlayers[side]?.dispose();pairAssets[side]?.dispose();}
+  parts=null;
+ }else{overlays?.dispose();player?.dispose();assets?.dispose();}
 }
 window.addEventListener('pagehide',disposeScreen,{once:true,signal:lifecycle.signal});
 /** Old feedback bookmarks keep their inspection mode; only an explicit reveal opens the act. */
@@ -2639,12 +2649,7 @@ function controlState():ControlInspection {
  return {part:parts?.value()??null,partGeneration:parts?.observation()?.generation??null,view:numericView(),theme:appearance?.get()??'system',layout:'auto',effectiveLayout:el('stage-layout').dataset.orientation==='vertical'?'column':'row',cameras:{rig:{zoom:player?viewport.state.zoom:1,pan:{x:center&&viewport.state.cameraCenter?(center.x-viewport.state.cameraCenter.x)*viewport.state.rigScale:0,y:center&&viewport.state.cameraCenter?(viewport.state.cameraCenter.y-center.y)*viewport.state.rigScale:0}},reference:{zoom:referenceSize?viewport.state.referenceZoom:1,pan:{x:referenceSize&&viewport.state.referenceCenter?(referenceSize.width/2-viewport.state.referenceCenter.x)*viewport.state.referenceScale:0,y:referenceSize&&viewport.state.referenceCenter?(referenceSize.height/2-viewport.state.referenceCenter.y)*viewport.state.referenceScale:0}}},animation:animation||null,time,playing,loop:canRepeatIdle()?'idle':'off',layers:{images:!!player&&layers.images,meshes:!!player&&layers.mesh,bones:!!player&&layers.bones},ready:!!data,seeking:seekingControl||!!video?.seeking||!!persistence?.restoring(),dirty:localDraft(),busy:saving||stripBusy||!!persistence?.restoring(),feedbackEligible:!persistence?.restoring(),comparison:controlComparison(layoutEligibility()),capabilities:{camera:!!player,referenceCamera:!!referenceSize,animation:!!player,time:duration>0,playback:duration>0,layers:{images:!!player,meshes:!!player,bones:!!player}}};
 }
 async function applyControl(command:ControlCommand,signal:AbortSignal):Promise<void> {
- if(signal.aborted)throw new Error('CONTROL_SUPERSEDED');
- if(['animation','time','playback'].includes(command.type)&&(localDraft()||saving||stripBusy))throw new Error('CONTROL_DRAFT_BUSY: preserve review draft');
- if(command.type==='theme'){appearance?.set(command.value);return;}
- if(command.type==='layout'){fitCamera();return;}
- if(command.type==='camera-sync'){setCameraSync(command.value);return;}
- if(command.type==='layers'){if(!player)throw new Error('CONTROL_LAYERS_UNAVAILABLE');Object.assign(layers,{images:command.images,mesh:command.meshes,bones:command.bones});input('layer-images').checked=layers.images;input('layer-mesh').checked=layers.mesh;input('layer-bones').checked=layers.bones;redrawOverlay(false);return;}
+ if(dispatchSharedControl(command,signal,()=>localDraft()||saving||stripBusy,!!player))return;
  if(command.type==='camera'||command.type==='fit'){
   const target=command.target;if(target!=='rig'&&target!=='reference')throw new Error('CONTROL_CAMERA_MODE: single review has no A/B panes');
   const frame=paneFrame(target);if(!frame)throw new Error('CONTROL_CAMERA_UNAVAILABLE');
@@ -4131,7 +4136,10 @@ async function loadPairRebuildStatus(side:PairSide):Promise<RebuildStatusView|nu
   else if(sideBuilds[side])sideBuilds[side]!.rebuildStatus=status;
   return status;
  }catch(error){
-  if(side===editSide){const reason=`REBUILD_STATUS_UNAVAILABLE: ${errorText(error)}`;chestEditor?.notify(reason,true);animationPanel?.loadSource(null,reason);}
+  if(side===editSide){
+   rebuildStatus=null;
+   const reason=`REBUILD_STATUS_UNAVAILABLE: ${errorText(error)}`;chestEditor?.notify(reason,true);animationPanel?.loadSource(null,reason);
+  }else if(sideBuilds[side])sideBuilds[side]!.rebuildStatus=null;
   return null;
  }
 }
@@ -4241,7 +4249,8 @@ function setEditSide(next:PairSide):void {
  }finally{switchingSide=false;}
  parts?.setVisibleSide(pairMode()==='compare'?null:next);
  if(oldPlayer?.current&&!pairTransport?.playing){oldPlayer.seek(pairTransport?.time??time);oldPlayer.draw();parts?.present(previous);}
- setAdjust();redrawOverlay(true);pairJobsUI.enter(next);persistence?.save();
+ applyEnvironment();
+ setAdjust(pairMode()!=='compare'&&environmentApplied());redrawOverlay(true);pairJobsUI.enter(next);persistence?.save();
 }
 let pairGesture:number|null=null;
 function bindPairFocus():void {
@@ -4287,11 +4296,15 @@ function pairPaneLabels(trace:CompareTrace|null):void {
  reference.textContent=pairData.reference.name+(trace?` · ${trace.reference.toFixed(3)} s`:'');
  for(const side of ['a','b'] as const){
   const label=el(side+'-label'),frame=pairTransport?.frame(side)??null;
-  if(!label.firstElementChild)label.replaceChildren(
-   panelMake('span',{translate:false},pairData[side].manifest.title),panelMake('span'));
+  if(!label.firstElementChild){
+   // The title and numeric suffix are verbatim. Translate only the bounded readout below.
+   label.setAttribute('translate','no');
+   label.replaceChildren(panelMake('span',{},pairData[side].manifest.title),panelMake('span'));
+  }
   const detail=label.lastElementChild as HTMLSpanElement;
   detail.hidden=!trace;
-  setSourceText(detail,trace?` · ${tr('inspect')} · F${frame??'—'} · ${trace[side].toFixed(3)} s`:'');
+  const readout=trace?t(' · inspect · F{0} · {1} s',[frame??'—',trace[side].toFixed(3)]):'';
+  if(detail.textContent!==readout)detail.textContent=readout;
   label.title=label.textContent??'';
  }
 }
@@ -4303,6 +4316,18 @@ function redrawOtherSide(fresh:boolean):void {
  if(fresh)overlay.refresh({player:rig,frame:parts?.frame(side),selectedSlot:parts?.value()?.side===side?parts.value()?.slot:null,
   bones:(pairData[side].feedbackCatalog.bones??[]).map(name=>({name})),project,settings:layers});
  else overlay.redraw({project,settings:layers});
+}
+function releasePairThumbnails(side:PairSide):void {
+ pairThumbnails[side]?.dispose();
+ delete pairThumbnails[side];
+}
+function setPairPartCatalog(side:PairSide,rig:RigPlayer,loaded:ModelAssets,catalog:Awaited<ReturnType<typeof loadPartModel>>|{error:unknown}):void {
+ releasePairThumbnails(side);
+ if(!parts)return;
+ if('error' in catalog){parts.refuseCatalog(side,catalog.error);return;}
+ const thumbnails=new PartThumbnails(pageRegionTable(catalog.model),loaded.pageImages);
+ pairThumbnails[side]=thumbnails;
+ parts.register(side,catalog.entries,rig,thumbnails);
 }
 async function loadOrderedRig(side:PairSide,value:CompareSide):Promise<number> {
  const prefix=access.route(value.assetsBase),hash=value.reviewedSource.rig?.sha256,model=value.manifest.model;
@@ -4317,10 +4342,11 @@ async function loadOrderedRig(side:PairSide,value:CompareSide):Promise<number> {
   loadPartModel(url,hash,value.feedbackCatalog.slots??[],inputs.fetch),loadModelDocument(url,hash,inputs.fetch),
   api<RebuildStatusView>(pairSidePrefix(side)+'/rebuild'),
  ]);
+ if(disposed)throw new DOMException('Reference seek aborted','AbortError');
  if(catalog.status==='fulfilled'){
   state.partModel=catalog.value.model;state.inspectionSourceState='ready';
-  parts?.register(side,catalog.value.entries,rig,new PartThumbnails(pageRegionTable(catalog.value.model),loaded.pageImages));
- }else {state.inspectionSourceState='failed';parts?.refuseCatalog(side,catalog.reason);}
+ }else state.inspectionSourceState='failed';
+ setPairPartCatalog(side,rig,loaded,catalog.status==='fulfilled'?catalog.value:{error:catalog.reason});
  if(document.status==='fulfilled'&&document.value.ok)state.inspectedDocument=document.value.document;
  if(rebuild.status==='fulfilled')state.rebuildStatus=rebuild.value;
  el(side+'-empty').hidden=true;return duration;
@@ -4366,8 +4392,7 @@ async function swapOrderedRig(side:PairSide,url:string,prefix:string,hash:string
  state.inspectionSourceState='error' in catalog?'failed':'ready';state.stageDocumentSet=!!state.partModel;
  if(selected){restoreSideBuild(state);player=rig;assets=loaded;}
  else sideBuilds[side]=state;
- if('error' in catalog)parts?.refuseCatalog(side,catalog.error);
- else parts?.register(side,catalog.entries,rig,new PartThumbnails(pageRegionTable(catalog.model),loaded.pageImages));
+ setPairPartCatalog(side,rig,loaded,catalog);
  parts?.present(side);
  if(selected){
   refreshAnimationInspection();weightsView?.refresh();meshEditor?.selectionChanged();updateChestMapping();
@@ -4459,9 +4484,27 @@ async function restorePairBookmark(bookmark:InspectionBookmark,signal:AbortSigna
  });
 }
 function applyPairLayers(value:{images:boolean;meshes:boolean;bones:boolean}):void {
+ applyControlLayers(value);
+}
+function applyControlLayers(value:{images:boolean;meshes:boolean;bones:boolean}):void {
  Object.assign(layers,{images:value.images,mesh:value.meshes,bones:value.bones});
  input('layer-images').checked=layers.images;input('layer-mesh').checked=layers.mesh;input('layer-bones').checked=layers.bones;
  redrawOverlay(false);
+}
+function dispatchSharedControl(command:ControlCommand,signal:AbortSignal,draftBusy:()=>boolean,layersAvailable:boolean):boolean {
+ if(signal.aborted)throw new Error('CONTROL_SUPERSEDED');
+ switch(command.type){
+  case 'animation':
+  case 'time':
+  case 'playback':if(draftBusy())throw new Error('CONTROL_DRAFT_BUSY: preserve review draft');return false;
+  case 'theme':appearance?.set(command.value);return true;
+  case 'layout':fitCamera();return true;
+  case 'camera-sync':setCameraSync(command.value);return true;
+  case 'layers':
+   if(!layersAvailable)throw new Error('CONTROL_LAYERS_UNAVAILABLE');
+   applyControlLayers(command);return true;
+  default:return false;
+ }
 }
 function pairControlState():ControlInspection {
  const transport=pairTransport!,review=pairReview!,both=!!pairPlayers.a&&!!pairPlayers.b;
@@ -4484,14 +4527,9 @@ function pairControlState():ControlInspection {
 }
 async function applyPairControl(command:ControlCommand,signal:AbortSignal):Promise<void> {
  const transport=pairTransport!,review=pairReview!;
- if(signal.aborted)throw new Error('CONTROL_SUPERSEDED');
- if(['time','animation','playback'].includes(command.type)&&(comments?.draft()||review.dirty||review.saving||stripBusy))throw new Error('CONTROL_DRAFT_BUSY: preserve review draft');
+ if(dispatchSharedControl(command,signal,()=>!!comments?.draft()||review.dirty||review.saving||stripBusy,!!pairPlayers.a&&!!pairPlayers.b))return;
  switch(command.type){
-  case 'theme':appearance?.set(command.value);return;
-  case 'layout':fitCamera();return;
-  case 'camera-sync':setCameraSync(command.value);return;
   case 'animation':if(command.name!==pairData!.animation)throw new Error('CONTROL_REBIND_REQUIRED');return;
-  case 'layers':if(!pairPlayers.a||!pairPlayers.b)throw new Error('CONTROL_LAYERS_UNAVAILABLE');applyPairLayers(command);return;
   case 'camera':
   case 'fit':{
    const target=command.target==='rig'?'a':command.target,frame=paneFrame(target);
@@ -4606,6 +4644,9 @@ async function startOrderedPair():Promise<void> {
  const result=await Promise.allSettled([pairTransport.loadReference(),loadOrderedRig('a',source.a),loadOrderedRig('b',source.b)] as const);
  if(disposed)return;
  pairTransport.initialize(result);duration=pairTransport.end??0;
+ const endTime=duration.toFixed(4);
+ // Reserve the longest tabular time readout even when a seek briefly clears it.
+ el('time').style.minWidth=`${2*endTime.length+5}ch`;
  button('play').hidden=!pairTransport.ready;
  const initialSide=pairPlayers.a?'a':pairPlayers.b?'b':'a';
  editSide=initialSide;player=pairPlayers[initialSide]??null;assets=pairAssets[initialSide]??null;data=pairSideData(source[initialSide]);

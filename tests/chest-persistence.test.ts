@@ -13,7 +13,7 @@ async function chestPersistenceFixture(){
   slice('async function setupPersistence(', '/** Setup\'s Chest regions tool:'),
   slice('function chestField(', '/** The toggle is available', editor),
   slice('let chestFormPart:', '/** The handoff line (#101):'),
-  slice('async function openStageCorrection(', '\n\nreturn {dispose:'),
+  slice('async function openStageCorrection(', '/** The pair keeps the source'),
  ].join('\n'));
  const region=(name:string,cx:number)=>({name,shape:'circle',cx,cy:105,r:18,bone:name,spacing:8,band:8});
  const a=[region('A',90)],b=[region('B',330)];
@@ -25,6 +25,7 @@ async function chestPersistenceFixture(){
   const nodes=new Map();const get=id=>{if(!nodes.has(id))nodes.set(id,new HTMLInputElement(id));return nodes.get(id);};
   const document={getElementById:get},input=get,select=get,el=get;
   const LANDMARKS=deps.LANDMARKS,chestInputIds=deps.chestInputIds;
+  const paired=false;
   let persistence=null,inspectionOpening=false,captured,selected=null,rebuildStatus=null;
   const parts={value:()=>selected?{slot:selected}:null},connectInspectionPersistence=async adapter=>{captured=adapter;return {restored:true};};
   const data={manifest:{id:'chests'},sourceHash:'source'},submittedBaseline={},session={feedback:[]},dirty=false;

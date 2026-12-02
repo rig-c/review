@@ -129,7 +129,7 @@ export class PartExplorer extends PartInspection {
  }
  private get search(){return this.host.querySelector<HTMLInputElement>('[data-part-search]')!;}private get list(){return this.host.querySelector<HTMLElement>('[data-part-list]')!;}private get solo(){return this.host.querySelector<HTMLInputElement>('[data-part-solo]')!;}private get whole(){return this.host.querySelector<HTMLButtonElement>('[data-part-whole]')!;}
  register(side:ControlPart['side'],entries:PartEntry[],player:PartPlayer,thumbnails?:PartThumbnailSource){super.register(side,entries,player);if(thumbnails)this.thumbnails.set(side,thumbnails);else this.thumbnails.delete(side);this.renderList();}
- refuseCatalog(side:ControlPart['side'],error:unknown):void {super.refuseCatalog(side,error);this.renderList();this.renderDetail();}
+ refuseCatalog(side:ControlPart['side'],error:unknown):void {super.refuseCatalog(side,error);this.thumbnails.delete(side);this.renderList();this.renderDetail();}
  clear(side:ControlPart['side']):void {super.clear(side);this.thumbnails.delete(side);this.renderList();this.renderDetail();}
  select(value:ControlPart|null):void {const previous=this.value();super.select(value);this.renderSelection();this.renderDetail();this.changed(previous);}
  setVisibleSide(side:ControlPart['side']|null):void {if(this.visibleSide===side)return;this.visibleSide=side;this.renderList();this.renderDetail();}

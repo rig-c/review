@@ -788,8 +788,8 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
    sliceBetween('const rigStageJobState=','function renderAppliedBlocks('),
    sliceBetween('async function applyRetarget(','/** The handoff line (#101):'),
    sliceBetween('async function resetRebuild(','async function swapRig('),
-   sliceBetween('interface StageDraftModelTarget','return {dispose:disposeScreen};'),
-   sliceBetween('parts=new PartExplorer(','animationPanel=new AnimationInspectionPanel('),
+   sliceBetween('interface StageDraftModelTarget','/** The pair keeps the source'),
+   sliceBetween('parts=new PartExplorer(',' bindAnimationInspection(); updateStripControls();'),
   ].join('\n');
   const transpiler=new Bun.Transpiler({loader:'ts',target:'bun'});
   const mainCode=transpiler.transformSync(mainSlice);
@@ -869,6 +869,7 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
 
   inspectorBinding=bindInspectorTabs(()=>{},()=>{}, {tabs:inspectorTabs.map(button=>({id:button.dataset.inspector!,button:button as unknown as HTMLButtonElement,panels:[],attribute:'aria-selected' as const})),panels:[],initialize:true,reveal:()=>mainScope.workspace.revealInspector()});
   const mainScope:any={
+   paired:false,editSide:'a',pairTransport:null,toolSide:()=> 'single',
    host:null,
    activeInterviewImages:null,
    activeInterviewImage:null,
@@ -1528,7 +1529,7 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
 
 test('#847 native part selection reuses chest binding and refuses a contour part with no chest seed',async()=>{
  const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
- const start=source.indexOf('async function openStageCorrection('),end=source.indexOf('\n\nreturn {dispose:',start);
+ const start=source.indexOf('async function openStageCorrection('),end=source.indexOf('/** The pair keeps the source',start);
  expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start);
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(source.slice(start,end));
  const region={name:'B',shape:'circle',cx:120,cy:50,r:10,bone:'chestB',spacing:4,band:2};

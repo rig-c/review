@@ -2,7 +2,7 @@ import type {CompareResponse} from '../src/compare.ts';
 import type {CompareFeedback,CompareSession} from '../src/compare-session.ts';
 import {appliedCheckRefusal} from '../src/applied-context.ts';
 import {panelMake,actionButton} from './view-controls.ts';
-import {tr} from './i18n.ts';
+import {setSourceText,tr} from './i18n.ts';
 
 type PairReviewHost={
  data:CompareResponse;initial:CompareSession;
@@ -99,7 +99,7 @@ function issue(feedback: CompareFeedback) {
   changed,savedState};
 }
 
-export function mountPairReview(panel:HTMLElement,act:HTMLElement,view:HTMLElement,transport:HTMLElement,readouts:HTMLElement):void {
+export function mountPairReview(panel:HTMLElement,act:HTMLElement,view:HTMLElement,transport:HTMLElement,readouts:HTMLElement,strip:HTMLElement):void {
  const provenance=panelMake('section',{className:'provenance'},panelMake('h2',{},'Source provenance'),
   panelMake('div',{id:'provenance-brief'}),panelMake('details',{},
    panelMake('summary',{},'Both builds, versions and reference video hash'),panelMake('pre',{id:'provenance-full'})));
@@ -107,13 +107,11 @@ export function mountPairReview(panel:HTMLElement,act:HTMLElement,view:HTMLEleme
   panelMake('p',{id:'sync-warning',className:'hint'}),panelMake('p',{id:'domain',className:'hint'}),
   panelMake('p',{id:'clock-source',className:'hint'}),panelMake('details',{className:'trace'},
    panelMake('summary',{},'Synchronization trace'),panelMake('pre',{id:'trace'},'No frame presented yet.')));
- const strip=panelMake('details',{id:'strip-panel',className:'trace'},panelMake('summary',{},'Export frame strip'),
-  panelMake('label',{},'Export range',' ',panelMake('select',{id:'strip-scope'},panelMake('option',{value:'feedback'},'All feedback ranges'))),
-  panelMake('label',{},'Format',' ',panelMake('select',{id:'strip-format'},
-   panelMake('option',{value:'png'},'PNG strip'),panelMake('option',{value:'json'},'JSON frames and provenance'))),
-  panelMake('p',{className:'hint'},'The same frame number in A and B is not assumed to mean the same time. Batch export uses each feedback side as its frame basis. Without frameTimes, PNG is refused and JSON preserves time: null.'),
-  panelMake('button',{id:'strip-export',type:'button',disabled:true},'Download strip'),
-  panelMake('p',{id:'strip-status',className:'hint'}));
+ strip.className='trace';
+ strip.querySelector('label[for="strip-reference"]')!.remove();
+ strip.querySelector('#strip-reference')!.remove();
+ setSourceText(strip.querySelector('.hint')!,'The same frame number in A and B is not assumed to mean the same time. Batch export uses each feedback side as its frame basis. Without frameTimes, PNG is refused and JSON preserves time: null.');
+ setSourceText(strip.querySelector('#strip-status')!,'');
  panel.append(provenance,status,strip,panelMake('p',{id:'feedback-warnings',className:'hint',hidden:true}),
   panelMake('p',{id:'feedback-applied-check',className:'hint',hidden:true}),panelMake('div',{id:'feedback-list'}));
  const copy=actionButton('Copy view link',null);copy.id='copy-view';view.prepend(copy);
