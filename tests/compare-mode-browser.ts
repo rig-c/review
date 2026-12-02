@@ -22,6 +22,13 @@ import { compareSessionFile, freshCompareSession } from '../src/compare-session.
 import { encodeBookmark, type InspectionBookmark } from '../web/inspection-persistence.ts';
 import { findBrowserBinary } from './parts-explorer-browser.ts';
 
+const activeBottomTabs = '.workspace-bottom-tabs > .block-row:not([hidden])';
+const requireAnimationControl = `(selector) => {
+  const control = document.querySelector(selector);
+  if (!control) throw Error('COMPARE_ANIMATION_CONTROL_MISSING ' + selector);
+  return control;
+}`;
+
 export const focusCompareSide = `(side) => {
   const viewport = document.getElementById(side + '-viewport');
   document.activeElement?.blur();
@@ -753,7 +760,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         const gateText = gateEl?.textContent || '';
         const animApplyDisabled = document.querySelector('#animation-inspection [data-animation-apply]')?.disabled ?? false;
         const dockPanelPresent = !!document.getElementById('animation-dock');
-        const wholePanelTabs = !document.getElementById('animate-blocks') && !!document.querySelector('.workspace-bottom-tabs>.block-row:not([hidden]) [data-block-target=animation-dock]');
+        const wholePanelTabs = !document.getElementById('animate-blocks') && !!document.querySelector('${activeBottomTabs} [data-block-target=animation-dock]');
 
         document.querySelector('[data-animation-view="curve"]')?.click();
         await sleep(40);
@@ -830,7 +837,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       ];
       const setupBlockScrolls = [];
       for (const [label, targetId] of setupBlockTargets) {
-        const btn = document.querySelector('.workspace-bottom-tabs>.block-row:not([hidden]) button[data-block-target="' + targetId + '"]');
+        const btn = document.querySelector('${activeBottomTabs} button[data-block-target="' + targetId + '"]');
         btn.click();
         await sleep(40);
         const targetEl = document.getElementById(targetId);
@@ -861,7 +868,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       ];
       const animateBlockScrolls = [];
       for (const [label, targetId] of animateBlockTargets) {
-        const btn = document.querySelector('.workspace-bottom-tabs>.block-row:not([hidden]) button[data-block-target="' + targetId + '"]');
+        const btn = document.querySelector('${activeBottomTabs} button[data-block-target="' + targetId + '"]');
         btn.click();
         await sleep(40);
         const targetEl = document.getElementById(targetId);
@@ -1284,14 +1291,17 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const ed = window.rigReviewEditor;
       const focusSide = ${focusCompareSide};
-      document.querySelector('.mode-switch [data-mode="playback"]').click();
+      const control = ${requireAnimationControl};
+      control('.mode-switch [data-mode="playback"]').click();
       await sleep(60);
       // #838 retains the last selected block; editing starts on the existing Timeline tab.
-      document.querySelector('#inspector-playback [data-block-target="animation-dock"]').click();
+      const timeline = control('${activeBottomTabs} button[data-block-target="animation-dock"]');
+      timeline.click();
       await sleep(30);
-      if (document.getElementById('animation-dock').hidden ||
-          document.querySelector('#inspector-playback [data-block-target="animation-dock"]').getAttribute('aria-selected') !== 'true') {
-        throw new Error('COMPARE_TIMELINE_TAB_NOT_VISIBLE');
+      const dockHidden = control('#animation-dock').hidden;
+      const selected = timeline.getAttribute('aria-selected');
+      if (dockHidden || selected !== 'true') {
+        throw new Error('COMPARE_TIMELINE_TAB_NOT_VISIBLE ' + JSON.stringify({ dockHidden, selected, disabled: timeline.disabled }));
       }
       focusSide('b');
       await sleep(80);
@@ -1305,7 +1315,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       await ed.animation.reset();
       await sleep(60);
 
-      const scrub = document.getElementById('scrub');
+      const scrub = control('#scrub');
       scrub.value = '0.5';
       scrub.dispatchEvent(new Event('input', { bubbles: true }));
       await sleep(60);
@@ -1320,14 +1330,14 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       ed.animation.setKeyValue(0, 1, 0, 24);
 
       // 2. Switch to Curves view, select track 1 key 0 (rigid.rotate segment 0..0.5s), set cubic mode, and get handle 1 center
-      document.querySelector('#animation-inspection [data-animation-view="curve"]').click();
+      control('#animation-inspection [data-animation-view="curve"]').click();
       await sleep(40);
       ed.animation.selectKey(1, 0);
-      const easeSel = document.querySelector('#animation-inspection [data-curve-ease]');
+      const easeSel = control('#animation-inspection [data-curve-ease]');
       easeSel.value = 'cubic';
       easeSel.dispatchEvent(new Event('change'));
       await sleep(30);
-      const handle = document.querySelector('#animation-inspection [data-curve-handle="1"]');
+      const handle = control('#animation-inspection [data-curve-handle="1"]');
       handle.scrollIntoView({ block: 'center', inline: 'nearest' });
       const h1 = handle.getBoundingClientRect();
       const hit = document.elementFromPoint(h1.left + h1.width / 2, h1.top + h1.height / 2);
@@ -1353,16 +1363,17 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       rigidPickCenterB: { x: number; y: number };
     }>(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      document.querySelector('#animation-inspection [data-animation-view="timeline"]').click();
-      document.getElementById('inspector-playback').scrollTop = 0;
-      const layerBones = document.getElementById('layer-bones');
-      if (layerBones && !layerBones.checked) layerBones.click();
-      document.querySelector('#animation-inspection [data-stage-pose-mode="rotate"]').click();
-      const scrub = document.getElementById('scrub');
+      const control = ${requireAnimationControl};
+      control('#animation-inspection [data-animation-view="timeline"]').click();
+      control('#inspector-playback').scrollTop = 0;
+      const layerBones = control('#layer-bones');
+      if (!layerBones.checked) layerBones.click();
+      control('#animation-inspection [data-stage-pose-mode="rotate"]').click();
+      const scrub = control('#scrub');
       scrub.value = '0.5';
       scrub.dispatchEvent(new Event('input', { bubbles: true }));
       await sleep(40);
-      const target = document.querySelector('#b-viewport .animation-bone-pick[data-bone="rigid"]');
+      const target = control('#b-viewport .animation-bone-pick[data-bone="rigid"]');
       const pick = target.getBoundingClientRect();
       const hit = document.elementFromPoint(pick.left + pick.width / 2, pick.top + pick.height / 2);
       if (!target.contains(hit)) {
@@ -1396,7 +1407,8 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const ed = window.rigReviewEditor;
       const focusSide = ${focusCompareSide};
-      const scrub = document.getElementById('scrub');
+      const control = ${requireAnimationControl};
+      const scrub = control('#scrub');
       scrub.value = '0.5';
       scrub.dispatchEvent(new Event('input', { bubbles: true }));
       await sleep(30);
@@ -1424,10 +1436,10 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       if (lanes) lanes.scrollTop = 0;
       await sleep(30);
 
-      const moveBtn = document.querySelector('#animation-inspection [data-stage-pose-mode="translate"]').getBoundingClientRect();
-      const undoBtn = document.querySelector('#animation-inspection [data-animation-undo-op]').getBoundingClientRect();
-      const delKeyBtn = document.querySelector('#animation-inspection [data-delete-key]').getBoundingClientRect();
-      const keyInsp = document.querySelector('#animation-inspection [data-key-inspector]').getBoundingClientRect();
+      const moveBtn = control('#animation-inspection [data-stage-pose-mode="translate"]').getBoundingClientRect();
+      const undoBtn = control('#animation-inspection [data-animation-undo-op]').getBoundingClientRect();
+      const delKeyBtn = control('#animation-inspection [data-delete-key]').getBoundingClientRect();
+      const keyInsp = control('#animation-inspection [data-key-inspector]').getBoundingClientRect();
       const toolbarGapPx = Math.round((undoBtn.left - moveBtn.right) * 100) / 100;
       const deleteKeyRightClipPx = Math.max(0, Math.round((delKeyBtn.right - keyInsp.right) * 100) / 100);
 
