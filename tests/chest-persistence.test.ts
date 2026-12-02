@@ -12,6 +12,7 @@ async function chestPersistenceFixture(){
   slice('const navigationBookmark=', '/** Read the SELECTED reference'),
   slice('async function setupPersistence(', '/** Setup\'s Chest regions tool:'),
   slice('function chestField(', '/** The toggle is available', editor),
+  slice('export function createChestPartBinding(', 'export function bindChestForm(', editor).replace('export function','function'),
   slice('let chestFormPart:', '/** The handoff line (#101):'),
   slice('async function openStageCorrection(', '/** The pair keeps the source'),
  ].join('\n'));
@@ -30,9 +31,9 @@ async function chestPersistenceFixture(){
   const parts={value:()=>selected?{slot:selected}:null},connectInspectionPersistence=async adapter=>{captured=adapter;return {restored:true};};
   const data={manifest:{id:'chests'},sourceHash:'source'},submittedBaseline={},session={feedback:[]},dirty=false;
   const inspectionBinding=()=>({}),inspectionBookmark=()=>({}),checkpointPair=null,host=null,bookmarkCameraKept=()=>true;
-  let reportPage=0,selectedReportEvent,selectedReportTime,selectedReportTarget;
+  const reportView={state:()=>({}),restore:()=>{}};
   const workspace=null,inspectorBlocks=null,activeBlocksUI=()=>({}),restoreActiveBlocksUI=()=>({});
-  const renderReportEvents=()=>{},renderReportSelection=()=>{},renderFeedbackTargets=()=>{},renderFeedbackRange=()=>{},text=()=>{};
+  const renderFeedbackTargets=()=>{},renderFeedbackRange=()=>{},text=()=>{};
   const chestEditor={notify(){},noticeText:()=>'',rebind(){},unavailable(){}},api=async()=>structuredClone(deps.status),renderHandoff=()=>{},refreshPhysics=()=>{},renderDropNotices=()=>{},redrawOverlay=()=>{};
   const retargetPanel=null,bonesPanel=null,rigFieldsPanel=null,clothPanel=null,cutsPanel=null,meshPanel=null,animationPanel=null,inspectedModel={},stageDraftSelection=null,rebuildBusy=false;
   ${code}

@@ -2,13 +2,14 @@ import { expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { cropWorldMapping } from '../src/chest-regions.ts';
 import { createWindModel, environmentFor, RUNTIME_START } from '../src/environment.ts';
-import { tuningRows } from '../src/physics-tuning.ts';
-import { chestField } from '../web/chest-editor.ts';
-import { chestRegionRows, chestRowId, evaluateChestForm } from '../web/chest-regions-tool.ts';
+import { chestField,populateChestBones as fillChestBones,renderChestForm } from '../web/chest-editor.ts';
+import { createReadingSeek } from '../web/readings-panel.ts';
+import { refreshPhysicsRows } from '../web/physics-panel.ts';
+import { refreshIdleRows } from '../web/idle-panel.ts';
+import { evaluateChestForm } from '../web/chest-regions-tool.ts';
 import { bindEnvironmentInputs } from '../web/environment-world.ts';
-import { formatSeconds } from '../web/format-seconds.ts';
 import { composeStageAdjust } from '../web/preview.ts';
-import { chestSeed, chestStatusForPart, type RebuildStatusView } from '../web/rebuild-client.ts';
+import { type RebuildStatusView } from '../web/rebuild-client.ts';
 
 const workspaceSource = await readFile(new URL('../web/main.ts', import.meta.url), 'utf8');
 const transpiler = new Bun.Transpiler({ loader: 'ts' });
@@ -96,10 +97,8 @@ class MockElement {
 }
 
 test('#1302: Compare seekReading refuses a reading time outside the shared domain without seeking', async () => {
-  const fnCode = transpiler.transformSync(
-    sliceBetween(workspaceSource, 'function seekReading(', 'function tick('),
-  );
-  const makeSeekReading = new Function('scope', `with (scope) { ${fnCode}; return seekReading; }`);
+  const wiring = sliceBetween(workspaceSource, 'const seekReading=createReadingSeek(', 'function tick(');
+  const makeSeekReading = new Function('scope', `with (scope) { ${wiring}; return seekReading; }`);
 
   const sought: number[] = [];
   const messages: Array<{ text: string; error: boolean }> = [];
@@ -114,10 +113,7 @@ test('#1302: Compare seekReading refuses a reading time outside the shared domai
 
   try {
     const seekReading = makeSeekReading({
-      screenDom:fakeDoc, formatSeconds,
-      duration: 1,
-      pairData: {animation: 'inspect'},
-      pause: () => { pauses++; },
+      createReadingSeek,screenDom:fakeDoc,duration:1,clipDuration:()=>1,seekMarker:()=>{throw Error('ordered reading used the single seek');},
       message: (text: string, error = false) => {
         messageElError = error;
         messages.push({text, error});
@@ -210,7 +206,7 @@ test('#1304: Compare populateChestBones keeps selected and disabled-seeded row b
       'scope',
       `with (scope) { ${chestCode}\nreturn {populateChestBones, updateChestMapping, renderChest}; }`,
     )({
-      screenDom:fakeDoc, chestRegionRows, chestRowId, chestField, chestSeed, chestStatusForPart, cropWorldMapping,
+      screenDom:fakeDoc, fillChestBones, renderChestForm, chestField, cropWorldMapping,
       option: (value: string, label: string) => new MockOption(value, label),
       evaluateChestForm,
       activeSetupBones: () => bonesCatalog,
@@ -277,7 +273,7 @@ test('#1305: Compare refreshPhysics tells the Idle panel why a side without a pr
     sliceBetween(workspaceSource, 'function refreshPhysics()', 'let stageDocumentSet='),
   );
   expect(sliceBetween(workspaceSource,'function setEditSide(', 'function bindPairFocus(').includes('refreshPhysics();')).toBe(true);
-  const makeFns = new Function('scope', `with (scope) { ${physicsCode}; return { refreshPhysics, refreshIdle }; }`);
+  const makeFns = new Function('scope', `with (scope) { ${physicsCode}; return { refreshPhysics }; }`);
 
   let state: any;
   const physicsLoads: unknown[] = [];
@@ -295,7 +291,7 @@ test('#1305: Compare refreshPhysics tells the Idle panel why a side without a pr
     get rebuildStatus(){ return state.rebuildStatus; },
     stageDocumentSet:false,
     text: (id: string, val: string) => texts.set(id, val),
-    tuningRows,
+    refreshPhysicsRows,refreshIdleRows,
     boneSetup: () => ({ names: [], get: () => undefined }),
   }) as { refreshPhysics: () => void };
 
@@ -347,7 +343,7 @@ test('#1363 C2: a paused Animate A→B switch transfers Environment before prese
     sliceBetween(workspaceSource, 'const pairMode=', 'const pairBinding='),
     sliceBetween(workspaceSource, 'const toolSide=', 'const pairToolBusy='),
     sliceBetween(workspaceSource, 'function setEditSide(', 'let pairGesture:'),
-    sliceBetween(workspaceSource, 'function applyEnvironment(', 'function renderEnvironment('),
+    sliceBetween(workspaceSource, 'function applyEnvironment(', 'const environmentPanel='),
     sliceBetween(workspaceSource, 'function setAdjust(', '/** #106:'),
   ].join('\n'));
   const makeSwitch = new Function('scope', `with (scope) { ${code}; return setEditSide; }`);

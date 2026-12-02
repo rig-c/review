@@ -283,7 +283,7 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
  const {bindInspectorTabs}=await import('../web/view-controls.ts');
  const {modelBoneNames,readSetupPose}=await import('../web/setup-pose.ts');
  const {chestInputIds,chestRegionRows,chestRowId,evaluateChestForm}=await import('../web/chest-regions-tool.ts');
- const {LANDMARKS,chestField,chestMarkers:readChestMarkers,chestCircles:readChestCircles,exportChest:exportChestFiles}=await import('../web/chest-editor.ts');
+ const {LANDMARKS,chestField,populateChestBones:fillChestBones,renderChestForm,chestMarkers:readChestMarkers,chestCircles:readChestCircles,exportChest:exportChestFiles}=await import('../web/chest-editor.ts');
  const {cropWorldMapping}=await import('../src/chest-regions.ts');
  const {meshEditSource}=await import('../web/mesh-editor.ts');
  const {
@@ -794,7 +794,11 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
    sliceBetween('parts=new PartExplorer(',' bindAnimationInspection(); updateStripControls();'),
   ].join('\n');
   const transpiler=new Bun.Transpiler({loader:'ts',target:'bun'});
-  const mainCode=transpiler.transformSync(mainSlice);
+  const editorSource=await readFile('web/chest-editor.ts','utf8');
+  const chestBindingStart=editorSource.indexOf('export function createChestPartBinding('),chestBindingEnd=editorSource.indexOf('export function bindChestForm(',chestBindingStart);
+  expect(chestBindingStart).toBeGreaterThanOrEqual(0);expect(chestBindingEnd).toBeGreaterThan(chestBindingStart);
+  const chestBinding=editorSource.slice(chestBindingStart,chestBindingEnd).replace('export function','function');
+  const mainCode=transpiler.transformSync(chestBinding+mainSlice);
 
   const disposedAssets:unknown[]=[];
   const disposedPlayers:unknown[]=[];
@@ -907,7 +911,7 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
    cropWorldMapping,
    evaluateChestForm,
    chestInputIds,
-   chestField,
+   chestField,fillChestBones,renderChestForm,
    readChestMarkers,
    readChestCircles,
    exportChestFiles,

@@ -24,11 +24,17 @@ const expected = {
 const fractionalTake = { duration: 10 / 3, loop: false };
 async function frameTransportRenderer() {
   const main = await Bun.file(new URL('../web/main.ts', import.meta.url)).text();
+  const inspector = await Bun.file(new URL('../web/inspector-blocks.ts', import.meta.url)).text();
   const start = main.indexOf('function renderFrameTransport(): void {');
   const end = main.indexOf('function activeTransportClock()', start);
+  const ownerStart = inspector.indexOf('export function renderRigFrameTransport(');
+  const ownerEnd = inspector.indexOf('export function createRigSound(', ownerStart);
   expect(start).toBeGreaterThanOrEqual(0);
   expect(end).toBeGreaterThan(start);
-  return new Function('scope', `with (scope) { ${main.slice(start, end).replace('(): void', '()')} renderFrameTransport(); }`);
+  expect(ownerStart).toBeGreaterThanOrEqual(0);
+  expect(ownerEnd).toBeGreaterThan(ownerStart);
+  const code = new Bun.Transpiler({loader:'ts'}).transformSync(inspector.slice(ownerStart, ownerEnd).replace('export function','function') + main.slice(start, end));
+  return new Function('scope', `with (scope) { ${code} renderFrameTransport(); }`);
 }
 
 for (const { language, summary, composed, label } of [
@@ -47,6 +53,7 @@ for (const { language, summary, composed, label } of [
     const render = await frameTransportRenderer();
     const labels = new Map<string, string>();
     render({
+      player: null, animation: '',
       host: { direction: true },
       data: { direction: { take: fractionalTake } },
       time: 0,
@@ -55,6 +62,7 @@ for (const { language, summary, composed, label } of [
       lastProducerFrame: () => null,
       frameAtTime: () => null,
       el: () => ({ hidden: false }),
+      input: () => ({ hidden: false }),
       text: (id: string, value: string) => labels.set(id, tr(value, language)),
     });
     expect(labels.get('rig-label')).toBe(label);
@@ -67,7 +75,7 @@ test('#1200 formats the frame0 label while mapping the original clock', async ()
   const labels = new Map<string, string>();
   const getField = () => ({ hidden: false, disabled: false, max: '', value: '' });
   render({
-    host: null, player: null, animation: '', time: clock.frame0,
+    host: null, player: null, animation: '', time: clock.frame0, data: {report:null},
     rigPaneLabel: () => '',
     formatSeconds,
     activeTransportClock: () => ({ clock }),

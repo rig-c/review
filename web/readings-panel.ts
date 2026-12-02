@@ -5,7 +5,8 @@
  * tick a button that seeks to its frame's time. The server runs `rigc render`; this draws what came back.
  */
 import {panelNode,panelMake as make} from './view-controls.ts';
-import {readingTicks,ticksOnClip,worstLine,READINGS_SCHEMA,type ReadingsContext,type ReadingBuild,type ReadingRequest,type ReadingResult,type ReadingTick} from '../src/readings.ts';
+import {formatSeconds} from './format-seconds.ts';
+import {readingSeekTime,readingTicks,ticksOnClip,worstLine,READINGS_SCHEMA,type ReadingsContext,type ReadingBuild,type ReadingRequest,type ReadingResult,type ReadingTick} from '../src/readings.ts';
 import {scrubBox} from './scrub-box.ts';
 import {THUMB} from './scrub-thumb.ts';
 
@@ -120,5 +121,46 @@ export function bindReadingsPanel(deps:ReadingsPanelDeps):ReadingsPanel {
   busy(value){isBusy=value;setRun();run.textContent=value?'Running…':'Run readings';},
   status(text,error){status.textContent=text;status.title=text;status.classList.toggle('error',error);},
   lines,ticks,shownLines:()=>[...shown],
+ };
+}
+
+/** Re-lay the ticks only when their data or the scrub geometry changes. */
+export function createReadingTickPlacement(scrub:()=>HTMLInputElement,panel:()=>ReadingsPanel|null) {
+ let previousKey='';
+ return (job:ReadingsJobView|null,animation:string,duration:number,force=false):void=>{
+  const readings=panel();if(!readings)return;
+  const box=scrubBox(scrub()),key=`${job?.id ?? ''}|${job?.runs.map(r => r.results.length).join(',')}|${animation}|${duration}|${box.left},${box.top},${box.width}`;
+  if(!force&&key===previousKey)return;
+  previousKey=key;readings.ticks(job,animation,duration);
+ };
+}
+
+/** A reading tick or worst line seeks to its exact time in the current single or ordered transport. */
+export function createReadingSeek({pair,duration,clipDuration,seekMarker,message,hasMessageError}:{
+ pair:()=>{ready:boolean;pause:()=>Promise<void>;seekTo:(time:number)=>Promise<void>}|null;
+ duration:()=>number;clipDuration:(clip:string)=>number;seekMarker:(clip:string,exact:number,what:string)=>boolean;
+ message:(value:string,error?:boolean)=>void;hasMessageError:()=>boolean;
+}) {
+ return function seekReading(clip: string, frame: number, exact: number | null, label: string): void {
+  const pairTransport=pair();
+  if(pairTransport){
+   if(exact===null){message(`${label}: F${frame} has no time; no seek was performed.`,true);return;}
+   const at=pairTransport.ready?readingSeekTime(exact,clipDuration(clip)):exact;
+   const end=duration();
+   if(!Number.isFinite(at)||at<0||at>end){
+    void pairTransport.pause();
+    message(`Explicit time ${formatSeconds(at)} s is outside the current range of ${formatSeconds(end)} s. No substitute time was used.`,true);
+    return;
+   }
+   void pairTransport.seekTo(at).then(()=>{
+    if(!hasMessageError())message(`Reading · ${label} → F${frame} · ${exact.toFixed(4)} s`);
+   });
+   return;
+  }
+   if (exact === null) { message(`${label}: F${frame} has no time (the reading's set states no fps); no seek was performed.`, true); return; }
+   // The clip's last sample can sit a rounding hair past the runtime duration; that tick is the clip's end — the end of
+   // the reading's clip, the one the seek switches to (#186), not the clip drawn now.
+   const at = readingSeekTime(exact, clipDuration(clip));
+   if (seekMarker(clip, at, 'Reading')) message(`Reading · ${label} → F${frame} · ${exact.toFixed(4)} s`);
  };
 }
