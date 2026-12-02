@@ -192,7 +192,7 @@ test('#1230 interview-only open screen renders a named refusal in EN and KO with
  const cameraButtons=Array.from({length:4},()=>({disabled:false}));
  const disposers:Function[]=[];
  const scope={
-  document,host:null,readOnly:null,actReadOnly:null,access:{capability:'owner'},readOnlyReason:()=>null,
+  document,screenDom:document,markScreenReady:()=>{document.body.dataset.ready='true';},host:null,readOnly:null,actReadOnly:null,access:{capability:'owner'},readOnlyReason:()=>null,
   rigInput:null,referenceInput:null,parts:null,disposed:false,tr:String,t,
   controls:{zoomButtons:cameraButtons.slice(0,3),nativeOne:cameraButtons[3],replaceViewSwitch:()=>()=>{}},
   chooseInspectionView(){},inspectionViewSwitch:()=>({}),

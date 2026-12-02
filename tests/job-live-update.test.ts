@@ -171,7 +171,7 @@ test('#743 rollback resume waits for workspace redocking and persistence before 
  const {Transpiler}=await import('bun');const js=new Transpiler({loader:'ts'}).transformSync(body);
  for(const recordWithoutPicture of [false,true]){
  const queue:Function[]=[],events:string[]=[],screenRoot={inert:false},document={body:{dataset:{ready:'true'} as Record<string,string>,removeAttribute(name:string){if(name==='data-ready')delete this.dataset.ready;}}};let docked=false;
- const resume=new Function('window','document','screenRoot','workspace','setupPersistence','requestAnimationFrame','tick','host',`let disposed=false,suspended=true,partsOnly=false,frameHandle=0,jobProgress=null;const publicEditor={};${js};return resumeScreen;`)(
+ const resume=new Function('editorWindow','document','screenRoot','workspace','setupPersistence','requestAnimationFrame','tick','host',`let disposed=false,suspended=true,partsOnly=false,frameHandle=0,jobProgress=null;const managed=false,publicEditor={},markScreenReady=()=>{document.body.dataset.ready='true';};${js};return resumeScreen;`)(
   {},document,screenRoot,{settle(){return new Promise<void>(resolve=>queue.push(()=>{docked=true;events.push('docked');resolve();}));}},async()=>{if(!docked)throw Error('Missing UI element: feedback-target-name');events.push('persistence');},(fn:Function)=>{queue.push(fn);return queue.length;},()=>{},recordWithoutPicture?{record:{hasPicture:false}}:null);
  const done=resume();let complete=false;const completed=Promise.resolve(done).then(()=>{complete=true;});
  expect(document.body.dataset.ready).toBeUndefined();expect(screenRoot.inert).toBe(true);
@@ -181,9 +181,10 @@ test('#743 rollback resume waits for workspace redocking and persistence before 
 });
 
 test('#743 scoped element lookup resolves only the mount root or its owned workspace portals',async()=>{
- const source=await Bun.file(new URL('../web/main.ts',import.meta.url)).text(),body=source.slice(source.indexOf('const el = <'),source.indexOf('const input ='));
+ const source=await Bun.file(new URL('../web/main.ts',import.meta.url)).text(),body=source.slice(source.indexOf('const lookup='),source.indexOf('const screenDom='))
+  +source.slice(source.indexOf('const el = <'),source.indexOf('const input ='));
  const {Transpiler}=await import('bun');const js=new Transpiler({loader:'ts'}).transformSync(body),own={id:'feedback-target-name'},other={id:'other-source-only'};
- const lookup=new Function('screenRoot','workspace','document','paired',js+';return el;')({querySelector:()=>null},{element:(id:string)=>id===own.id?own:null},{getElementById:()=>other},false);
+ const lookup=new Function('screenRoot','workspace','document','paired','CSS',js+';return el;')({querySelector:()=>null},{element:(id:string)=>id===own.id?own:null},{getElementById:()=>other},false,{escape:String});
  expect(lookup(own.id)).toBe(own);expect(()=>lookup(other.id)).toThrow('Missing UI element: other-source-only');
 });
 
@@ -214,7 +215,7 @@ test('#743 no-picture record attaches owned lifecycle only after asynchronous wo
  const cameraButtons=Array.from({length:4},()=>({disabled:false}));
  const chooseInspectionView=()=>{};
  const suspend=()=>{},resume=async()=>{},dispose=()=>{};
- const scope={document,host:{record:{label:'Plan',sourceHash:'a'.repeat(64),hasPicture:false},attach(screen:unknown){attached=screen;events.push('attached');},displayed(){expect(document.body.dataset.ready).toBe('true');events.push('displayed');}},
+ const scope={document,screenDom:document,markScreenReady(){document.body.dataset.ready='true';},host:{record:{label:'Plan',sourceHash:'a'.repeat(64),hasPicture:false},attach(screen:unknown){attached=screen;events.push('attached');},displayed(){expect(document.body.dataset.ready).toBe('true');events.push('displayed');}},
   readOnly:null,actReadOnly:null,access:{capability:"owner"},readOnlyReason,rigInput:null,referenceInput:null,parts:null,disposed:false,tr:String,
   controls:{zoomButtons:cameraButtons.slice(0,3),nativeOne:cameraButtons[3],replaceViewSwitch(config:{disabled:boolean}){
    expect(config.disabled).toBe(true);return ()=>{};

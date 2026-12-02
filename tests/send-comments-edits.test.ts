@@ -28,6 +28,7 @@ async function app(options: {edits: boolean; rows?: {id: string; summary: string
     slice('function renderDraftState(): void {', 'function renderProvenance(') +
     'function renderDisabled(blocked,readOnly){const partsLoading=false,pendingComment=false;' + disabled + '}');
   const run = new Function('host', 'confirms', `
+    const managed = false, disposed = false;
     let session = {feedback: [], updatedAt: null}, saving = false, commentSending = false, dirty = false;
     let commentSendState = null, draftConflict = false, actReadOnly = null, draftStatus = null, pendingStageComment = null;
     let recordSaveStateShown = false;

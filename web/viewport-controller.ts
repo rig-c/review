@@ -52,15 +52,32 @@ export interface ViewportController {
  state:ViewportState;paneFrame:(target:CameraTarget,hidden?:boolean)=>CameraFrame|null;paneCamera:(target:CameraTarget)=>PaneCamera;writeCamera:(target:CameraTarget,value:PaneCamera)=>void;activateCamera:(target:CameraTarget)=>void;availableCamera:()=>CameraTarget|null;alignCameras:()=>void;renderCameraControls:()=>void;setCameraSync:(value:boolean)=>void;cameraAction:(action:()=>void)=>void;updateCamera:(target:CameraTarget,value:CameraSignature,group?:readonly CameraTarget[])=>void;zoomCamera:(factor:number,target?:CameraTarget|null,point?:CameraPoint|null)=>void;panCamera:(target:CameraTarget,dx:number,dy:number)=>void;fitActiveCamera:(target?:CameraTarget|null)=>void;fitSelection:(target?:CameraTarget|null)=>void;zoomViewport:(target:CameraTarget,deltaY:number,point?:CameraPoint|null)=>void;fitCamera:()=>void;numericView:()=>ControlView;renderNumericView:()=>void;bindControls:(onUnitScale?:(target:CameraTarget)=>void)=>()=>void;bindNavigation:(carryRig?:PanCarry|((target:CameraTarget)=>PanCarry|undefined),enabled?:(panOnly?:boolean)=>boolean)=>()=>void;observeResize:()=>ResizeObserver;
 }
 
-export function createViewportController(provider:ViewportProvider,state=createViewportState()):ViewportController {
+interface RetainedViewport {
+ detached:()=>boolean;
+ coordinates:()=>HTMLElement|null;
+}
+export function createViewportController(provider:ViewportProvider,state=createViewportState(),retained?:RetainedViewport):ViewportController&{holdGeometry:()=>void} {
  const {el,message}=provider;const panes=():NonNullable<ViewportProvider['panes']>=>provider.panes??(['rig','reference'] as const).map(target=>({target,viewport:el(target+'-viewport'),pane:el(target+'-pane')}));const targets=()=>panes().map(p=>p.target);const paneNodes=(target:CameraTarget)=>panes().find(p=>p.target===target);
  const cameraTarget=(target:CameraTarget)=>provider.cameraAlias?.(target)??target;
  const independentTargets=()=>targets().filter(target=>cameraTarget(target)===target);
  const range=(frame:CameraFrame)=>provider.nativeScale?{min:Math.min(frame.fitScale??1,1,...(provider.absoluteSync&&state.cameraSync?targets().flatMap(target=>{const peer=paneFrame(target);return peer?[peer.fitScale??1]:[];}):[])),max:16}:{min:.25,max:8};const from=(value:CameraSignature,frame:CameraFrame)=>{const limits=range(frame);if(provider.nativeScale&&(!Number.isFinite(value.zoom)||value.zoom<limits.min||value.zoom>limits.max))throw new Error('PARTS_CAMERA_RANGE: native zoom outside supported range');return cameraFromSignature(value,frame,limits);};const input=(id:string)=>el<HTMLInputElement>(id),button=(id:string)=>el<HTMLButtonElement>(id);
+const heldSizes=new Map<CameraTarget,{width:number;height:number}>();
+function holdGeometry():void {
+ heldSizes.clear();
+ for(const {target,viewport,pane} of panes()){
+  const width=viewport.clientWidth,height=viewport.clientHeight;
+  if(!pane.hidden&&width>0&&height>0)heldSizes.set(target,{width,height});
+ }
+}
 function paneFrame(target:CameraTarget,hidden=false):CameraFrame|null {
  const nodes=paneNodes(target);if(!nodes)return null;
  const {viewport,pane,fallback}=nodes;
  let width=viewport.clientWidth,height=viewport.clientHeight;
+ if(retained?.detached()){
+  const size=heldSizes.get(target);
+  if(!size||pane.hidden)return hidden?state.cameraFrames[target]??null:null;
+  ({width,height}=size);
+ }
  if(provider.dimensionVisibility&&(width<=0||height<=0)){
   if(!hidden)return null;if(state.cameraFrames[target])return state.cameraFrames[target]!;
   const sibling=fallback&&paneNodes(fallback);if(sibling){width=sibling.viewport.clientWidth;height=sibling.viewport.clientHeight;}
@@ -71,7 +88,7 @@ function paneFrame(target:CameraTarget,hidden=false):CameraFrame|null {
  if(!provider.dimensionVisibility&&(pane.hidden||width<=0||height<=0))return hidden?state.cameraFrames[target]??null:null;
  const frame=cameraFrame(geometry.space,geometry.box,width,height,geometry.marginX,geometry.marginY);
  const primary=cameraTarget(target);
- if(frame&&primary!==target)frame.baseScale=paneFrame(primary)?.baseScale??frame.baseScale;
+  if(frame&&primary!==target)frame.baseScale=paneFrame(primary)?.baseScale??frame.baseScale;
  if(frame&&provider.nativeScale){frame.fitScale=frame.baseScale;frame.baseScale=1;}
  if(frame)state.cameraFrames[target]=frame;return frame;
 }
@@ -135,6 +152,7 @@ function zoomViewport(target:CameraTarget,deltaY:number,point?:CameraPoint|null)
 
 
  function fitCamera():void {
+ if(retained?.detached())return;
  const layout=provider.layoutKey(),relaid=layout!==state.cameraLayout;
  // An owed or held Fit settles first: it fits every pane to its own frame, so there is nothing left to align.
  if(!fitting&&(fitOwed||fitHeld&&relaid)){state.cameraLayout=layout;if(settleFit())return;}
@@ -157,7 +175,7 @@ function numericView():ControlView {
  const cameras:ControlView['cameras']={rig:null,a:null,b:null,reference:null};for(const target of targets())cameras[target]=numeric(target);
  return {schema:'rig-review-view/1',cameraSync:state.cameraSync||independentTargets().length<targets().length,activeCamera:cameraTarget(state.activeCamera),cameras};
 }
-function renderNumericView():void {const node=document.getElementById('view-coordinates');if(node)node.textContent=JSON.stringify(numericView(),null,2);}
+function renderNumericView():void {const node=retained?retained.coordinates():document.getElementById('view-coordinates');if(node)node.textContent=JSON.stringify(numericView(),null,2);}
 
  function bindControls(onUnitScale?:(target:CameraTarget)=>void):()=>void {
   button('zoom-in').onclick=()=>cameraAction(()=>zoomCamera(1.25));button('zoom-out').onclick=()=>cameraAction(()=>zoomCamera(1/1.25));button('fit').onclick=()=>cameraAction(()=>fitActiveCamera());
@@ -180,5 +198,5 @@ function renderNumericView():void {const node=document.getElementById('view-coor
  return ()=>disposers.forEach(dispose=>dispose());
  }
  function observeResize():ResizeObserver {const resize=new ResizeObserver(fitCamera);for(const {viewport}of panes())resize.observe(viewport);return resize;}
- const api={state,requestFit,cancelFit,paneFrame,paneCamera,writeCamera,activateCamera,availableCamera,alignCameras,renderCameraControls,setCameraSync,cameraAction,updateCamera,zoomCamera,unitScaleCamera,panCamera,fitActiveCamera,fitSelection:fitActiveCamera,zoomViewport,fitCamera,numericView,renderNumericView,bindControls,bindNavigation,observeResize};return api;
+ const api={state,holdGeometry,requestFit,cancelFit,paneFrame,paneCamera,writeCamera,activateCamera,availableCamera,alignCameras,renderCameraControls,setCameraSync,cameraAction,updateCamera,zoomCamera,unitScaleCamera,panCamera,fitActiveCamera,fitSelection:fitActiveCamera,zoomViewport,fitCamera,numericView,renderNumericView,bindControls,bindNavigation,observeResize};return api;
 }

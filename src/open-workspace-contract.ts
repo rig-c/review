@@ -2,8 +2,6 @@ import type {OpenInputs} from './open.ts';
 
 export const WORKSPACE_SCHEMA = 'rig-review-open-workspace/1';
 export const WORKSPACE_TARGETS_SCHEMA = 'rig-review-open-targets/1';
-export const WORKSPACE_VISIBILITY_SCHEMA = 'rig-review-workspace-visibility/1';
-export const WORKSPACE_READY_SCHEMA = 'rig-review-workspace-ready/1';
 export const WORKSPACE_TARGET_DOMAIN = 'rig-review-target/1';
 export const WORKSPACE_TARGET_LIMIT = 32;
 export const WORKSPACE_SOCKET_LIMIT = 64;

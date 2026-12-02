@@ -15,7 +15,7 @@ function singleHost(patch:Record<string,any>={}){
  const start=source.indexOf('function commentPreviewRefusal(');
  const end=source.indexOf('\n/** Open the existing precision instruments',start);
  if(start<0||end<=start)throw new Error('Missing single-rig comment adapter slice');
- scope.pairTransport=null;
+ Object.assign(scope,{inputRoot:scope.document,screenDom:scope.document,isActive:()=>true,pairTransport:null});
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(pauseLine+'\n'+source.slice(start,end));new Function('scope',`with(scope){${code};setupComments();}`)(scope);return {host,scope};
 }
 test('P1 real idle preview survives actual pause and must refuse stage capture by name',async()=>{

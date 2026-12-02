@@ -7,7 +7,7 @@
  * its frame. The map starts from a loaded `rig-pose-map/1` file (read in the page, sent by content) or the body-18
  * chains with no bone picked. Review authors no keys: the motion is the producer's.
  */
-import {panelNode as node,panelMake as make,labelledControl} from './view-controls.ts';
+import {panelNode,panelMake as make,labelledControl} from './view-controls.ts';
 import {DEFAULT_CLEAN,DEFAULT_FLAGS,POSE_MAP_SCHEMA,type RetargetFlags,type RetargetLine} from '../src/retarget.ts';
 import type {RetargetJobView,RetargetStatusView,RebuildRefusal} from './rebuild-client.ts';
 
@@ -40,6 +40,7 @@ function readMap(text:string):{map:PoseMap}|{error:string} {
 }
 
 export interface RetargetPanelDeps {
+ el?:typeof panelNode;
  editContext?:()=>number;
  apply:(body:{sequence:string;map:PoseMap;flags:RetargetFlags})=>Promise<RetargetJobView|RebuildRefusal|null>;
  reset:()=>void;
@@ -66,6 +67,7 @@ const numberInput=(id:string,value:number,step:string,label:string)=>{const n=ma
 const checkbox=(id:string,checked=false)=>make('input',{id,type:'checkbox',checked});
 
 export function bindRetargetPanel(deps:RetargetPanelDeps):RetargetPanel {
+ const node=deps.el??panelNode;
  const body=node('retarget-body');
  let status:RetargetStatusView|null=null,entries:{chain:Chain;on:boolean}[]=[],rest:Omit<PoseMap,'chains'>={spec:POSE_MAP_SCHEMA},shown:string[]=[],isBusy=false;
  const log:string[]=[];

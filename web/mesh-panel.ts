@@ -6,7 +6,7 @@
  * op at `/meshes/<part>`), Reset, the counts and `TEXTURE_STRETCH` after a build and the folds reading on the
  * revision. The draft (`#mesh-pending`) keeps the part and its pending entry; nothing reaches the package.
  */
-import {panelNode as node,panelMake as make} from './view-controls.ts';
+import {panelNode,panelMake as make} from './view-controls.ts';
 import {
  addSegment,entryChanges,entryRegions,entrySegments,entryValue,freeRegionName,hitRegionPoint,meshDraftText,meshMode,modeNotEditable,moveRegionPoint,
  paramsFor,parseMeshDraft,polygonRegion,precheckEntry,removeSegment,segmentChoices,setEntryValue,setRibs,snapPoint,withRegions,FLOORS,RULES,MESH_PANEL_SCHEMA,
@@ -18,6 +18,7 @@ import type {OverlayCircle,OverlayProject,OverlayRegion} from './rig-overlays.ts
 import { isJsonObject as isObject } from '../src/setup-mesh.ts';
 
 export interface MeshPanelHost {
+ el?:typeof panelNode;
  pane:HTMLElement;
  project:()=>OverlayProject|null;
  mapping:()=>CropWorldMapping;
@@ -63,6 +64,7 @@ export function paneToRig(project:OverlayProject,mapping:Extract<CropWorldMappin
 }
 
 export function bindMeshPanel(host:MeshPanelHost):MeshPanel {
+ const node=host.el??panelNode;
  const state=node('mesh-panel-state'),params=node('mesh-params'),regionsArea=node('mesh-regions'),segmentsList=node('mesh-segments'),diffList=node('mesh-diff'),precheckList=node('mesh-precheck');
  const addCircle=node<HTMLButtonElement>('mesh-add-circle'),drawPolygon=node<HTMLButtonElement>('mesh-add-polygon'),dragToggle=node<HTMLButtonElement>('mesh-regions-edit');
  const segmentBone=node<HTMLSelectElement>('mesh-segment-bone'),segmentAdd=node<HTMLButtonElement>('mesh-segment-add');

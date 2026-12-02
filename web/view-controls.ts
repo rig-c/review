@@ -42,17 +42,17 @@ export function bookmarkCameraKept(opening:boolean,hosted:boolean):boolean {retu
 export function themePreference(value:unknown):ThemePreference {return value==='dark'||value==='light'?value:'system';}
 
 /** The inspection appearance is transient; workspace Settings owns the saved browser default. */
-export function bindAppearance(control:HTMLSelectElement,initial:ThemePreference='system'):{get:()=>ThemePreference;set:(value:ThemePreference)=>void;dispose:()=>void} {
+export function bindAppearance(control:HTMLSelectElement,initial:ThemePreference='system',applyToDocument:()=>boolean=()=>true):{get:()=>ThemePreference;set:(value:ThemePreference)=>void;dispose:()=>void} {
  let current=themePreference(initial);
  const system=matchMedia('(prefers-color-scheme: light)');
- const render=()=>{document.documentElement.dataset.theme=current==='system'?(system.matches?'light':'dark'):current;control.value=current;};
+ const render=()=>{if(applyToDocument())document.documentElement.dataset.theme=current==='system'?(system.matches?'light':'dark'):current;control.value=current;};
  const set=(value:ThemePreference)=>{current=themePreference(value);render();};
  const change=()=>set(themePreference(control.value));control.addEventListener('change',change);system.addEventListener('change',render);render();
  return {get:()=>current,set,dispose:()=>{control.removeEventListener('change',change);system.removeEventListener('change',render);}};
 }
 export function syncStageLayout(area:Pick<HTMLElement,'clientWidth'|'clientHeight'|'dataset'>):boolean {const next=stageOrientation(area.clientWidth,area.clientHeight);if(area.dataset.orientation===next)return false;area.dataset.orientation=next;return true;}
 export function bindStageLayout(area:HTMLElement,changed:()=>void):()=>void {
- const render=()=>{if(syncStageLayout(area))changed();};
+ const render=()=>{if(area.isConnected!==false&&syncStageLayout(area))changed();};
  const contextMenu=(event:Event)=>{if(!(event.target instanceof Element&&event.target.closest('.stage-comment-composer,input,textarea,select,[contenteditable]:not([contenteditable="false"])')))event.preventDefault();};
  const observer=new ResizeObserver(render);observer.observe(area);area.addEventListener?.('contextmenu',contextMenu);render();return ()=>{observer.disconnect();area.removeEventListener?.('contextmenu',contextMenu);};
 }
@@ -289,6 +289,8 @@ export interface InspectorTabRow {
  root?:HTMLElement;scrollRoot?:HTMLElement;initialize?:boolean;
  /** Explicit activation reveals an existing host panel, including an already-selected tab; restore never calls it. */
  reveal?:(id:string)=>void;
+ /** Asynchronous hosts commit selection themselves. Arrow keys move focus only. */
+ activateRequest?:(id:string)=>void;
 }
 export interface InspectorTabs {select(id:string):void;restore(id:string):void;state():string|undefined;dispose():void}
 /** beforeChange runs while the old panel is visible; changed runs after the new one is shown.
@@ -329,17 +331,21 @@ export function bindInspectorTabs(changed:()=>void,beforeChange:()=>void=()=>{},
  const key=(tab:InspectorTabItem,event:KeyboardEvent)=>{
   if(tab.attribute==='aria-pressed')return;const visible=tabs.filter(item=>!item.button.hidden),index=visible.indexOf(tab);if(index<0)return;
   const next=event.key==='ArrowRight'?(index+1)%visible.length:event.key==='ArrowLeft'?(index+visible.length-1)%visible.length:event.key==='Home'?0:event.key==='End'?visible.length-1:null;
-  if(next===null)return;event.preventDefault();const target=visible[next];if(target){if(row.reveal)target.button.focus();activate(target.id,true);if(!row.reveal)target.button.focus();}
+  if(next===null)return;event.preventDefault();const target=visible[next];if(!target)return;
+  if(row.activateRequest){target.button.focus({preventScroll:true});return;}
+  if(row.reveal)target.button.focus();activate(target.id,true);if(!row.reveal)target.button.focus();
  };
+ const request=(tab:InspectorTabItem)=>{if(row.activateRequest){tab.button.focus({preventScroll:true});row.activateRequest(tab.id);}else activate(tab.id,true);};
  if(root){
-  const tabOf=(event:Event)=>{const button=(event.target as Element|null)?.closest?.('button[data-block-target]');return tabs.find(tab=>tab.button===button);};
-  const click=(event:Event)=>{const tab=tabOf(event);if(tab)activate(tab.id,true);};
+  const selector=row.activateRequest?'button':'button[data-block-target]';
+  const tabOf=(event:Event)=>{const button=(event.target as Element|null)?.closest?.(selector);return tabs.find(tab=>tab.button===button);};
+  const click=(event:Event)=>{const tab=tabOf(event);if(tab)request(tab);};
   const keydown=(event:KeyboardEvent)=>{const tab=tabOf(event);if(tab)key(tab,event);};
   root.addEventListener('click',click);root.addEventListener('keydown',keydown);
   disposers.push(()=>{root.removeEventListener('click',click);root.removeEventListener('keydown',keydown);});
  }else{
   for(const tab of tabs){
-   const click=()=>activate(tab.id,true),keydown=(event:KeyboardEvent)=>key(tab,event);
+   const click=()=>request(tab),keydown=(event:KeyboardEvent)=>key(tab,event);
    tab.button.onclick=click;if(tab.attribute==='aria-selected')tab.button.onkeydown=keydown;
    disposers.push(()=>{if(tab.button.onclick===click)tab.button.onclick=null;if(tab.button.onkeydown===keydown)tab.button.onkeydown=null;});
   }

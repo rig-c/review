@@ -19,10 +19,11 @@ import {
 } from '../src/cut-edits.ts';
 import {canvasToCrop} from './chest-editor.ts';
 import type {OverlayMarker,OverlayPoint,OverlayProject,OverlayRegion} from './rig-overlays.ts';
-import {panelNode as node,panelMake as make,textEntryFocused} from './view-controls.ts';
+import {panelNode,panelMake as make,textEntryFocused} from './view-controls.ts';
 import type {PatchJobView,RebuildRefusal} from './rebuild-client.ts';
 
 export interface CutsPanelDeps {
+ el?:typeof panelNode;root?:ParentNode;active?:()=>boolean;
  pane:HTMLElement;canvas:HTMLElement;
  project:()=>OverlayProject|null;mapping:()=>CropWorldMapping;inspector:()=>string|undefined;
  pause:()=>void;changed:()=>void;saved:()=>void;
@@ -60,6 +61,7 @@ function hitHandle(points:readonly {id:string;at:OverlayPoint}[],p:OverlayPoint)
 const drawText=(d:CutDraw)=>typeof d==='string'?d:`before ${d.before}`;
 
 export function bindCutsPanel(deps:CutsPanelDeps):CutsPanel {
+ const node=deps.el??panelNode;
  const state=node('cuts-panel-state'),toggle=node<HTMLButtonElement>('cuts-edit'),picker=node<HTMLSelectElement>('cuts-select'),editor=node('cuts-editor'),pending=node('cuts-pending-list');
  const applyButton=node<HTMLButtonElement>('cuts-apply'),resetButton=node<HTMLButtonElement>('cuts-reset'),statusOut=node('cuts-status'),readout=node('cuts-readout'),draft=node<HTMLTextAreaElement>('cuts-pending');
  const addForm=node('cuts-add');
@@ -173,7 +175,7 @@ export function bindCutsPanel(deps:CutsPanelDeps):CutsPanel {
   }
   if(kind==='cancel'){placing=null;render();deps.changed();}
  });
- const keyDown=(event:KeyboardEvent)=>{if(event.code==='Space'&&!textEntryFocused(event.target))space=true;};
+ const keyDown=(event:KeyboardEvent)=>{if(deps.active?.()!==false&&event.code==='Space'&&!textEntryFocused(event.target))space=true;};
  const keyUp=(event:KeyboardEvent)=>{if(event.code==='Space')space=false;};
  const down=(event:PointerEvent)=>{
   if(!active||busy||space||!event.isPrimary||event.button!==0)return;
@@ -195,7 +197,7 @@ export function bindCutsPanel(deps:CutsPanelDeps):CutsPanel {
  for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)deps.pane.addEventListener(type,end,true);
  document.addEventListener('keydown',keyDown,true);window.addEventListener('keyup',keyUp,true);
  const observer=new MutationObserver(()=>panel.sync());
- for(const selector of document.querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
+ for(const selector of (deps.root??document).querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
 
  const colors=()=>({stroke:deps.token('--rv-mesh-region'),fill:deps.token('--rv-mesh-region-fill'),handle:deps.token('--rv-mesh-handle'),ink:deps.token('--rv-bone-ink'),labelBg:deps.token('--rv-bone-label-bg'),joint:deps.token('--rv-landmark'),pending:deps.token('--rv-bone-pending')});
  const world=(p:RigPoint)=>{const m=deps.mapping();return m.available?m.toWorld(p[0],p[1]):null;};

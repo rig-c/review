@@ -384,6 +384,7 @@ async function singleControlReadbackHarness(h:ReturnType<typeof rigFramingHarnes
  expect(sharedStart).toBeGreaterThan(0);expect(sharedEnd).toBeGreaterThan(sharedStart);
  const script=`function open(viewport,source){
   const {player,assets}=source,{paneFrame,updateCamera,fitActiveCamera,fitCamera,setCameraSync,numericView}=viewport;
+  const managed=false,suspended=false;
   const parts=null,appearance=null,referenceSize=null,animation='idle',time=.25,duration=1,playing=false,video=null,persistence=null;
   const layers={images:true,mesh:false,bones:false},data={},saving=false,stripBusy=false;
   let seekingControl=false;

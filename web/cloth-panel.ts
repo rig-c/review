@@ -10,7 +10,7 @@
  * Hand-editing the drafted constraints is the physics block's, after the draft. The draft keeps the pending edits
  * (`#cloth-pending`).
  */
-import {panelNode as node,panelMake as make} from './view-controls.ts';
+import {panelNode,panelMake as make} from './view-controls.ts';
 import {ClothFieldError,fieldText,recipeFromFields,recipeOps,RECIPE_FIELDS,type ClothTagView,type RecipeField} from '../src/cloth-recipe.ts';
 import type {PatchOp} from '../src/config-patch.ts';
 import {itemApplied} from '../src/applied-blocks.ts';
@@ -20,6 +20,7 @@ import type {ClothStatusView,PatchJobView,RebuildRefusal} from './rebuild-client
 import { isObject } from '../src/setup-mesh.ts';
 
 export interface ClothPanelDeps {
+ el?:typeof panelNode;root?:ParentNode;
  project:()=>OverlayProject|null;mapping:()=>CropWorldMapping;inspector:()=>string|undefined;
  pause:()=>void;changed:()=>void;saved:()=>void;
  apply:(ops:PatchOp[])=>Promise<PatchJobView|RebuildRefusal|null>;
@@ -45,6 +46,7 @@ export interface ClothPanel {
 }
 
 export function bindClothPanel(deps:ClothPanelDeps):ClothPanel {
+ const node=deps.el??panelNode;
  const state=node('cloth-panel-state'),toggle=node<HTMLButtonElement>('cloth-links'),picker=node<HTMLSelectElement>('cloth-tag'),declared=node<HTMLInputElement>('cloth-declared'),fields=node('cloth-fields'),pending=node('cloth-pending-list');
  const applyButton=node<HTMLButtonElement>('cloth-apply'),resetButton=node<HTMLButtonElement>('cloth-reset'),statusOut=node('cloth-status'),readout=node('cloth-readout'),draft=node<HTMLTextAreaElement>('cloth-pending');
  let status:ClothStatusView|null=null,reason:string|null=null,selected='',active=false,busy=false,appliedOps:PatchOp[]=[];
@@ -109,7 +111,7 @@ export function bindClothPanel(deps:ClothPanelDeps):ClothPanel {
  applyButton.onclick=()=>{void panel.apply();};
  resetButton.onclick=()=>{if(!busy)void deps.reset();};
  const observer=new MutationObserver(()=>panel.sync());
- for(const selector of document.querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
+ for(const selector of (deps.root??document).querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
  const colors=()=>({stroke:deps.token('--rv-mesh-region'),fill:'transparent',handle:deps.token('--rv-mesh-handle'),ink:deps.token('--rv-bone-ink'),labelBg:deps.token('--rv-bone-label-bg'),pending:deps.token('--rv-bone-pending')});
  const world=(p:[number,number])=>{const m=deps.mapping();return m.available?m.toWorld(p[0],p[1]):null;};
  const restore=()=>{

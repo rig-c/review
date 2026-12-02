@@ -31,6 +31,7 @@ function load(storage: Map<string, string>, rows: Row[], restoredAnswer: boolean
     submitComments: async (feedback: unknown, general: unknown) => {sends.push([feedback, general]); return 'job.saved';},
   };
   const run = new Function('host', 'rows', 'storage', 'projectComments', `
+    const managed = false, disposed = false;
     let session = null, saving = false, commentSending = false, dirty = false;
     let commentSendState = null, draftConflict = false, actReadOnly = null, draftStatus = null, pendingStageComment = null;
     let recordSaveStateShown = false, recordAnswered = false, sentAloneCache = null, answerInFlightRows = [];

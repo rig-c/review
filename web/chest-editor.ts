@@ -22,8 +22,8 @@ export const bustInputId=(side:BustSide,field:typeof bustFields[number])=>`bust-
 const sideRow=(side:BustSide)=>side==='r'?0:1;
 const sideTag=(side:BustSide)=>side==='r'?'R':'L';
 
-export function chestField(id:string):ChestFieldValue|undefined {
- const node=document.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;
+export function chestField(id:string,root:Pick<Document,'getElementById'>=document):ChestFieldValue|undefined {
+ const node=root.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;
  return node?{value:node.value,...(node instanceof HTMLInputElement&&node.type==='checkbox'?{checked:node.checked}:{})}:undefined;
 }
 
@@ -306,6 +306,7 @@ export function hitLandmark(markers:readonly {key:LandmarkKey;at:OverlayPoint}[]
 }
 
 export interface ChestEditorHost {
+ root?:Pick<Document,'getElementById'|'querySelectorAll'>;active?:()=>boolean;
  /** Receives capture-phase pointer events before the viewport's pan. */
  pane:HTMLElement;
  /** The overlay canvas: pointer coordinates are local to it, as the projection's are. */
@@ -428,13 +429,14 @@ function bindJobChestDraft(field:(id:string)=>HTMLInputElement|null,job:Exclude<
 }
 
 export function bindChestEditor(host:ChestEditorHost):ChestEditor {
- const node=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
+ const root=host.root??document;
+ const node=<T extends HTMLElement>(id:string)=>root.getElementById(id) as T;
  const toggle=node<HTMLButtonElement>('chest-edit'),bar=node<HTMLElement>('chest-editor-bar'),status=node<HTMLElement>('chest-editor-status');
- const field=(id:string)=>document.getElementById(id) as HTMLInputElement|null;
+ const field=(id:string)=>root.getElementById(id) as HTMLInputElement|null;
  const read:ChestFieldReader=id=>{const f=field(id);return f?{value:f.value}:undefined;};
  const log=node<HTMLElement>('chest-editor-log'),apply=node<HTMLButtonElement>('bust-apply'),reset=node<HTMLButtonElement>('bust-reset');
  // #345: optional, so a page without the detail block still binds.
- const markers=document.getElementById('chest-markers') as HTMLButtonElement|null,unavailableLine=document.getElementById('chest-unavailable');
+ const markers=root.getElementById('chest-markers') as HTMLButtonElement|null,unavailableLine=root.getElementById('chest-unavailable');
  const job=typeof host.job==='object'?host.job:null,jobDraft=job?bindJobChestDraft(field,job):null;
  const circlesButton=node<HTMLButtonElement>('bust-mode-circles'),downloadButton=node<HTMLButtonElement>('bust-download');
  if(job){
@@ -515,7 +517,7 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
   else{readout.textContent=shownReadout.text;readout.title=shownReadout.text;}
   readout.classList.toggle('error',shownReadout.error);
   for(const button of bar.querySelectorAll<HTMLButtonElement>('[data-landmark]'))button.setAttribute('aria-pressed',String(button.dataset.landmark===next));
-  for(const id of ['lm-alpha','lm-clearance']){const out=document.getElementById(`${id}-value`);const f=field(id);if(out&&f)out.textContent=f.value;}
+  for(const id of ['lm-alpha','lm-clearance']){const out=root.getElementById(`${id}-value`);const f=field(id);if(out&&f)out.textContent=f.value;}
   if(job){
    if(modeInput)modeInput.value='landmarks';
    const target=jobDraft!.target();
@@ -575,7 +577,7 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
   if(!jobDraft){host.reset();return;}
   jobDraft.reset();cancelGesture();sync();host.changed();
  });
- const keyDown=(event:KeyboardEvent)=>{if(event.code==='Space'&&!textEntryFocused(event.target))space=true;};
+ const keyDown=(event:KeyboardEvent)=>{if(host.active?.()!==false&&event.code==='Space'&&!textEntryFocused(event.target))space=true;};
  const keyUp=(event:KeyboardEvent)=>{if(event.code==='Space')space=false;};
  const blur=()=>{space=false;};
  const down=(event:PointerEvent)=>{
@@ -612,7 +614,7 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
  document.addEventListener('keydown',keyDown,true);window.addEventListener('keyup',keyUp,true);window.addEventListener('blur',blur);
  // The selected section is the header switch's pressed state; follow it without touching the switch's own wiring.
  const observer=new MutationObserver(()=>sync());
- for(const selector of document.querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
+ for(const selector of root.querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
  const unsubscribeLanguage=job?onLanguageChange(sync):null;
  sync();
  return {

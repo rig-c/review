@@ -185,7 +185,7 @@ A single primary target can use `--compare <other-dir>` with an explicit
 `--reference <video>`; a multi-target batch with `--compare` is refused.
 `--direct` accepts one primary target only.
 
-Compatible repeated opens add to the same owner list and print the same root
+Compatible repeated opens register targets in the same owner workspace and print the same root
 owner URL, including its owner capability within that host incarnation. They exit
 0 and add no listener or resident per-rig worker.
 
@@ -198,23 +198,27 @@ rig-review feedback dirA --animation idle --format json
 A consumer opened N rigs with N sequential `open` calls. Use the batch form when
 all targets are known together. Duplicate compatible registrations reuse the
 entry; conflicting options refuse with `WORKSPACE_TARGET_OPTIONS_MISMATCH`.
-The owner selects targets from the list. `--view-only` entries are labelled
-**Inspection only** and have no semantic act or pending approval. Existing
-feedback semantics still apply within each inspection. Retrieve submitted
+The owner selects targets from the tabs in the shared header. A long title can
+be read in full in its tooltip. An unavailable target shows its refusal code
+and leaves the current selection in place. `--view-only` targets have no semantic
+act or pending approval. Existing feedback semantics still apply within each
+inspection. Retrieve submitted
 feedback using each target's exact original inputs, references and handoff
 arguments. A shared owner URL supplies no feedback identity or approval.
 
-Inspection frames load on selection and remain retained for their target's
-camera, time, selected part/panel and source-bound draft. Switching pauses hidden
-playback. Reviewer-authored words remain verbatim. Admission and retained frames
-share a 32-target application limit. Adding target 33 refuses atomically with
+The shared inspection loads a target on selection and retains its camera, time,
+selected part/panel and source-bound draft across switches. Switching pauses the
+previous target. Reviewer-authored words remain verbatim. The workspace admits
+up to 32 targets. Adding target 33 refuses atomically with
 `WORKSPACE_TARGET_LIMIT`, preserving the existing registrations. This bound is
 an application limit, not a hardware memory or performance guarantee.
 
 ### Workspace lifecycle and restart
 
-The workspace owns one aggregate live lifecycle, shared by the owner page and
-its target contexts. Target contexts have no independent server shutdown timers.
+The workspace owns one aggregate live lifecycle. An owner page uses one live
+connection across all its target tabs. A separately opened target link has its
+own connection to that same workspace. Target contexts have no independent
+server shutdown timers.
 After all live connections close, the workspace waits the 3-second grace period
 and for registrations, active response streams and target work to finish before
 stopping. A workspace with no connected page has a 30-minute unopened window;

@@ -100,8 +100,6 @@ export const enCatalog: Readonly<Record<string, string>> = {
   "WORKSPACE_TARGET_UNKNOWN": "WORKSPACE_TARGET_UNKNOWN",
   "rig-review-open-workspace/1": "rig-review-open-workspace/1",
   "rig-review-open-targets/1": "rig-review-open-targets/1",
-  "rig-review-workspace-visibility/1": "rig-review-workspace-visibility/1",
-  "rig-review-workspace-ready/1": "rig-review-workspace-ready/1",
   "rig-review-owner-workspace/1:": "rig-review-owner-workspace/1:",
   "Producer check passed": "Producer check passed",
   "Producer check failed": "Producer check failed",

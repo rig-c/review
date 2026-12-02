@@ -120,7 +120,7 @@ function mountRecordAct(dom: ReturnType<typeof mountActDom>, localStore = new Ma
   const el = (id: string) => document.getElementById(id)!;
   const recordComments: {id: string; summary: string}[] = [];
   const probe: {communicationPending?: () => boolean; refresh?: () => void} = {};
-  mountRecord({probe, communicationPanel, host, paired: false, interview: undefined, rigInspector, sendComments, rigAsk, askHeadline: headline,
+  mountRecord({probe, communicationPanel, host, managed: false, paired: false, interview: undefined, rigInspector, sendComments, rigAsk, askHeadline: headline,
     document, el, button: el, select: el, text: (id: string, value: string) => setSourceText(el(id), value),
     t, setSourceText, setSourceAttribute, sourceTextContent, jobSubmissionRefusal,
     localStorage: {getItem: (k: string) => localStore.get(k) ?? null, setItem: (k: string, v: string) => {localStore.set(k, v);}},

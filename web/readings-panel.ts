@@ -4,7 +4,7 @@
  * lines and the timeline ticks on the transport scrub — two colours, the inspected build above the scratch build — each
  * tick a button that seeks to its frame's time. The server runs `rigc render`; this draws what came back.
  */
-import {panelNode as node,panelMake as make} from './view-controls.ts';
+import {panelNode,panelMake as make} from './view-controls.ts';
 import {readingTicks,ticksOnClip,worstLine,READINGS_SCHEMA,type ReadingsContext,type ReadingBuild,type ReadingRequest,type ReadingResult,type ReadingTick} from '../src/readings.ts';
 import {scrubBox} from './scrub-box.ts';
 import {THUMB} from './scrub-thumb.ts';
@@ -43,9 +43,11 @@ export interface ReadingsPanel {
  ticks(job:ReadingsJobView|null,animation:string,duration:number):ReadingTick[];
  shownLines():string[];
 }
-export interface ReadingsPanelDeps {run:()=>void;seek:(animation:string,frame:number,time:number|null,label:string)=>void}
+export interface ReadingsPanelDeps {
+ el?:typeof panelNode;run:()=>void;seek:(animation:string,frame:number,time:number|null,label:string)=>void}
 
 export function bindReadingsPanel(deps:ReadingsPanelDeps):ReadingsPanel {
+ const node=deps.el??panelNode;
  const folds=node<HTMLInputElement>('readings-folds'),overlaps=node<HTMLInputElement>('readings-overlaps');
  const pairs={
   pass:{on:node<HTMLInputElement>('readings-pass-on'),a:node<HTMLInputElement>('readings-pass-cloth'),b:node<HTMLInputElement>('readings-pass-leg')},

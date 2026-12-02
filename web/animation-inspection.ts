@@ -56,6 +56,7 @@ export function buildRulerTicks(end:number,zoom=1):number[] {
 }
 
 export interface AnimationPanelOptions {
+ active?:()=>boolean;
  host:HTMLElement;
  stage:HTMLElement;
  select:(value:InspectionTarget)=>void;
@@ -331,6 +332,7 @@ export class AnimationInspectionPanel {
   this.stagePick=bindStagePick({stage,project:(x,y)=>options.project(x,y),frame:()=>this.frame,enabled:()=>options.enabled(),held:()=>this.space,
    selectable:slot=>this.has({kind:'slot',name:slot}),select:slot=>this.select({kind:'slot',name:slot}),paint:domHoverPainter(this.picks)});
   const key=(e:KeyboardEvent)=>{
+   if(options.active?.()===false){if(e.code==='Space'&&e.type==='keyup')this.space=false;return;}
    if(e.code==='Space'){this.space=e.type==='keydown';this.stagePick?.refresh();}
    if(e.type==='keydown'&&(e.key==='Delete'||e.key==='Backspace')&&!this.isBusy){
     const active=document.activeElement as Element|null;
@@ -347,7 +349,7 @@ export class AnimationInspectionPanel {
     }
    }
   };
-  const blur=()=>{this.space=false;this.stagePick?.reset();};
+  const blur=()=>{this.space=false;if(options.active?.()!==false)this.stagePick?.reset();};
   window.addEventListener('keydown',key);window.addEventListener('keyup',key);window.addEventListener('blur',blur);
   this.disposers.push(()=>{this.stagePick?.dispose();window.removeEventListener('keydown',key);window.removeEventListener('keyup',key);window.removeEventListener('blur',blur);});
 

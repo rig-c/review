@@ -1,6 +1,6 @@
 /** #511 ordinary Nova sample. Only synthetic strip-probe copies and normal source CLI launch. */
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash, createHmac} from 'node:crypto';
 import {PNG} from 'pngjs';
 import {enCatalog} from '../web/catalog-en.ts';
 import {koCatalog} from '../web/catalog-ko.ts';
@@ -11,14 +11,18 @@ import {launchCdpSession, type InputCdpSession} from './parts-explorer-browser.t
 import {jobInputHashes} from './helpers/job-api-fixture.ts';
 import {focusCompareSide, PROBE_MP4_BASE64} from './compare-mode-browser.ts';
 import {parseWorkspaceRecord, readPrivate} from '../src/open-workspace-state.ts';
+import {WORKSPACE_TARGET_DOMAIN} from '../src/open-workspace-contract.ts';
+import type {ControlInspection, ControlReceipt} from '../src/control.ts';
+import {entryHtml} from '../src/build.ts';
 import type {CompareBinding, CompareResponse} from '../src/compare.ts';
 
 const foreground = Bun.argv.includes('--foreground');
 const singleEntry = Bun.argv.includes('--single-entry');
 const foregroundDrains: Promise<{output: string; error?: unknown}>[] = [];
 let foregroundOwner: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | undefined;
-const language = Bun.argv[Bun.argv.indexOf('--lang') + 1];
-assert.ok(language === 'en' || language === 'ko');
+const languageArg = Bun.argv[Bun.argv.indexOf('--lang') + 1];
+assert.ok(languageArg === 'en' || languageArg === 'ko');
+const language: 'en' | 'ko' = languageArg;
 const catalog = language === 'ko' ? koCatalog : enCatalog;
 const localized = (key: string) => catalog[key] ?? key;
 const output = Bun.argv[Bun.argv.indexOf('--out') + 1] || 'evidence/open-workspace-' + language;
@@ -33,6 +37,28 @@ const inputs: string[] = [], children: Bun.Subprocess[] = [];
 const observations: Record<string, unknown> = {};
 let page: InputCdpSession | undefined, stateDir = join(root, 'state'), ownerURL = '';
 let port = 0;
+const tabs = '#app .owner-tabs [role=tab][data-target-key]';
+const selected = tabs + '[aria-selected=true]';
+const ownerModes = '#app > header .mode-switch';
+const noRetiredChrome = "!document.querySelector('.owner-list, .owner-stage>iframe, iframe[data-stage-embed=owner]')";
+const entries = `[...document.querySelectorAll('${tabs}')]`;
+const countTabs = (count: number) => `document.querySelectorAll('${tabs}').length===${count}`;
+const tabAt = (index: number) => `document.querySelectorAll('${tabs}')[${index}]`;
+const selectedAt = (index: number) => `${tabAt(index)}?.getAttribute('aria-selected')==='true'`;
+type TargetEntry = {key: string; entry: string; contentHash: string; title: string; animation: string | null};
+async function inventory() {
+  const url = new URL(ownerURL);
+  const response = await fetch(new URL('/workspace/api/targets', url), {
+    headers: {'X-Review-Capability': url.hash.slice(5)}, signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(response.status, 200);
+  return await response.json() as {incarnation: string; targets: TargetEntry[]};
+}
+async function targetInfo(index: number) {
+  const entry = (await inventory()).targets[index];
+  assert.ok(entry, 'registered target ' + index);
+  return {entry, url: new URL(entry.entry, ownerURL)};
+}
 const events: unknown[] = [];
 let expectedDeparture:{origin:string;paths:string[]}|undefined;
 const departureDialogs:{type:string;pathname:string;accepted:boolean}[]=[];
@@ -58,14 +84,12 @@ async function waitTelemetry(name: string) {
             rect:{x:box.x,y:box.y,width:box.width,height:box.height}};
         })};
     };
-    const frames=[...document.querySelectorAll('.owner-stage>iframe')].slice(0,32).map(frame=>{
-      try{
-        const entry=inspect(frame.contentDocument,frame.contentWindow);
-        const stage=frame.contentDocument.querySelector('.review-stage-panel iframe:not([hidden])');
-        return {...entry,hidden:frame.hidden,stage:stage?inspect(stage.contentDocument,stage.contentWindow):null};
-      }catch{return {unavailable:true,hidden:frame.hidden};}
-    });
-    return {owner:inspect(document,window),frames};
+    return {owner:inspect(document,window),selected:document.querySelector('${selected}')?.dataset.targetKey,
+      tabs:[...document.querySelectorAll('${tabs}')].map(tab=>tab.dataset.targetKey),
+      comment:document.querySelector('#stage-comment')?.getAttribute('aria-pressed'),
+      commentRefusal:document.querySelector('#stage-comment-refusal')?.textContent,
+      inspectionNotice:document.querySelector('#review-message')?.textContent,
+      commentPointer:window.__ownerCommentEvents};
   })()`);
   await record('wait-telemetry-' + name, telemetry);
 }
@@ -83,24 +107,12 @@ async function wait(expression: string, name: string) {
   }
 }
 
-function frameExpression(index: number, expression: string) {
-  return `(()=>{
-    const ownerFrame=document.querySelectorAll('.owner-stage>iframe')[${index}];
-    const childWindow=ownerFrame.contentWindow;
-    const childDocument=ownerFrame.contentDocument;
-    return (function(window,document){return (${expression});})(childWindow,childDocument);
-  })()`;
+function targetExpression(index: number, expression: string) {
+  return `(()=>${selectedAt(index)} ? (${expression}) : undefined)()`;
 }
-function canvasExpression(index: number, expression: string, nestedStage: boolean) {
-  if (!nestedStage) return frameExpression(index, expression);
-  return frameExpression(index, `(()=>{
-    const stageFrame=document.querySelector('.review-stage-panel iframe:not([hidden])');
-    return (function(window,document){return (${expression});})(stageFrame.contentWindow,stageFrame.contentDocument);
-  })()`);
-}
-
 async function inside<T>(index: number, expression: string): Promise<T> {
-  return page!.evaluate<T>(frameExpression(index, expression));
+  assert.ok(await page!.evaluate(selectedAt(index)), 'requested target is active: ' + index);
+  return page!.evaluate<T>(expression);
 }
 async function clickInside(index: number, selector: string) {
   await inside(index, `document.querySelector(${JSON.stringify(selector)}).click()`);
@@ -112,7 +124,9 @@ async function cli(args: string[], expected = 0) {
   const timeout = setTimeout(() => {child.kill('SIGTERM');}, 15000);
   try {
     const [exit, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-    await writeFile(join(output, 'cli-' + children.length + '.json'), JSON.stringify({args, exit, stdout, stderr}));
+    const publicStdout = args[0] === 'control' && stdout
+      ? JSON.stringify(JSON.parse(stdout), (key, value) => key === 'pageToken' ? undefined : value) : stdout;
+    await writeFile(join(output, 'cli-' + children.length + '.json'), JSON.stringify({args, exit, stdout:publicStdout, stderr}));
     if (expected === 0) assert.equal(exit, 0, 'normal CLI exit');
     else assert.notEqual(exit, 0, 'declared negative CLI exit');
     return {stdout, stderr, exit};
@@ -177,34 +191,46 @@ async function open(indices: number[]) {
   if (ownerURL) assert.equal(url.href, ownerURL);
   else ownerURL = url.href;
 }
-async function choose(row: number, mounted: number) {
-  await page!.evaluate(`document.querySelectorAll('.owner-list button')[${row}].click()`);
-  await wait(`document.querySelectorAll('.owner-stage>iframe').length===${mounted} && document.querySelectorAll('.owner-list button')[${row}].getAttribute('aria-pressed')==='true'`, 'target selection ' + row);
+async function choose(row: number) {
+  const point=await page!.evaluate<{x:number;y:number}>(`(()=>{
+    const tab=${tabAt(row)};
+    tab.scrollIntoView({block:'nearest',inline:'nearest'});
+    const box=tab.getBoundingClientRect();
+    const x=box.left+box.width/2,y=box.top+box.height/2;
+    if (!tab.contains(document.elementFromPoint(x,y))) throw Error('Target tab is not pointer reachable');
+    return {x,y};
+  })()`);
+  await page!.mouse('mouseMoved',point.x,point.y);
+  await page!.mouse('mousePressed',point.x,point.y);
+  await page!.mouse('mouseReleased',point.x,point.y);
+  await wait(selectedAt(row), 'target selection ' + row);
+  await wait(`document.querySelector('#app[data-ready=true]:not([inert])')!==null`, 'target ready ' + row);
+  assert.ok(await page!.evaluate(noRetiredChrome), 'the owner has no frame or target list');
+  const duplicate = await page!.evaluate<string[]>(`(()=>{
+    const seen=new Set(),duplicates=[];
+    for(const {id} of document.querySelectorAll('[id]')){if(seen.has(id))duplicates.push(id);else seen.add(id);}
+    return duplicates;
+  })()`);
+  assert.deepEqual(duplicate,[],'the active UI has unique connected IDs');
 }
 async function ready(index: number, animation: string) {
-  await wait(frameExpression(index, `!!document.querySelector('#animation-select') && document.querySelector('#animation-select').value===${JSON.stringify(animation)} && document.documentElement.lang===${JSON.stringify(language)} && !!document.querySelector('#rig-root canvas') && document.querySelector('#rig-root canvas').width>0 && document.querySelector('#rig-root canvas').height>0 && document.querySelector('#player-state')?.textContent===${JSON.stringify(localized('@rig-c/play · Actual rig'))}`), 'render ' + index);
+  await wait(targetExpression(index, `!!document.querySelector('#animation-select') && document.querySelector('#animation-select').value===${JSON.stringify(animation)} && document.documentElement.lang===${JSON.stringify(language)} && !!document.querySelector('#rig-root canvas') && document.querySelector('#rig-root canvas').width>0 && document.querySelector('#rig-root canvas').height>0 && document.querySelector('#player-state')?.textContent===${JSON.stringify(localized('@rig-c/play · Actual rig'))}`), 'render ' + index);
 }
 
-/** Existing shown/hidden screenshot oracle, clipped to the real iframe viewport. */
-async function capturePaint(index: number, canvasSelector = '#rig-root canvas', evidenceName = 'target-' + (index + 1), nestedStage = false) {
-  const evaluateCanvas = <T>(expression: string) => page!.evaluate<T>(canvasExpression(index, expression, nestedStage));
-  const rectangle = await page!.evaluate<{x: number; y: number; width: number; height: number}>(`(()=>{
-    const ownerFrame=document.querySelectorAll('.owner-stage>iframe')[${index}];
-    const frameRect=ownerFrame.getBoundingClientRect();
-    const stageFrame=${nestedStage}?ownerFrame.contentDocument.querySelector('.review-stage-panel iframe:not([hidden])'):null;
-    const stageRect=stageFrame?.getBoundingClientRect();
-    const childDocument=stageFrame?stageFrame.contentDocument:ownerFrame.contentDocument;
-    const childCanvas=childDocument.querySelector(${JSON.stringify(canvasSelector)});
-    const canvasRect=childCanvas.getBoundingClientRect();
-    const offsetX=frameRect.left+(stageRect?.left??0),offsetY=frameRect.top+(stageRect?.top??0);
-    const left=Math.ceil(Math.max(0,frameRect.left,offsetX,offsetX+canvasRect.left));
-    const top=Math.ceil(Math.max(0,frameRect.top,offsetY,offsetY+canvasRect.top));
-    const right=Math.floor(Math.min(innerWidth,frameRect.right,offsetX+(stageRect?.width??frameRect.width),offsetX+canvasRect.right));
-    const bottom=Math.floor(Math.min(innerHeight,frameRect.bottom,offsetY+(stageRect?.height??frameRect.height),offsetY+canvasRect.bottom));
+/** Measure the contribution of the active source canvas to the composed page. */
+async function capturePaint(index: number, canvasSelector = '#rig-root canvas', evidenceName = 'target-' + (index + 1)) {
+  const evaluateCanvas = <T>(expression: string) => inside<T>(index, expression);
+  await evaluateCanvas(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+  const rectangle = await evaluateCanvas<{x: number; y: number; width: number; height: number}>(`(()=>{
+    const canvas=document.querySelector(${JSON.stringify(canvasSelector)});
+    const rect=canvas.getBoundingClientRect(),pane=canvas.closest('.viewport').getBoundingClientRect();
+    const left=Math.ceil(Math.max(0,pane.left,rect.left));
+    const top=Math.ceil(Math.max(0,pane.top,rect.top));
+    const right=Math.floor(Math.min(innerWidth,pane.right,rect.right));
+    const bottom=Math.floor(Math.min(innerHeight,pane.bottom,rect.bottom));
     return {x:left,y:top,width:right-left,height:bottom-top};
   })()`);
-  assert.ok(rectangle.width > 0 && rectangle.height > 0, 'actual canvas intersects iframe viewport');
-  await evaluateCanvas(`new Promise(resolve=>window.requestAnimationFrame(()=>window.requestAnimationFrame(resolve)))`);
+  assert.ok(rectangle.width > 0 && rectangle.height > 0, 'actual canvas intersects the inspection viewport');
   const shownBytes = await page!.screenshot(rectangle);
   const shown = PNG.sync.read(shownBytes);
   const previous = await evaluateCanvas<string>(`(()=>{const canvas=document.querySelector(${JSON.stringify(canvasSelector)});const previous=canvas.style.visibility;canvas.style.visibility='hidden';return previous;})()`);
@@ -231,10 +257,93 @@ async function capturePaint(index: number, canvasSelector = '#rig-root canvas', 
 // Removed embedded atlas oracle: #735 lines 8-11 / #741 replaces stage navigation.
 // Existing main-viewport capturePaint assertions above retain actual source-rendered pixels.
 
-async function control(index: number) {
-  const result = await cli(['control', inputs[index]!, '--animation', 'synthetic-animation-' + (index + 1)]);
-  return JSON.parse(result.stdout);
+type ControlPage = {pageId: string; revision: number; inspection: ControlInspection};
+function controlArgs(index: number) {
+  return ['control', inputs[index]!, '--animation', 'synthetic-animation-' + (index + 1)];
 }
+async function control(index: number) {
+  const result = await cli(controlArgs(index));
+  const state = JSON.parse(result.stdout) as {sourceHash: string; instanceKey: string; pages: ControlPage[]};
+  assert.ok(state.pages.every(page => !Object.hasOwn(page,'pageToken')), 'CLI exposes only public page identity');
+  return state;
+}
+async function controlPage(index: number) {
+  const deadline = Date.now()+6000;
+  do {
+    const state = await control(index);
+    if (state.pages.length===1 && state.pages[0]!.inspection.ready) return state.pages[0]!;
+    await Bun.sleep(100);
+  } while(Date.now()<deadline);
+  throw new Error('Ready control page missing for target ' + index);
+}
+async function retainedControlRoundTrip() {
+  await choose(0);
+  const a = await controlPage(0);
+  assert.equal(a.inspection.playing,false,'ordinary-switch fixture begins paused');
+  await choose(1);
+  const b = await controlPage(1);
+  assert.equal(b.inspection.playing,false,'hidden-command control begins with B paused');
+  await choose(0);
+  const returned = await controlPage(0);
+  assert.deepEqual(returned, a, 'ordinary A → B → A preserves the complete paused page and revision');
+  await choose(1);
+  assert.ok(await page!.evaluate(selectedAt(1)));
+  assert.ok(a.inspection.capabilities.layers.bones, 'fixture exposes a safe independent layer');
+  const layers = {...a.inspection.layers, bones:!a.inspection.layers.bones};
+  // CLI returns an applied receipt only after the existing dispatch and page ack, including inactive polls.
+  const command = await cli([...controlArgs(0),'--page',a.pageId,'--expected-revision',String(a.revision),
+    '--request-id','hidden-owner-layers','--command',JSON.stringify({type:'layers',...layers})]);
+  const receipt = JSON.parse(command.stdout) as ControlReceipt;
+  assert.equal(receipt.status,'applied');
+  assert.equal(receipt.error,undefined);
+  assert.equal(receipt.pageId,a.pageId);
+  assert.equal(receipt.revision,a.revision+1);
+  assert.deepEqual(receipt.inspection?.layers,layers);
+  assert.ok(await page!.evaluate(selectedAt(1)));
+  assert.deepEqual(await controlPage(1),b,'A command leaves shown B inspection and revision unchanged');
+  await choose(0);
+  const after = await controlPage(0);
+  assert.equal(after.pageId,a.pageId);
+  assert.equal(after.revision,a.revision+1);
+  assert.deepEqual(after.inspection.layers,layers);
+  assert.equal(await inside(0,`document.querySelector('#layer-bones').checked`),layers.bones);
+  await record('inactive-control-receipt',{pageId:a.pageId,bPageId:b.pageId,bUnchanged:true,
+    ordinaryRevision:a.revision,afterRevision:after.revision,status:receipt.status,layers});
+}
+async function independentDirectControl() {
+  const {entry,url} = await targetInfo(0);
+  const owner = new URL(ownerURL);
+  const grant = createHmac('sha256',owner.hash.slice(5))
+    .update(WORKSPACE_TARGET_DOMAIN+'\0'+owner.searchParams.get('workspace')+'\0'+entry.key).digest('hex');
+  url.hash = 'cap='+grant;
+  url.searchParams.set('lang',language);
+  const ownerPage = await controlPage(0);
+  const direct = await launchCdpSession(join(root,'direct-target-browser'),{sendDeadlineMs:12000});
+  let independentId: string | undefined;
+  try {
+    await direct.setViewport(1100,900);
+    await direct.goto(url.href,language);
+    const deadline=Date.now()+8000;
+    do {
+      const state=await control(0);
+      if (state.pages.length===2) {
+        independentId=state.pages.find(candidate=>candidate.pageId!==ownerPage.pageId&&candidate.inspection.ready)?.pageId;
+        if(independentId)break;
+      }
+      await Bun.sleep(100);
+    } while(Date.now()<deadline);
+    assert.ok(independentId,'the direct target has its own public control page identity');
+    assert.notEqual(independentId,ownerPage.pageId);
+    assert.ok(await direct.evaluate(`document.querySelector('#rig-root canvas')?.width>0 && !document.querySelector('.owner-tabs') && !location.hash`));
+    assert.ok(await page!.evaluate(selectedAt(0)));
+    await direct.goto('about:blank');
+  } finally {await direct.close();}
+  const after = await controlPage(0);
+  assert.equal(after.pageId,ownerPage.pageId,'direct close leaves the owner control page available');
+  assert.equal(after.revision,ownerPage.revision);
+  await record('independent-direct-control',{directPageId:independentId,ownerPageId:ownerPage.pageId,ownerRevision:after.revision});
+}
+
 async function stopOwner() {
   const value = await readPrivate(join(stateDir, 'owner-workspace/host.json'));
   if (!value) return;
@@ -282,7 +391,13 @@ try {
     assert.equal(joined.stdout.trim(), ownerURL);
     await record('foreground-entry', {...initial, afterJoin: await foregroundInventory(), sameOwnerURL: true, joinerExits: [0, joined.exit]});
   }
+  const ownerSockets: string[] = [];
+  const cdp: {send?: (method:string,params?:Record<string,unknown>)=>Promise<unknown>} = {};
   page = await launchCdpSession(join(root, 'browser'), {sendDeadlineMs:20_000,browserArgs: singleEntry ? ['--single-process', '--no-zygote', '--num-raster-threads=1', '--js-flags=--max-old-space-size=1024'] : [], onEvent(event,send) {
+    if (event.method==='Runtime.executionContextCreated' && event.sessionId) cdp.send=send;
+    if (event.method==='Network.webSocketCreated' && typeof event.params?.url==='string') {
+      ownerSockets.push(new URL(event.params.url).pathname);
+    }
     // Same CDP departure handling as job-checkpoint-evidence-browser: only a planned departure may accept dirty-form beforeunload.
     if(event.method==='Page.javascriptDialogOpening'){
       const u=new URL(String(event.params?.url));
@@ -294,181 +409,193 @@ try {
     }
     if (event.method === 'Runtime.exceptionThrown') events.push(event);
   }});
+  assert.ok(cdp.send,'CDP session supports observing live sockets');
+  await cdp.send('Network.enable');
   await page.setViewport(1600, 1000); await page.goto(navigationURL(), language);
-  await wait(`document.querySelectorAll('.owner-list button').length===9`, 'nine rows');
-  const rows = await page.evaluate<string[]>(`[...document.querySelectorAll('.owner-target-status')].map(node=>node.textContent)`);
-  assert.ok(rows.every(value => value === localized('Inspection only')));
-  assert.equal(await page.evaluate(`document.querySelector('#app>.topbar select').getAttribute('aria-label')`), localized('Language'));
-  assert.equal(await page.evaluate(`document.querySelector('#app #workspace-left h2').textContent`), language === 'ko' ? '대상 · 9' : 'Targets · 9');
-  assert.deepEqual(await page.evaluate(`({headers:document.querySelectorAll('#app>header').length,
-    languages:[...document.querySelectorAll('#app select')].map(select=>[...select.options].map(option=>option.textContent)),
-    footer:document.querySelector('#app>footer [role=status]').textContent})`), {headers:1, languages:[['En','Kr']],
-    footer:localized('Select a target. Drafts stay with their original source.')});
-  await record('nine-inspection-rows', rows);
+  await wait(countTabs(9), 'nine target tabs');
+  const initialTargets = (await inventory()).targets;
+  assert.deepEqual(await page.evaluate(`${entries}.map(tab=>tab.dataset.targetKey)`), initialTargets.map(target=>target.key));
+  assert.deepEqual(await page.evaluate(`${entries}.map(tab=>tab.querySelector('[data-title]')?.textContent??tab.textContent.trim())`),
+    initialTargets.map(target=>target.title));
+  assert.equal(await page.evaluate(`document.querySelector('#app>header select').getAttribute('aria-label')`), localized('Language'));
+  assert.ok(await page.evaluate(noRetiredChrome));
+  assert.equal(await page.evaluate(`document.querySelectorAll('#app>header select').length`), 1);
+  assert.equal(await page.evaluate(`document.querySelector('#app>header #package-title')?.getClientRects().length??0`), 0);
+  await record('nine-target-tabs', initialTargets.map(({key,title,animation})=>({key,title,animation})));
   for (let index = 0; index < (singleEntry ? 2 : 9); index++) {
-    await choose(index, index + 1); await ready(index, 'synthetic-animation-' + (index + 1));
-    assert.equal(await page.evaluate(`document.querySelector('#app>.topbar #package-title').textContent`),
-      await page.evaluate(`document.querySelector('.owner-list button[aria-pressed=true] .owner-target-title').textContent`));
-    assert.ok(await inside(index, `document.querySelector('#app>.topbar').hidden &&
-      window.getComputedStyle(document.querySelector('#app>.topbar')).display==='none' &&
-      !document.querySelector('#settings-language').getClientRects().length &&
-      !new URLSearchParams(window.location.search).has('stageEmbed')`));
-    const rendered = await inside<any>(index, `(async()=>{const response=await fetch(new URL('api/review',window.location.href));const source=await response.json();return {animation:document.querySelector('#animation-select').value,renderer:document.querySelector('#renderer-state').textContent,canvasCount:document.querySelectorAll('#rig-root canvas').length,sourceHash:source.sourceHash,rigHash:source.reviewedSource.rig.sha256};})()`);
+    await choose(index); await ready(index, 'synthetic-animation-' + (index + 1));
+    const {entry, url} = await targetInfo(index);
+    const metadata = new URL('api/review', url);
+    const rendered = await inside<any>(index, `(async()=>{
+      const response=await fetch(${JSON.stringify(metadata.href)});
+      if (!response.ok) throw Error('Bound rig metadata HTTP '+response.status);
+      const source=await response.json();
+      return {animation:document.querySelector('#animation-select').value,renderer:document.querySelector('#renderer-state').textContent,
+        canvasCount:document.querySelectorAll('#rig-root canvas').length,sourceHash:source.sourceHash,rigHash:source.reviewedSource.rig.sha256};
+    })()`);
+    assert.equal(rendered.sourceHash,entry.contentHash);
     const modelHash = createHash('sha256').update(await readFile(join(inputs[index]!, 'build/skeleton.model.json'))).digest('hex');
     assert.equal(rendered.rigHash, modelHash);
     assert.ok(rendered.renderer.length > 0, 'localized last-render observation is present');
     const paint = await capturePaint(index);
     await record('render-' + (index + 1), {...rendered, paint});
   }
+  assert.deepEqual(ownerSockets,['/workspace/live'],'rig target switches share the same owner lease');
+  await record('owner-lease',{paths:ownerSockets.slice()});
   if (singleEntry) {
     const entry = await fetch(navigationURL().split('#')[0]);
-    assert.equal(await entry.text(), await readFile(new URL('../web/index.html', import.meta.url), 'utf8'));
-    const layout = await page.evaluate<any>(`(()=>{const app=document.getElementById('app'),stage=document.querySelector('.owner-stage').getBoundingClientRect();return {
-      viewport:[innerWidth,innerHeight],children:[...app.children].map(n=>n.tagName),statuses:document.querySelectorAll('#app>footer [role=status]').length,
-      footers:app.querySelectorAll('footer').length,bottom:stage.bottom,footerTop:app.querySelector('footer').getBoundingClientRect().top,
-      footerBottom:app.querySelector('footer').getBoundingClientRect().bottom,animations:[...document.querySelectorAll('.owner-target-animation')].map(n=>n.textContent)};})()`);
-    assert.deepEqual(layout.viewport, [1600, 1000]);assert.deepEqual(layout.children, ['HEADER','DIV','FOOTER']);
-    assert.equal(layout.statuses, 1);assert.equal(layout.footers, 1);assert.equal(layout.bottom, layout.footerTop);assert.equal(layout.footerBottom, 1000);
-    assert.deepEqual(layout.animations, Array.from({length:9},(_,i)=>'synthetic-animation-'+(i+1)));
-    await choose(0, 2);await clickInside(0,'#zoom-in');
-    await inside(0, 'window.__owner734Document=document');
+    assert.equal(await entry.text(), await entryHtml('workspace'));
+    const layout = await page.evaluate<any>(`({
+      viewport:[innerWidth,innerHeight],headers:document.querySelectorAll('#app>header').length,
+      tabs:document.querySelectorAll('${tabs}').length,canvas:!!document.querySelector('#rig-root canvas')
+    })`);
+    assert.deepEqual(layout,{viewport:[1600,1000],headers:1,tabs:9,canvas:true});
+    await choose(0);await clickInside(0,'#zoom-in');
+    await inside(0, 'window.__owner734Viewport=document.querySelector("#rig-viewport")');
     const held=await inside(0, `document.querySelector('#view-coordinates').textContent`);
-    await choose(1, 2);await choose(0, 2);
-    assert.equal(await inside(0, 'window.__owner734Document===document'), true);
+    await choose(1);await choose(0);
+    assert.equal(await inside(0, 'window.__owner734Viewport===document.querySelector("#rig-viewport")'), true);
     assert.equal(await inside(0, `document.querySelector('#view-coordinates').textContent`), held);
     await writeFile(join(output,'owner-single-entry-'+language+'.png'),await page.screenshot());
     assert.deepEqual(await Promise.all(inputs.map(jobInputHashes)),before);assert.equal(events.length,0);
     await record('single-entry-layout',layout);
-    await record('verdict',{status:'PASS',sample:'#734 single entry',language,viewport:[1600,1000],mainRigs:2,retainedFrameIdentity:true,cameraRetained:true,inputHashesUnchanged:true,
+    await record('verdict',{status:'PASS',sample:'#734 single entry',language,viewport:[1600,1000],mainRigs:2,retainedViewportIdentity:true,cameraRetained:true,inputHashesUnchanged:true,
       boundary:'synthetic source CLI owner composition; legacy acceptance suite not run'});
   } else {
-  const sidePanel = `document.querySelector('#workspace-left')`;
-  const separator = `document.querySelector('.workspace-side-left[role=separator]')`;
-  const panelWidth = await page.evaluate<number>(`${sidePanel}.getBoundingClientRect().width`);
-  const stageWidth = await page.evaluate<number>(`document.querySelector('.owner-stage').clientWidth`);
-  await page.evaluate(`${separator}.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true,bubbles:true,cancelable:true}))`);
-  await wait(`${sidePanel}.getBoundingClientRect().width>${panelWidth}`, 'shared target separator grows the panel');
-  const expandedWidth = await page.evaluate<number>(`${sidePanel}.getBoundingClientRect().width`);
-  await page.evaluate(`${sidePanel}.querySelector('.left-header button').click()`);
-  await wait(`${separator}.hidden && !!document.querySelector('#workspace-drawer-leftWidth .owner-list') &&
-    document.querySelector('.owner-stage').clientWidth>${stageWidth}`, 'shared target panel collapses');
-  await page.evaluate(`document.querySelector('.workspace-drawer-triggers [aria-controls=workspace-drawer-leftWidth]').click()`);
-  await wait(`!${separator}.hidden && ${sidePanel}.getBoundingClientRect().width===${expandedWidth}`, 'target panel restores its resized width');
-  await page.evaluate(`${separator}.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',shiftKey:true,bubbles:true,cancelable:true}))`);
-  await wait(`${sidePanel}.getBoundingClientRect().width===${panelWidth}`, 'target panel restores initial geometry');
-  await record('owner-target-panel', {initialWidth:panelWidth, expandedWidth, collapses:true});
+  const chrome = await page.evaluate(`(()=>{
+    const ids=[...document.querySelectorAll('[id]')].map(node=>node.id);
+    return {duplicateIds:ids.filter((id,i)=>ids.indexOf(id)!==i),
+      tabGroups:document.querySelectorAll('#app [role=tablist]:has([data-target-key])').length,
+      headers:document.querySelectorAll('#app>header').length};
+  })()`);
+  assert.deepEqual(chrome, {duplicateIds:[],tabGroups:1,headers:1});
+  await record('owner-tab-chrome', chrome);
+  await retainedControlRoundTrip();
+  await independentDirectControl();
   for (const locale of [language === 'en' ? 'ko' : 'en', language]) {
-    await page.evaluate(`(()=>{const picker=document.querySelector('#app>.topbar select');picker.value='${locale}';picker.dispatchEvent(new Event('change'));})()`);
-    await wait(`[...document.querySelectorAll('.owner-stage>iframe')].every(frame=>frame.contentDocument.documentElement.lang==='${locale}')`, 'picker reaches all nine frames in ' + locale);
+    await page.evaluate(`(()=>{const picker=document.querySelector('#app>header select');picker.value='${locale}';picker.dispatchEvent(new Event('change'));})()`);
+    await wait(`document.documentElement.lang==='${locale}'`, 'shell picker changes page locale to ' + locale);
   }
-  await choose(0, 9);
-  await wait(`!document.querySelector('#app>.topbar [data-mode=playback]').disabled`, 'outer Animate enabled');
-  await page.evaluate(`document.querySelector('#app>.topbar [data-mode=playback]').click()`);
-  await wait(frameExpression(0, `document.querySelector('[data-mode=playback]').getAttribute('aria-pressed')==='true'`), 'outer Animate activated in frame');
-  await clickInside(0, '[data-mode="rig"]');
-  await wait(`document.querySelector('#app>.topbar [data-mode=rig]').getAttribute('aria-pressed')==='true'`, 'frame Setup reflected outside');
+  await choose(0);
+  await wait(`!document.querySelector('${ownerModes} [data-mode=playback]').disabled`, 'Animate enabled');
+  await clickInside(0, ownerModes + ' [data-mode=playback]');
+  await wait(`document.querySelector('${ownerModes} [data-mode=playback]').getAttribute('aria-pressed')==='true'`, 'Animate activated');
+  await clickInside(0, ownerModes + ' [data-mode=rig]');
+  await wait(`document.querySelector('${ownerModes} [data-mode=rig]').getAttribute('aria-pressed')==='true'`, 'Setup activated');
+  const unavailableCompare = await page.evaluate(`(()=>{
+    const mode=document.querySelector('${ownerModes} [data-mode=compare]');
+    return {disabled:mode.disabled,title:mode.title};
+  })()`);
+  assert.deepEqual(unavailableCompare,{disabled:true,title:localized('No second build supplied: reopen with --compare <built> --reference <video>')});
   await clickInside(0, '[data-inspector="playback"]');
   await inside(0, `(()=>{const node=document.querySelector('#scrub');node.value='0.25';node.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
   await clickInside(0, '[data-part-list] button');
   await clickInside(0, '[data-inspector="playback"]');
   await clickInside(0, '#zoom-in');
   await clickInside(0, '#stage-comment');
-  const commentPoint=await page.evaluate<{x:number;y:number}>(`(()=>{const frame=document.querySelector('.owner-stage>iframe'),outer=frame.getBoundingClientRect(),r=frame.contentDocument.querySelector('#rig-viewport').getBoundingClientRect();return {x:outer.left+r.left+r.width/2,y:outer.top+r.top+r.height/2};})()`);
+  await wait(targetExpression(0, `document.querySelector('#rig-viewport').classList.contains('stage-comment-mode') &&
+    document.querySelector('#workspace-communication').getClientRects().length>0`), 'Comment panel and tool armed');
+  const commentHit=await page.evaluate<{point: {x:number;y:number} | null; rasters: unknown[]}>(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    const pane=document.querySelector('#rig-viewport'),r=pane.getBoundingClientRect();
+    const rasters=[];
+    for (const raster of pane.querySelectorAll('#rig-root img,#rig-root canvas')) {
+      const drawn=raster.getBoundingClientRect();
+      const left=Math.max(r.left,drawn.left),right=Math.min(r.right,drawn.right);
+      const top=Math.max(r.top,drawn.top),bottom=Math.min(r.bottom,drawn.bottom);
+      rasters.push({tag:raster.tagName,left,right,top,bottom});
+      if (right-left<8 || bottom-top<8) continue;
+      const x=left+(right-left)/3,y=top+(bottom-top)/3;
+      const hit=document.elementFromPoint(x,y);
+      if (pane.contains(hit)&&!hit.closest('.stage-comment-ui,button,input')) return resolve({point:{x,y},rasters});
+    }
+    resolve({point:null,rasters});
+  })))`);
+  await record('comment-hit-probe', commentHit);
+  const {point:commentPoint}=commentHit;
+  assert.ok(commentPoint, 'the comment pointer reaches the current stage after the panel opens');
+  await page.evaluate(`(()=>{
+    const pane=document.querySelector('#rig-viewport'), events=[];
+    window.__ownerCommentEvents=events;
+    for (const type of ['pointerdown','pointerup','pointercancel','gotpointercapture','lostpointercapture']) {
+      pane.addEventListener(type,event=>events.push({
+        type,target:event.target.id||event.target.nodeName,button:event.button,buttons:event.buttons,
+        isPrimary:event.isPrimary,pointerId:event.pointerId,
+        excluded:!!event.target.closest('.stage-comment-ui,button,input')
+      }),{capture:true,once:true});
+    }
+  })()`);
+  await page.mouse('mouseMoved',commentPoint.x,commentPoint.y);
   await page.mouse('mousePressed',commentPoint.x,commentPoint.y);
   await page.mouse('mouseReleased',commentPoint.x,commentPoint.y);
-  await wait(frameExpression(0, `!!document.querySelector('.stage-comment-composer input')`),'current comment composer');
+  await wait(targetExpression(0, `!!document.querySelector('.stage-comment-composer input')`),'current comment composer');
   // b433: composer cancels on blur by design (stage-comments.ts:221,227); retain a saved Comment.
   await inside(0, `(()=>{const form=document.querySelector('.stage-comment-composer');form.querySelector('input').value='Synthetic saved comment';form.requestSubmit();return true;})()`);
-  await wait(frameExpression(0, `!document.querySelector('.stage-comment-composer')&&[...document.querySelectorAll('.stage-comment-summary')].some(node=>node.textContent.includes('Synthetic saved comment'))`),'saved Comment list');
+  await wait(targetExpression(0, `!document.querySelector('.stage-comment-composer')&&[...document.querySelectorAll('.stage-comment-summary')].some(node=>node.textContent.includes('Synthetic saved comment'))`),'saved Comment list');
   await clickInside(0, '[data-inspector="playback"]');
   const snapshotExpression = `({animation:document.querySelector('#animation-select').value,time:document.querySelector('#scrub').value,zoom:document.querySelector('#zoom-value').textContent,part:document.querySelector('#selected-part').textContent,panel:document.querySelector('[data-inspector][aria-pressed="true"], [data-inspector][aria-selected="true"]')?.getAttribute('data-inspector'),comments:[...document.querySelectorAll('.stage-comment-summary')].map(node=>node.textContent),source:document.querySelector('#provenance-rig').textContent})`;
   const saved = await inside(0, snapshotExpression);
+  assert.equal(await inside(0, `document.querySelector('#copy-view')===null`),true,
+    'the single-rig shell preserves the already retired Copy view control');
   await record('retention-before', saved);
-  // Exercise the public legacy control locator while the real frame is connected.
+  // Read the actual owner inspection through its existing CLI control locator.
   await Bun.sleep(1200); const controlBefore = await control(0);
-  assert.equal(controlBefore.pages.length, 1); assert.ok(controlBefore.pages[0].inspection.ready);
-  assert.equal(controlBefore.pages[0].inspection.time, 0.25);
-  assert.equal(controlBefore.pages[0].inspection.playing, false);
-  assert.ok(controlBefore.pages[0].inspection.part?.slot, 'an actual part is selected');
-  assert.notEqual(controlBefore.pages[0].inspection.cameras.rig.zoom, 1, 'custom camera is nondefault');
+  assert.equal(controlBefore.pages.length, 1); assert.ok(controlBefore.pages[0]!.inspection.ready);
+  assert.equal(controlBefore.pages[0]!.inspection.time, 0.25);
+  assert.equal(controlBefore.pages[0]!.inspection.playing, false);
+  assert.ok(controlBefore.pages[0]!.inspection.part?.slot, 'an actual part is selected');
+  assert.notEqual(controlBefore.pages[0]!.inspection.cameras.rig.zoom, 1, 'custom camera is nondefault');
   assert.equal((saved as {panel: string}).panel, 'playback', 'a real current panel is retained');
   await record('control-before', controlBefore);
   await clickInside(0, '#play');
-  await wait(frameExpression(0, `document.querySelector('#play').getAttribute('aria-label')===${JSON.stringify(localized('Pause'))}`), 'playing before hide');
-  await choose(1, 9);
-  await wait(frameExpression(0, `document.querySelector('#play').getAttribute('aria-label')===${JSON.stringify(localized('Play'))}`), 'inactive paused');
-  const hidden = await page.evaluate<any>(`(()=>{const f=document.querySelector('.owner-stage>iframe'),s=getComputedStyle(f),r=f.getBoundingClientRect();return {display:s.display,visibility:s.visibility,width:r.width,height:r.height,childWidth:f.contentWindow.innerWidth,childHeight:f.contentWindow.innerHeight,paused:f.contentDocument.querySelector('#play').getAttribute('aria-label')===${JSON.stringify(localized('Play'))}};})()`);
-  assert.equal(hidden.display, 'block'); assert.equal(hidden.visibility, 'hidden');
-  assert.ok(hidden.width > 0 && hidden.height > 0 && hidden.childWidth > 0 && hidden.childHeight > 0 && hidden.paused);
-  await record('inactive-computed-geometry', hidden);
-  // Playback legitimately advances before pause. Retention compares the held state across selection.
+  await wait(targetExpression(0, `document.querySelector('#play').getAttribute('aria-label')===${JSON.stringify(localized('Pause'))}`), 'playing before hide');
+  await inside(0, `window.__ownerRig={viewport:document.querySelector('#rig-viewport'),play:document.querySelector('#play'),scrub:document.querySelector('#scrub')}`);
+  await choose(1);
+  await ready(1, 'synthetic-animation-2');
+  await wait(`window.__ownerRig.play.getAttribute('aria-label')===${JSON.stringify(localized('Play'))}`, 'inactive rig paused');
+  const inactive = await page.evaluate<any>(`({connected:window.__ownerRig.viewport.isConnected,time:window.__ownerRig.scrub.value})`);
+  assert.equal(inactive.connected, false, 'inactive rig leaves the live inspection DOM');
+  await Bun.sleep(250);
+  assert.equal(await page.evaluate(`window.__ownerRig.scrub.value`), inactive.time);
+  await choose(0);
+  await ready(0,'synthetic-animation-1');
   const held = await inside<any>(0, snapshotExpression);
-  await Bun.sleep(250); assert.deepEqual(await inside(0, snapshotExpression), held);
-  await choose(0, 9); assert.deepEqual(await inside(0, snapshotExpression), held);
+  assert.equal(held.time, inactive.time);
+  assert.ok(await inside(0, `window.__ownerRig.viewport===document.querySelector('#rig-viewport')`));
+  await record('inactive-playback', {paused:true, heldTime:inactive.time, detached:true});
   assert.deepEqual(held.comments,(saved as any).comments);
   assert.ok(held.comments.some((text:string)=>text.includes('Synthetic saved comment')));
   assert.equal(held.source, (saved as any).source); assert.equal(held.zoom, (saved as any).zoom);
   await record('retention-after', held);
   await Bun.sleep(1200);
   const controlAfter = await control(0);
-  assert.deepEqual(controlAfter.pages[0].inspection.cameras, controlBefore.pages[0].inspection.cameras);
-  assert.deepEqual(controlAfter.pages[0].inspection.part, controlBefore.pages[0].inspection.part);
+  assert.equal(controlAfter.pages[0]!.pageId,controlBefore.pages[0]!.pageId);
+  assert.equal(controlAfter.pages[0]!.revision,controlBefore.pages[0]!.revision);
+  assert.deepEqual(controlAfter.pages[0]!.inspection.cameras, controlBefore.pages[0]!.inspection.cameras);
+  assert.deepEqual(controlAfter.pages[0]!.inspection.part, controlBefore.pages[0]!.inspection.part);
   assert.equal(controlAfter.sourceHash, controlBefore.sourceHash);
-  assert.equal(controlAfter.pages[0].inspection.playing, false);
+  assert.equal(controlAfter.pages[0]!.inspection.playing, false);
   await record('control-after-retention', controlAfter);
-  // #735:8-11 / #741 removed stage chips and the embedded atlas view; no replacement viewer.
-  const geometry = await page.evaluate<any>(`(()=>{
-    const rect=selector=>{
-      const element=document.querySelector(selector),box=element.getBoundingClientRect();
-      return {x:box.x,y:box.y,right:box.right,bottom:box.bottom,width:box.width,height:box.height,
-        scrollWidth:element.scrollWidth,clientWidth:element.clientWidth,
-        scrollHeight:element.scrollHeight,clientHeight:element.clientHeight};
-    };
-    const controlStyle=getComputedStyle(document.querySelector('#app>.topbar select'));
-    return {rootFontPx:parseFloat(getComputedStyle(document.documentElement).fontSize),
-      viewport:{width:innerWidth,height:innerHeight},header:rect('#app>.topbar'),footer:rect('#app>footer'),
-      title:rect('#app>.topbar #package-title'),hint:rect('#app>footer .status-message'),
-      modes:rect('#app>.topbar .mode-switch'),language:rect('#app>.topbar select'),
-      controlStyle:{minWidth:controlStyle.minWidth,maxWidth:controlStyle.maxWidth,
-        height:controlStyle.height,boxSizing:controlStyle.boxSizing}};
-  })()`);
-  await record('header-rects-' + language, geometry);
-  const minimumWidth = geometry.rootFontPx * 6, maximumWidth = geometry.rootFontPx * 12;
-  assert.ok(geometry.rootFontPx > 0);
-  assert.ok(Math.abs(parseFloat(geometry.controlStyle.minWidth) - minimumWidth) < 0.1);
-  assert.ok(Math.abs(parseFloat(geometry.controlStyle.maxWidth) - maximumWidth) < 0.1);
-  assert.ok(geometry.language.width >= minimumWidth - 0.5 && geometry.language.width <= maximumWidth + 0.5);
-  assert.ok(geometry.language.height >= 24 && geometry.language.height <= 64);
-  for (const name of ['title', 'modes', 'hint', 'language']) {
-    const box = geometry[name];
-    const region = name === 'hint' ? geometry.footer : geometry.header;
-    assert.ok(box.width > 0 && box.height > 0, name + ' has visible geometry');
-    assert.ok(box.x >= region.x && box.right <= region.right, name + ' inside its bar');
-    assert.ok(box.y >= region.y && box.bottom <= region.bottom, name + ' vertically inside its bar');
-    assert.ok(box.x >= 0 && box.right <= geometry.viewport.width && box.y >= 0 && box.bottom <= geometry.viewport.height,
-      name + ' inside viewport');
-  }
-  assert.ok(geometry.title.right <= geometry.modes.x && geometry.modes.right <= geometry.language.x, 'header controls do not overlap');
-  for (const name of ['title', 'hint']) {
-    assert.ok(geometry[name].scrollWidth <= geometry[name].clientWidth + 1, name + ' has no horizontal clipping');
-    assert.ok(geometry[name].scrollHeight <= geometry[name].clientHeight + 1, name + ' has no vertical clipping');
-  }
+  assert.equal(held.panel,(saved as any).panel);
+  assert.equal(held.part,(saved as any).part);
   await writeFile(join(output, 'owner-nine-' + language + '.png'), await page.screenshot());
-  await page.evaluate(`window.__ownerDocumentIdentity=document.querySelector('#app')`);
+  await page.evaluate(`window.__ownerDocumentIdentity=document`);
   await open([9]);
-  await wait(`document.querySelectorAll('.owner-list button').length===10`, 'new tenth row');
-  assert.equal(await page.evaluate(`document.querySelectorAll('.owner-list button')[0].getAttribute('aria-pressed')`), 'true');
-  await choose(9, 10); await ready(9, 'synthetic-animation-10');
-  assert.ok(await page.evaluate(`window.__ownerDocumentIdentity===document.querySelector('#app')`));
-  await record('tenth-selection', {noReload: true, noSelectionTheft: true, mounted: 10});
+  await wait(countTabs(10), 'new tenth target tab');
+  assert.ok(await page.evaluate(selectedAt(0)));
+  await choose(9); await ready(9, 'synthetic-animation-10');
+  assert.ok(await page.evaluate(`window.__ownerDocumentIdentity===document`));
+  await record('tenth-selection', {noReload: true, noSelectionTheft: true, selectedPosition: 10});
   await open(Array.from({length: 22}, (_, index) => index + 10));
-  await wait(`document.querySelectorAll('.owner-list button').length===32`, 'admission 32');
-  await choose(31, 11); await ready(10, 'synthetic-animation-32');
+  await wait(countTabs(32), 'admission 32');
+  await choose(31); await ready(31, 'synthetic-animation-32');
   const refused = await cli(['open', inputs[32]!, '--animation', 'synthetic-animation-33', '--view-only', '--control'], 1);
   assert.ok(refused.stderr.includes('WORKSPACE_TARGET_LIMIT'));
-  assert.equal(await page.evaluate(`document.querySelectorAll('.owner-list button').length`), 32);
-  await record('application-capacity', {admitted: 32, selectedTenth: true, selected32nd: true, mounted: 11, target33: 'WORKSPACE_TARGET_LIMIT', hardwareCapacityClaim: false});
-  const negatives = await page.evaluate<any>(`(async()=>{const f=document.querySelector('.owner-stage>iframe'),u=new URL(f.src),base=u.pathname;const query=await fetch(base+'api/review?debug=1');const cap=await fetch('/workspace/api/targets');return {queryStatus:query.status,query:await query.json(),capStatus:cap.status,cap:await cap.json()};})()`);
+  assert.equal(await page.evaluate(`document.querySelectorAll('${tabs}').length`), 32);
+  await record('application-capacity', {admitted: 32, selectedTenth: true, selected32nd: true, selectedPosition: 32, target33: 'WORKSPACE_TARGET_LIMIT', hardwareCapacityClaim: false});
+  const target = await targetInfo(0);
+  const query = await fetch(new URL('api/review?debug=1', target.url));
+  const cap = await fetch(new URL('/workspace/api/targets', target.url));
+  const negatives = {queryStatus:query.status,query:await query.json(),capStatus:cap.status,cap:await cap.json()};
   assert.equal(negatives.queryStatus, 400); assert.equal(negatives.query.error, 'FRONT_QUERY_REFUSED'); assert.equal(negatives.capStatus, 403);
   await record('declared-negative-controls', negatives);
   await writeFile(join(output, 'owner-32-' + language + '.png'), await page.screenshot());
@@ -487,13 +614,13 @@ try {
   assert.notEqual(restartedOwner.hash, priorOwner.hash);
   let restartedLoader: string | undefined;
   await record('restart-navigation-start',{priorOwner:priorOwner.origin,newOwner:restartedOwner.origin});
-  expectedDeparture=await page.evaluate(`({origin:location.origin,paths:[location.pathname,...[...document.querySelectorAll('.owner-stage>iframe')].map(frame=>new URL(frame.src).pathname)]})`);
+  expectedDeparture=await page.evaluate(`({origin:location.origin,paths:[location.pathname]})`);
   await page.goto(navigationURL(), language, navigation => {restartedLoader = navigation.loaderId;});
   expectedDeparture=undefined;
   await record('restart-navigation-ready',{loaderId:restartedLoader,departureDialogs});
   assert.ok(restartedLoader, 'restart navigation replaces the document loader');
   assert.ok(await page.evaluate(`window.__restartDocument===undefined`), 'restart replaces the prior document identity');
-  await wait(`document.querySelectorAll('.owner-list button').length===32`, 'restarted source list');
+  await wait(countTabs(32), 'restarted source list');
   const stale = await fetch(restartedOwner.origin + '/workspace/api/targets', {
     headers: {'X-Review-Capability': priorGrant},
   });
@@ -506,7 +633,7 @@ try {
   const sources = (list: any) => list.targets.map((target: any) => ({key: target.key, contentHash: target.contentHash}));
   assert.deepEqual(sources(restartedList), sources(priorList));
   assert.equal(restartedList.incarnation, restartedOwner.searchParams.get('workspace'));
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.owner-list button')].map(button=>button.dataset.targetKey)`),
+  assert.deepEqual(await page.evaluate(`${entries}.map(button=>button.dataset.targetKey)`),
     restartedList.targets.map((target: any) => target.key));
   await open([0]);
   await record('same-tab-owner-restart', {newLoader: restartedLoader, documentReplaced: true,
@@ -520,14 +647,13 @@ try {
   const compareActSelectors = ['#export-json', '#export-markdown', '#send-comments'];
   await page.evaluate(`window.__comparePriorDocument=document`);
   let compareLoader: string | undefined;
-  expectedDeparture=await page.evaluate(`({origin:location.origin,paths:[location.pathname,...[...document.querySelectorAll('.owner-stage>iframe')].map(frame=>new URL(frame.src).pathname)]})`);
+  expectedDeparture=await page.evaluate(`({origin:location.origin,paths:[location.pathname]})`);
   await page.goto(navigationURL(), language, navigation => {compareLoader = navigation.loaderId;});
   expectedDeparture=undefined;
   assert.ok(compareLoader);
   assert.ok(await page.evaluate(`window.__comparePriorDocument===undefined`));
-  await wait(`document.querySelectorAll('.owner-list button').length===1 && !!document.querySelector('.owner-stage>iframe')`, 'compare owner');
-  // The iframe can be mounted before its navigating document has a root.
-  await wait(frameExpression(0, `(()=>{
+  await wait(countTabs(1), 'one Compare target');
+  await wait(targetExpression(0, `(()=>{
     if(document?.documentElement?.lang!==${JSON.stringify(language)})return false;
     try{
       const video=document.querySelector('#reference-video'),trace=JSON.parse(document.querySelector('#trace').textContent);
@@ -545,45 +671,33 @@ try {
   })()`);
   assert.equal(renderObservations.language, language);
   assert.ok(renderObservations.renderers.every((renderer: any) => ['fresh', 'cached'].includes(renderer.kind)));
-  const outerModes = '#app>.topbar .mode-switch';
-  const frameModeIs = (mode: 'rig' | 'playback' | 'compare') => frameExpression(0,
+  const outerModes = ownerModes;
+  const activeModeIs = (mode: 'rig' | 'playback' | 'compare') => targetExpression(0,
     `document.querySelector('#stage-layout').dataset.workspaceMode==='${{rig: 'setup', playback: 'animate', compare: 'compare'}[mode]}' &&
       document.querySelector('header .mode-switch [data-mode="${mode}"]').getAttribute('aria-pressed')==='true'`);
   const outerModeIs = (mode: 'rig' | 'playback' | 'compare') =>
     `document.querySelector('${outerModes} [data-mode="${mode}"]:enabled')?.getAttribute('aria-pressed')==='true'`;
   await wait(`document.querySelector('${outerModes} [data-mode=compare]:enabled[aria-pressed=true]') &&
-    ${frameModeIs('compare')}`, 'owner Compare receives frame mode state');
-  const subtitle = localized('{0} · A/B order and reference video hash are fixed').replace('{0}', 'pair-inspect');
+    ${activeModeIs('compare')}`, 'owner Compare is selected in the shared shell');
+  const {entry:compareTarget,url:compareUrl} = await targetInfo(0);
   const compareChrome = await page.evaluate(`(()=>{
-    const frame=document.querySelector('.owner-stage>iframe'),child=frame.contentDocument;
-    const visible=node=>!!node && node.getClientRects().length>0 &&
-      node.ownerDocument.defaultView.getComputedStyle(node).visibility==='visible';
-    const count=(doc,selector)=>[...doc.querySelectorAll(selector)].filter(visible).length;
-    return {
-      headers:[count(document,'header'),count(child,'header')],
-      brands:[count(document,'.brand'),count(child,'.brand')],
-      modeGroups:[count(document,'.mode-switch'),count(child,'.mode-switch')],
-      outerModes:[...document.querySelectorAll('${outerModes} button')].filter(visible)
+    const visible=node=>!!node && node.getClientRects().length>0 && getComputedStyle(node).visibility==='visible';
+    const count=selector=>[...document.querySelectorAll(selector)].filter(visible).length;
+    const title=document.querySelector('#app>header #package-title');
+    return {headers:count('#app>header'),brands:count('#app>header .brand'),modeGroups:count('${outerModes}'),
+      modes:[...document.querySelectorAll('${outerModes} button')].filter(visible)
         .map(button=>({mode:button.dataset.mode,label:button.textContent.trim(),enabled:!button.disabled})),
-      hiddenFrameHeader:child.querySelector('header').hidden,
-      titleMatchesTarget:document.querySelector('#app>.topbar #package-title').textContent===document.querySelector('.owner-target-title').textContent,
-      visibleOwnerLanguage:visible(document.querySelector('#app>.topbar #settings-language')),
-      visibleFrameSubtitle:visible(child.querySelector('#animation')) ||
-        child.body.innerText.includes(${JSON.stringify(subtitle)}) ||
-        child.body.innerText.includes('pair-inspect · A/B order and reference video hash are fixed'),
-      targetAnimation:document.querySelector('.owner-target-animation').textContent,
-    };
+      title:visible(title)?title.textContent:null,visibleOwnerLanguage:visible(document.querySelector('#app>header select'))};
   })()`);
   assert.deepEqual(compareChrome, {
-    headers: [1, 0], brands: [1, 0], modeGroups: [1, 0],
-    outerModes: [
-      {mode: 'rig', label: localized('Setup'), enabled: true},
-      {mode: 'playback', label: localized('Animate'), enabled: true},
-      {mode: 'compare', label: localized('Compare'), enabled: true},
+    headers:1,brands:1,modeGroups:1,
+    modes:[
+      {mode:'rig',label:localized('Setup'),enabled:true},
+      {mode:'playback',label:localized('Animate'),enabled:true},
+      {mode:'compare',label:localized('Compare'),enabled:true},
     ],
-    hiddenFrameHeader: true, titleMatchesTarget: true, visibleOwnerLanguage: true,
-    visibleFrameSubtitle: false, targetAnimation: 'pair-inspect',
-  }, 'Option A and S1 on the selected Compare target');
+    title:compareTarget.title,visibleOwnerLanguage:true,
+  }, 'the same shell presents the single Compare title and modes');
   await inside(0, `(()=>{
     const row=document.querySelector('#workspace-act-row');
     const nodes=${JSON.stringify(compareActSelectors)}.map(selector=>row.querySelector(selector));
@@ -607,31 +721,46 @@ try {
     for(const id of ['export-json','export-markdown'])if(row.querySelector('#'+id)?.parentElement!==send?.parentElement)issues.push(id+' beside Send');
     return issues;
   })()`;
-  assert.deepEqual(await inside(0, compareActsIntact), [], 'Compare keeps the frame acts in its shared act row');
+  assert.deepEqual(await inside(0, compareActsIntact), [], 'Compare keeps its original acts in the shared act row');
   const compareSettingsCollapsed = await inside<boolean>(0, `document.querySelector('#settings-body').hidden`);
   if (compareSettingsCollapsed) await clickInside(0, '#settings-toggle');
-  assert.ok(await inside(0, `document.querySelector('#settings-language').getClientRects().length>0`));
+  assert.ok(await inside(0, `document.querySelector('#settings-panel-language')?.getClientRects().length>0`));
   if (compareSettingsCollapsed) await clickInside(0, '#settings-toggle');
   const otherLocale = language === 'en' ? 'ko' : 'en';
   const compareLocaleAgrees = (locale: 'en' | 'ko') => `(()=>{
-    const compare=document.querySelector('.owner-stage>iframe').contentDocument;
     const setup=${JSON.stringify((locale === 'ko' ? koCatalog : enCatalog).Setup)};
-    return document.documentElement.lang==='${locale}' && document.querySelector('#app>.topbar select').value==='${locale}' &&
-      document.querySelector('${outerModes} [data-mode=rig]').textContent.trim()===setup &&
-      compare.documentElement.lang==='${locale}' && compare.querySelector('#settings-language').value==='${locale}' &&
-      compare.querySelector('header [data-mode=rig]').textContent.trim()===setup;
+    return document.documentElement.lang==='${locale}' && document.querySelector('#app>header select').value==='${locale}' &&
+      document.querySelector('#settings-panel-language').value==='${locale}' &&
+      document.querySelector('${outerModes} [data-mode=rig]').textContent.trim()===setup;
   })()`;
   for (const locale of [otherLocale, language] as const) {
-    await page.evaluate(`(()=>{const picker=document.querySelector('#app>.topbar select');picker.value='${locale}';picker.dispatchEvent(new Event('change'));})()`);
-    await wait(compareLocaleAgrees(locale), 'outer picker agrees with Compare in ' + locale);
-    await inside(0, `document.dispatchEvent(new window.Event('visibilitychange'))`);
-    assert.ok(await page.evaluate(compareLocaleAgrees(locale)), 'Compare Settings refresh preserves the owner language');
+    await page.evaluate(`(()=>{const picker=document.querySelector('#app>header select');picker.value='${locale}';picker.dispatchEvent(new Event('change'));})()`);
+    await wait(compareLocaleAgrees(locale), 'shell picker updates Compare in ' + locale);
+    await inside(0, `document.dispatchEvent(new Event('visibilitychange'))`);
+    assert.ok(await page.evaluate(compareLocaleAgrees(locale)), 'Settings refresh preserves the owner language');
   }
+  const {url:activeUrl} = await targetInfo(0);
+  const copied = await inside<string>(0,`(async()=>{
+    const original=navigator.clipboard.writeText;
+    let value='';
+    navigator.clipboard.writeText=async text=>{value=text;};
+    try {await document.querySelector('#copy-view').onclick();}
+    finally {navigator.clipboard.writeText=original;}
+    return value;
+  })()`);
+  const copyUrl = new URL(copied);
+  assert.equal(copyUrl.origin,activeUrl.origin);
+  assert.equal(copyUrl.pathname,activeUrl.pathname);
+  assert.equal(copyUrl.searchParams.get('input'),activeUrl.searchParams.get('input'));
+  assert.equal(copyUrl.searchParams.get('handoff'),activeUrl.searchParams.get('handoff'));
+  assert.ok(copyUrl.hash.startsWith('#review='));
+  assert.ok(!copyUrl.href.includes('cap='));
+  await record('target-bound-copy-view',{path:copyUrl.pathname,sourceHash:copyUrl.searchParams.get('input'),hasView:true});
   await record('compare-render-observations', renderObservations);
   const pair = await inside<{binding: CompareBinding; reference: unknown; trace: unknown}>(0,
     `({binding:JSON.parse(document.querySelector('#inspector-compare #provenance-full').textContent),reference:{readyState:document.querySelector('#reference-video').readyState,width:document.querySelector('#reference-video').videoWidth,height:document.querySelector('#reference-video').videoHeight,time:document.querySelector('#reference-video').currentTime},trace:JSON.parse(document.querySelector('#trace').textContent)})`);
   const admitted = await inside<CompareResponse>(0, `(async()=>{
-    const response=await window.fetch(new URL('api/compare',window.location.href));
+    const response=await fetch(${JSON.stringify(new URL('api/compare',compareUrl).href)});
     if(!response.ok)throw Error('Bound Compare metadata HTTP '+response.status);
     return response.json();
   })()`);
@@ -646,26 +775,26 @@ try {
   await record('compare-decoded-paint', {...pair, animation: pair.binding.animation, paint: pairPaint});
   await record('compare-browser', await inside(0, `({title:document.title,renderers:[...document.querySelectorAll('[id*="renderer"]')].map(n=>({id:n.id,text:n.textContent}))})`));
   await page.evaluate(`document.querySelector('${outerModes} [data-mode="rig"]').click()`);
-  await wait(`${frameModeIs('rig')} && ${outerModeIs('rig')}`, 'outer Setup changes the Compare frame mode');
+  await wait(`${activeModeIs('rig')} && ${outerModeIs('rig')}`, 'Setup changes the active Compare inspection');
   const animateHittable = await page.evaluate(`(()=>{
     const button=document.querySelector('${outerModes} [data-mode="playback"]'),rect=button.getBoundingClientRect();
     return !button.disabled&&button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
   })()`);
   assert.ok(animateHittable, 'Shared owner Animate control is visible and hittable in Setup');
   await clickInside(0, 'header .mode-switch [data-mode="playback"]');
-  await wait(`${frameModeIs('playback')} && ${outerModeIs('playback')}`, 'Compare frame mode relay updates outer Animate');
+  await wait(`${activeModeIs('playback')} && ${outerModeIs('playback')}`, 'Animate changes the active Compare inspection');
   for (const side of ['a', 'b']) {
     await page.evaluate(`document.querySelector('${outerModes} [data-mode="rig"]').click()`);
-    await wait(`${frameModeIs('rig')} && ${outerModeIs('rig')}`, 'Compare Setup before picking ' + side);
+    await wait(`${activeModeIs('rig')} && ${outerModeIs('rig')}`, 'Compare Setup before picking ' + side);
     const pane = '#' + side + '-viewport';
     assert.ok(await inside(0, `document.querySelector('${pane}')?.getClientRects().length`));
     await inside(0, `(${focusCompareSide})('${side}')`);
-    const sidePicked = frameExpression(0, `document.querySelector('#stage-layout').dataset.editSide==='${side}' &&
+    const sidePicked = targetExpression(0, `document.querySelector('#stage-layout').dataset.editSide==='${side}' &&
       window.rigReviewEditor.pickedSide()==='${side}' &&
       ['reference','a','b'].every(target=>document.querySelector('#'+target+'-pane').getClientRects().length>0)`);
     await wait(sidePicked, 'Compare Setup keeps all panes and the edit side ' + side);
     await page.evaluate(`document.querySelector('${outerModes} [data-mode="playback"]').click()`);
-    await wait(`${frameModeIs('playback')} && ${outerModeIs('playback')} && ${sidePicked}`,
+    await wait(`${activeModeIs('playback')} && ${outerModeIs('playback')} && ${sidePicked}`,
       'Compare Animate keeps all panes and the edit side ' + side);
     // Main pairPaint above retains both actual source canvas pixel checks (#735:8-11 / #741).
   }
@@ -681,7 +810,7 @@ try {
       expected: Number.isFinite(seconds) ? ${JSON.stringify(labelPrefix)} + ' · F' + frame + ' · ' + seconds.toFixed(3) + ' s' : null,
     };
   })()`;
-  await wait(frameExpression(0, `(() => {
+  await wait(targetExpression(0, `(() => {
     const {actual, expected} = ${readBuildBLabel};
     return expected !== null && actual === expected;
   })()`), 'Animate renders the localized Build B label at the inspected frame and time');
@@ -698,44 +827,45 @@ try {
     assert.equal(provenanceRows[index], expected, `Compare shows Build ${side.toUpperCase()} revision and hashes from its bound metadata`);
   }
   await inside(0, `new Promise(resolve=>window.requestAnimationFrame(()=>window.requestAnimationFrame(resolve)))`);
-  const compareStatus = await page.evaluate<{
-    frameStatusVisible: boolean; frameMessage: string; outerMessage: string; retiredFooters: number;
-    frameStatusAboveOuter: boolean;
-  }>(`(()=>{
-    const frame=document.querySelector('.owner-stage>iframe'),child=frame.contentDocument;
-    const message=child.querySelector('#message[role=status]'),status=message.closest('.status-bar')||message;
-    const outerFooter=document.querySelector('#app>footer'),outerStatus=outerFooter.querySelector('[role=status]');
-    const frameBottom=frame.getBoundingClientRect().top+status.getBoundingClientRect().bottom;
-    return {
-      frameStatusVisible:!!message.getClientRects().length && frame.contentWindow.getComputedStyle(status).visibility==='visible' &&
-        status.getBoundingClientRect().top>=0 && status.getBoundingClientRect().bottom<=frame.contentWindow.innerHeight+1,
-      frameMessage: message.textContent.trim(),
-      outerMessage: outerStatus.textContent.trim(),
-      retiredFooters:child.querySelectorAll('.pane-foot').length,
-      frameStatusAboveOuter:frameBottom<=outerFooter.getBoundingClientRect().top+1 && !!outerStatus.getClientRects().length,
-    };
+  const compareStatus = await page.evaluate<{visible: boolean; text?: string; retiredFooters: number}>(`(()=>{
+    const message=document.querySelector('#message[role=status]');
+    return {visible:!!message?.getClientRects().length,text:message?.textContent.trim(),
+      retiredFooters:document.querySelectorAll('.pane-foot').length};
   })()`);
-  assert.ok(compareStatus.frameStatusVisible && compareStatus.frameStatusAboveOuter, 'F1 shared frame status is visible above owner status');
-  assert.ok(compareStatus.frameMessage.length, 'F1 preserves the live Compare frame message');
+  assert.ok(compareStatus.visible && compareStatus.text, 'live Compare status is visible');
   assert.equal(compareStatus.retiredFooters, 0);
-  assert.equal(compareStatus.outerMessage, localized('Select a target. Drafts stay with their original source.'));
   const compareCapture = await page.screenshot();
   const {width: compareWidth, height: compareHeight} = PNG.sync.read(compareCapture);
   assert.deepEqual([compareWidth, compareHeight], [1600, 1000]);
   await writeFile(join(output, 'owner-compare-' + language + '.png'), compareCapture);
   await record('compare-owner-chrome', {chrome: compareChrome, status: compareStatus,
-    mode: 'animate', pickedBuild: 'b', viewport: [compareWidth, compareHeight], modeSync: ['owner to frame', 'frame to owner']});
+    mode: 'animate', pickedBuild: 'b', viewport: [compareWidth, compareHeight], modeSync: 'shared shell'});
   await open([0]);
-  await wait(`document.querySelectorAll('.owner-list button').length===2`, 'Compare and single rig share the workspace');
-  await choose(1, 2); await ready(1, 'synthetic-animation-1');
-  await choose(0, 2);
+  await wait(countTabs(2), 'Compare and single rig share the workspace');
+  await clickInside(0, '#play');
+  await wait(targetExpression(0,`!document.querySelector('#reference-video').paused`),'Pair B playing');
+  await inside(0,`window.__retainedPair={media:document.querySelector('#reference-video'),trace:document.querySelector('#trace'),
+    viewport:document.querySelector('#b-viewport'),editor:window.rigReviewEditor}`);
+  await choose(1); await ready(1, 'synthetic-animation-1');
+  const pairHold = await page.evaluate<{time: number; paused: boolean; inactive: boolean}>(`({time:window.__retainedPair.media.currentTime,paused:window.__retainedPair.media.paused,
+    inactive:!window.__retainedPair.viewport.isConnected&&window.rigReviewEditor!==window.__retainedPair.editor})`);
+  assert.ok(pairHold.paused && pairHold.inactive,'inactive Pair pauses and does not own active input');
+  await Bun.sleep(250);
+  assert.equal(await page.evaluate(`window.__retainedPair.media.currentTime`),pairHold.time);
+  await choose(0);
+  assert.ok(await inside(0,`window.__retainedPair.viewport===document.querySelector('#b-viewport')
+    && document.querySelector('#reference-video').paused && window.rigReviewEditor===window.__retainedPair.editor`));
+  await record('inactive-pair-playback',pairHold);
   if (compareSettingsCollapsed) await clickInside(0, '#settings-toggle');
-  assert.ok(await inside(0, `document.querySelector('#settings-language').getClientRects().length>0`));
+  assert.ok(await inside(0, `document.querySelector('#settings-panel-language')?.getClientRects().length>0`));
   for (const locale of [otherLocale, language] as const) {
-    await inside(0, `(()=>{const picker=document.querySelector('#settings-language');picker.value='${locale}';
+    await inside(0, `(()=>{const picker=document.querySelector('#settings-panel-language');picker.value='${locale}';
       picker.dispatchEvent(new window.Event('change',{bubbles:true}));})()`);
-    await wait(`${compareLocaleAgrees(locale)} && ${frameExpression(1, `document.documentElement.lang==='${locale}'`)}`,
-      'inner Compare picker updates the owner and retained rig in ' + locale);
+    await wait(compareLocaleAgrees(locale), 'Pair Settings picker updates the owner in ' + locale);
+    await choose(1);
+    await wait(`document.documentElement.lang==='${locale}' && document.querySelector('#app>header select').value==='${locale}'`,
+      'retained rig uses the new page language');
+    await choose(0);
   }
   if (compareSettingsCollapsed) await clickInside(0, '#settings-toggle');
   assert.deepEqual(await inside(0, compareActsIntact), [], 'Compare act nodes and handlers survive mode, locale, and target changes');

@@ -56,7 +56,7 @@ test('actual single restore adapter rejects unavailable selections before mutati
  const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
  const slice=(from:string,to:string)=>{const a=source.indexOf(from),b=source.indexOf(to,a);if(a<0||b<a)throw new Error('inspection adapter boundary missing');return source.slice(a,b);};
  const functions='const checkpointPair=null,authoredControlSeek=()=>undefined,drawPlayer=current=>current.draw();'+slice('async function restoreInspection(','/** Read the SELECTED reference')+slice('function inspectionTimeLimit(','async function waitReferenceMetadata(')+singleRestoreWiring;
- const script=`function open(deps){const activeScene=()=>undefined;const {createViewportController,createViewportState,createRigViewportProvider,initial,restoreTransaction,restoredZoom,hasSets,crossLayout,syncStageLayout,settleAnimationFrames,parts}=deps;const requestAnimationFrame=fn=>{queueMicrotask(()=>fn(0));return 1;};let turnPad=null;let cameraSync=false,activeCamera='rig',cameraRestoring=false,cameraLayout='',view='compare',referenceGeneration=0;let actual=structuredClone(initial),cameraCenter={...initial.view.cameras.rig.center},zoom=2,rigScale=2,referenceScale=1,referenceZoom=1,referenceCenter=null,referenceSize={width:crossLayout?800:100,height:crossLayout?2284:100},video=null,checkpoint=undefined,selectedPerson=initial.selection.person,lastPoseFrame=-1,part='',fails=false,applied=0;const setCalls=[];const controls=new Map();function el(id){if(!controls.has(id))controls.set(id,{value:id==='reference-select'?'original':'',checked:false,style:{},dataset:{orientation:'horizontal'},get clientWidth(){return id==='stage-layout'?crossLayout?628:800:crossLayout?el('stage-layout').dataset.orientation==='vertical'?612:302:800;},get clientHeight(){return id==='stage-layout'?crossLayout?789:600:crossLayout?el('stage-layout').dataset.orientation==='vertical'?382:773:600;}});return controls.get(id);}const input=el,select=el;const data={manifest:{references:[{id:'original',type:'pose'},{id:'large',type:'image'}],checkpoints:[],axes:[]}},assets={stage:{x:0,y:0,width:crossLayout?800:772,height:crossLayout?2284:542},animations:[{name:'idle',duration:2},{name:'other',duration:2}]},player={renderer:{syncPixelRatio(){}},sets:()=>hasSets?[{name:'alternate'}]:[],setSet:value=>{if(!hasSets)throw new Error('cannot setSet: model has no sets.json');setCalls.push(value);part=value??'';}};function inspectionBookmark(){return {...structuredClone(actual),view:{...actual.view,cameras:{...actual.view.cameras,rig:{...actual.view.cameras.rig,center:{...cameraCenter},zoom}}},selection:{...actual.selection,reference:select('reference-select').value,person:selectedPerson,partSet:part,part:parts?.value()??null}};}const captureInputs=()=>Object.fromEntries([...controls].map(([id,v])=>[id,{value:v.value,checked:v.checked}])),restoreInputs=values=>{for(const [id,v]of Object.entries(values))Object.assign(el(id),v);};const text=()=>{},renderNumericView=()=>{},renderCameraControls=()=>{},paneFrame=()=>true,alignCameras=()=>{};const pause=()=>{},renderFeedbackRange=()=>{},renderCheckpoint=()=>{},renderCheckpoints=()=>{},renderSequenceFrame=()=>{},renderTransport=()=>{},redrawOverlay=()=>{},showInspector=()=>{},chooseAxis=()=>{},applyAxis=()=>{};function chooseAnimation(name){actual.animation=name;}function setWorkspace(value){actual.selection.workspace=value;}function setView(value){actual.selection.view=value;}const appearance={set:value=>{actual.theme=value;}},layers={images:true,mesh:false,bones:false};async function inspectionReferenceInfo(id){return id==='large'?{width:10000,height:10000,duration:null,people:[]}:{width:crossLayout?800:100,height:crossLayout?2284:100,duration:2,people:['사람']};}async function showReference(id){actual.selection.reference=id;referenceSize=id==='large'?{width:10000,height:10000}:{width:crossLayout?800:100,height:crossLayout?2284:100};}const drawRig=action=>action();player.draw=()=>{};async function inspectControlTime(value){applied++;actual.time=value;if(fails&&value===1){fails=false;throw new Error('decoder refused');}}${functions};return {restore:value=>restoreInspection(value,new AbortController().signal),fail:()=>{fails=true;},state:()=>({bookmark:inspectionBookmark(),part,preset:select('part-set').value,applied,setCalls:[...setCalls],scale:rigScale,referenceZoom,referenceScale,orientation:el('stage-layout').dataset.orientation}),preset:()=>select('part-set').value};}`;
+ const script=`function open(deps){const activeScene=()=>undefined,inputRoot={};const {createViewportController,createViewportState,createRigViewportProvider,initial,restoreTransaction,restoredZoom,hasSets,crossLayout,syncStageLayout,settleAnimationFrames,parts}=deps;const requestAnimationFrame=fn=>{queueMicrotask(()=>fn(0));return 1;};let turnPad=null;let cameraSync=false,activeCamera='rig',cameraRestoring=false,cameraLayout='',view='compare',referenceGeneration=0;let actual=structuredClone(initial),cameraCenter={...initial.view.cameras.rig.center},zoom=2,rigScale=2,referenceScale=1,referenceZoom=1,referenceCenter=null,referenceSize={width:crossLayout?800:100,height:crossLayout?2284:100},video=null,checkpoint=undefined,selectedPerson=initial.selection.person,lastPoseFrame=-1,part='',fails=false,applied=0;const setCalls=[];const controls=new Map();function el(id){if(!controls.has(id))controls.set(id,{value:id==='reference-select'?'original':'',checked:false,style:{},dataset:{orientation:'horizontal'},get clientWidth(){return id==='stage-layout'?crossLayout?628:800:crossLayout?el('stage-layout').dataset.orientation==='vertical'?612:302:800;},get clientHeight(){return id==='stage-layout'?crossLayout?789:600:crossLayout?el('stage-layout').dataset.orientation==='vertical'?382:773:600;}});return controls.get(id);}const input=el,select=el;const data={manifest:{references:[{id:'original',type:'pose'},{id:'large',type:'image'}],checkpoints:[],axes:[]}},assets={stage:{x:0,y:0,width:crossLayout?800:772,height:crossLayout?2284:542},animations:[{name:'idle',duration:2},{name:'other',duration:2}]},player={renderer:{syncPixelRatio(){}},sets:()=>hasSets?[{name:'alternate'}]:[],setSet:value=>{if(!hasSets)throw new Error('cannot setSet: model has no sets.json');setCalls.push(value);part=value??'';}};function inspectionBookmark(){return {...structuredClone(actual),view:{...actual.view,cameras:{...actual.view.cameras,rig:{...actual.view.cameras.rig,center:{...cameraCenter},zoom}}},selection:{...actual.selection,reference:select('reference-select').value,person:selectedPerson,partSet:part,part:parts?.value()??null}};}const captureInputs=()=>Object.fromEntries([...controls].map(([id,v])=>[id,{value:v.value,checked:v.checked}])),restoreInputs=values=>{for(const [id,v]of Object.entries(values))Object.assign(el(id),v);};const text=()=>{},renderNumericView=()=>{},renderCameraControls=()=>{},paneFrame=()=>true,alignCameras=()=>{};const pause=()=>{},renderFeedbackRange=()=>{},renderCheckpoint=()=>{},renderCheckpoints=()=>{},renderSequenceFrame=()=>{},renderTransport=()=>{},redrawOverlay=()=>{},showInspector=()=>{},chooseAxis=()=>{},applyAxis=()=>{};function chooseAnimation(name){actual.animation=name;}function setWorkspace(value){actual.selection.workspace=value;}function setView(value){actual.selection.view=value;}const appearance={set:value=>{actual.theme=value;}},layers={images:true,mesh:false,bones:false};async function inspectionReferenceInfo(id){return id==='large'?{width:10000,height:10000,duration:null,people:[]}:{width:crossLayout?800:100,height:crossLayout?2284:100,duration:2,people:['사람']};}async function showReference(id){actual.selection.reference=id;referenceSize=id==='large'?{width:10000,height:10000}:{width:crossLayout?800:100,height:crossLayout?2284:100};}const drawRig=action=>action();player.draw=()=>{};async function inspectControlTime(value){applied++;actual.time=value;if(fails&&value===1){fails=false;throw new Error('decoder refused');}}${functions};return {restore:value=>restoreInspection(value,new AbortController().signal),fail:()=>{fails=true;},state:()=>({bookmark:inspectionBookmark(),part,preset:select('part-set').value,applied,setCalls:[...setCalls],scale:rigScale,referenceZoom,referenceScale,orientation:el('stage-layout').dataset.orientation}),preset:()=>select('part-set').value};}`;
  const compiled=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(script);
  type App={restore(value:InspectionBookmark):Promise<void>;fail():void;state():{bookmark:InspectionBookmark;part:string;preset:string;applied:number;setCalls:(string|null)[];scale:number;referenceZoom:number;referenceScale:number;orientation:string}};
  const initial=bookmark();initial.selection.partSet='';
@@ -90,8 +90,8 @@ async function openFormCoordinator(saved:LocalInspectionDraft,explicit:Inspectio
  const script=`async function open(deps){const {InspectionDraftStore:Base,storage,factory,saved,explicit,baseline,binding,bookmark,sessionFingerprint,recoverSession,decodeBookmark,encodeBookmark,parseBookmark,inspectionLink,restoreTransaction}=deps;
  class HTMLInputElement{hasAttribute(name){return name==='data-app-preference'&&this.id.startsWith('settings-');}constructor(id,type,value,checked=false){Object.assign(this,{id,type,value,checked,name:''});}}class HTMLSelectElement{hasAttribute(name){return name==='data-app-preference'&&this.id.startsWith('settings-');}constructor(id,value,values){this.id=id;this.value=value;this.options=values.map(value=>({value}));}}class HTMLTextAreaElement{}
  const nodes=[new HTMLInputElement('settings-sync','checkbox','on',false),new HTMLInputElement('camera-sync','checkbox','on',false),new HTMLInputElement('reference-audio','checkbox','on',false),new HTMLSelectElement('part-set','','alternate old'.split(' ')),new HTMLInputElement('target-name','text','server target'),new HTMLSelectElement('status','pending',['pending','approved'])],video={muted:true},CSS={escape:value=>value};
- const notice={children:[],replaceChildren(){this.children=[];},append(button){this.children.push(button);}},document={hidden:false,body:{inert:false},getElementById:id=>id==='draft-recovery'?notice:null,querySelectorAll:()=>nodes,querySelector:selector=>nodes.find(n=>'#'+n.id===selector),createElement:()=>({type:'',textContent:'',onclick:null,append(){}})};
- const window=new EventTarget(),location={href:'http://127.0.0.1:1234/',hash:explicit?encodeBookmark(explicit):''},history={replaceState(_state,_unused,value){const url=new URL(value);location.href=url.href;location.hash=url.hash;}},navigator={clipboard:{writeText:async()=>{}}};
+ const notice={children:[],replaceChildren(){this.children=[];},append(button){this.children.push(button);}},document={hidden:false,body:{inert:false},getElementById:id=>id==='draft-recovery'?notice:null,querySelectorAll:selector=>selector==='#draft-recovery,#review-draft-recovery'?[notice]:nodes,querySelector:selector=>nodes.find(n=>'#'+n.id===selector),createElement:()=>({type:'',textContent:'',onclick:null,append(){}})};
+ const window=new EventTarget(),location=new URL('http://127.0.0.1:1234/'+(explicit?encodeBookmark(explicit):'')),history={replaceState(_state,_unused,value){const url=new URL(value);location.href=url.href;location.hash=url.hash;}},navigator={clipboard:{writeText:async()=>{}}};
  const InspectionDraftStore=class extends Base{constructor(scope,binding,warn){super(scope,binding,warn,storage,Date.now,factory);}};
  await new InspectionDraftStore('single:rig',binding,()=>{}).write(saved);
  let current=structuredClone(baseline),dirty=false,conflict=false,restores=0,preset='',displayedTime=null;const held=new Map(),calls=[];const messages=[],input=id=>nodes.find(n=>n.id===id);
@@ -208,6 +208,8 @@ async function openDraftReopenScenario(opts:{
  currentBinding:InspectionBinding;
  legacyMain?:boolean;
  corruptStored?:boolean;
+ existingStorage?:MemoryStorage;
+ designation?:URL;
 }){
  const source=await readFile(new URL('../web/inspection-persistence.ts',import.meta.url),'utf8');
  const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replaceAll('export const','const');
@@ -215,11 +217,16 @@ async function openDraftReopenScenario(opts:{
  let connect=source.slice(source.indexOf('export async function connectInspectionPersistence')).replace('export async function','async function');
  const ids=source.slice(source.indexOf('const viewInputIds='),source.indexOf('/** Restore once'));
  if(opts.legacyMain){
-  connect=connect
-   .replace("let draft=await store.read(session=>recover(session,adapter.baseline)!==null);","const draft=await store.read();")
-   .replace("const notices=[document.getElementById('draft-recovery'),document.getElementById('review-draft-recovery')].filter((node):node is HTMLElement=>node!==null);","const notices=[document.getElementById('draft-recovery')].filter((node):node is HTMLElement=>node!==null);")
-   .replace("const prior=recovered?recover(adapter.baseline,draft.session as T):null;\n  sameBaseline=draft.baseline===baseline||(prior!==null&&draft.baseline===await sessionFingerprint(prior));\n  if(!draft.reviewDirty&&(!sameBaseline||!recovered||draft.baseline!==baseline)){await store.clear();draft=null;recovered=null;}","sameBaseline=draft.baseline===baseline;")
-   .replace("status(recovered?'Saved local draft conflicts with the current submitted review. Server status is unchanged; download it or explicitly recover as pending.':'Saved local draft conflicts with the current submitted review. Server status is unchanged; download or discard it.');","status('Saved local draft conflicts with the current submitted review. Server status is unchanged; download it or explicitly recover as pending.');");
+  const mutations=[
+   ["let draft=await store.read(session=>recover(session,adapter.baseline)!==null);","const draft=await store.read();" ],
+   ["const notices=[...inputRoot.querySelectorAll<HTMLElement>('#draft-recovery,#review-draft-recovery')];","const notices=[document.getElementById('draft-recovery')].filter((node):node is HTMLElement=>node!==null);" ],
+   ["const prior=recovered?recover(adapter.baseline,draft.session as T):null;\n  sameBaseline=draft.baseline===baseline||(prior!==null&&draft.baseline===await sessionFingerprint(prior));\n  signal?.throwIfAborted();\n  if(!draft.reviewDirty&&(!sameBaseline||!recovered||draft.baseline!==baseline)){await store.clear();draft=null;recovered=null;}","sameBaseline=draft.baseline===baseline;\n  signal?.throwIfAborted();" ],
+   ["status(recovered?'Saved local draft conflicts with the current submitted review. Server status is unchanged; download it or explicitly recover as pending.':'Saved local draft conflicts with the current submitted review. Server status is unchanged; download or discard it.');","status('Saved local draft conflicts with the current submitted review. Server status is unchanged; download it or explicitly recover as pending.');" ],
+  ] as const;
+  for(const [original,planted]of mutations){
+   expect(connect.split(original)).toHaveLength(2);
+   connect=connect.replace(original,planted);
+  }
  }
  const legacyRecover=(value:unknown,base:typeof baseline):typeof baseline|null=>{
   if(!value||typeof value!=='object'||Array.isArray(value))return null;const o=value as Record<string,unknown>;for(const key of Object.keys(o))if(!Object.keys(base).includes(key))return null;
@@ -227,25 +234,28 @@ async function openDraftReopenScenario(opts:{
   return recoverSession(value,base);
  };
  const scope=opts.mode==='single'?`single:rig:${opts.currentBinding.sourceHash}`:`compare:rig-a:${'b'.repeat(64)}:rig-b:${'c'.repeat(64)}`;
- const storage=new MemoryStorage();
- await new InspectionDraftStore(scope,opts.savedBinding??opts.currentBinding,()=>{},storage).write(opts.saved);
+ const storage=opts.existingStorage??new MemoryStorage();
+ if(!opts.existingStorage)await new InspectionDraftStore(scope,opts.savedBinding??opts.currentBinding,()=>{},storage).write(opts.saved);
  if(opts.corruptStored)for(const key of storage.values.keys())if(key.startsWith('rig-review-draft/1:'))storage.setItem(key,'{corrupt saved draft');
- const script=`async function open(deps){const {InspectionDraftStore:Base,storage,scope,currentBaseline,currentBinding,bookmark,sessionFingerprint,recoverSession,decodeBookmark,encodeBookmark,parseBookmark,inspectionLink,restoreTransaction,mode}=deps;
+ const script=`async function open(deps){const {InspectionDraftStore:Base,storage,scope,currentBaseline,currentBinding,bookmark,sessionFingerprint,recoverSession,decodeBookmark,encodeBookmark,parseBookmark,inspectionLink,restoreTransaction,mode,designation}=deps;
  class HTMLInputElement{hasAttribute(name){return name==='data-app-preference'&&this.id.startsWith('settings-');}constructor(id,type,value,checked=false){Object.assign(this,{id,type,value,checked,name:''});}}class HTMLSelectElement{hasAttribute(name){return name==='data-app-preference'&&this.id.startsWith('settings-');}constructor(id,value,values){this.id=id;this.value=value;this.options=values.map(value=>({value}));}}class HTMLTextAreaElement{hasAttribute(){return false;}constructor(id,value=''){this.id=id;this.value=value;}}
  const nodes=[new HTMLSelectElement('review-status',currentBaseline.status,['pending','approved','changes-requested']),new HTMLSelectElement('status',currentBaseline.status,['pending','approved','changes-requested']),new HTMLTextAreaElement('checkpoint-note',''),new HTMLInputElement('feedback-summary','text',''),new HTMLInputElement('summary','text','')];
  const statusNotice={children:[],replaceChildren(){this.children=[];},append(button){this.children.push(button);}};
  const dialogNotice={children:[],replaceChildren(){this.children=[];},append(button){this.children.push(button);}};
  const downloads=[];const blobs=new Map();
  const URL=class extends globalThis.URL{static createObjectURL(blob){const u='blob:draft-'+blobs.size;blobs.set(u,blob);return u;}static revokeObjectURL(){}};
- const document={hidden:false,body:{inert:false},getElementById:id=>id==='draft-recovery'?statusNotice:id==='review-draft-recovery'&&mode==='single'?dialogNotice:null,querySelectorAll:()=>nodes,querySelector:selector=>nodes.find(n=>'#'+n.id===selector),createElement:tag=>tag==='a'?{href:'',download:'',click(){downloads.push({download:this.download,blob:blobs.get(this.href)});}}:{type:'',textContent:'',onclick:null,append(){}}};
+ const document={hidden:false,body:{inert:false},getElementById:id=>id==='draft-recovery'?statusNotice:id==='review-draft-recovery'&&mode==='single'?dialogNotice:null,
+ querySelectorAll:selector=>selector==='#draft-recovery,#review-draft-recovery'?[statusNotice,...(mode==='single'?[dialogNotice]:[])]:nodes,querySelector:selector=>nodes.find(n=>'#'+n.id===selector),createElement:tag=>tag==='a'?{href:'',download:'',click(){downloads.push({download:this.download,blob:blobs.get(this.href)});}}:{type:'',textContent:'',onclick:null,append(){}}};
  const window=new EventTarget(),location={href:'http://127.0.0.1:1234/',hash:''},history={replaceState(_state,_unused,value){const url=new globalThis.URL(value);location.href=url.href;location.hash=url.hash;}},navigator={clipboard:{writeText:async()=>{}}},CSS={escape:v=>v};
+ Object.assign(document,{addEventListener:window.addEventListener.bind(window),removeEventListener:window.removeEventListener.bind(window)});
  const InspectionDraftStore=class extends Base{constructor(s,b,warn){super(s,b,warn,storage);}};
  let current=structuredClone(currentBaseline),dirty=false,conflict=false,restores=0,statusText='',dialogStatusText='';const messages=[];
  const statusSelect=()=>nodes.find(n=>n.id===(mode==='single'?'review-status':'status'));
  ${controls}\n${ids}\n${inputs}\n${connect}
- const connection=await connectInspectionPersistence({scope,binding:currentBinding,baseline:currentBaseline,session:()=>current,reviewDirty:()=>dirty,restoreSession:(value,isDirty)=>{current=value;dirty=isDirty;statusSelect().value=current.status;restores++;},bookmark:()=>({...bookmark,binding:currentBinding}),restoreBookmark:async()=>{},ui:()=>({}),restoreUI:()=>{},afterInputs:()=>{},onConflict:value=>{conflict=value;},onStatus:value=>{statusText=value;dialogStatusText=value;messages.push(value);}});
+ const connection=await connectInspectionPersistence({scope,...(designation?{url:designation,root:document,active:()=>true}:{}),binding:currentBinding,baseline:currentBaseline,session:()=>current,reviewDirty:()=>dirty,restoreSession:(value,isDirty)=>{current=value;dirty=isDirty;statusSelect().value=current.status;restores++;},bookmark:()=>({...bookmark,binding:currentBinding}),restoreBookmark:async()=>{},ui:()=>({}),restoreUI:()=>{},afterInputs:()=>{},onConflict:value=>{conflict=value;},onStatus:value=>{statusText=value;dialogStatusText=value;messages.push(value);}});
  return {
   connection,storage,
+  field:id=>nodes.find(node=>node.id===id)?.value,
   state:()=>({current,dirty,conflict,restores,statusWidget:statusSelect().value,statusText,dialogStatusText,messages:[...messages],draftKeys:[...storage.values.keys()].filter(k=>k.startsWith('rig-review-draft/1:'))}),
   statusButtons:()=>statusNotice.children.map(b=>b.textContent),
   actionNodes:()=>({status:statusNotice.children,dialog:dialogNotice.children}),
@@ -257,10 +267,11 @@ async function openDraftReopenScenario(opts:{
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(script);
  return await new Function('deps',code+';return open(deps);')({
   InspectionDraftStore,storage,scope,currentBaseline:opts.currentBaseline,currentBinding:opts.currentBinding,bookmark:bookmark(),
-  sessionFingerprint,recoverSession:opts.legacyMain?legacyRecover:recoverSession,decodeBookmark,encodeBookmark,parseBookmark,inspectionLink,restoreTransaction,mode:opts.mode,
+  sessionFingerprint,recoverSession:opts.legacyMain?legacyRecover:recoverSession,decodeBookmark,encodeBookmark,parseBookmark,inspectionLink,restoreTransaction,mode:opts.mode,designation:opts.designation,
  }) as {
   connection:{dispose():void;save():void};
   storage:MemoryStorage;
+  field(id:string):string|undefined;
   state():{current:Record<string,any>;dirty:boolean;conflict:boolean;restores:number;statusWidget:string;statusText:string;dialogStatusText:string;messages:string[];draftKeys:string[]};
   actionNodes():{status:HTMLButtonElement[];dialog:HTMLButtonElement[]};
   statusButtons():string[];
@@ -270,6 +281,42 @@ async function openDraftReopenScenario(opts:{
   submit():Promise<Record<string,any>>;
  };
 }
+
+test('independent owner designations of the same source restore the same legacy draft in place',async()=>{
+ const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const connections=main.split('\n').filter(line=>line.includes('persistence=await connectInspectionPersistence('));
+ expect(connections.some(line=>line.includes("scope:'single:'+data.manifest.id+':'+data.sourceHash"))).toBe(true);
+ expect(connections.some(line=>line.includes("scope:'compare:'+source.a.manifest.id+':'+source.a.sourceHash+':'+source.b.manifest.id+':'+source.b.sourceHash"))).toBe(true);
+ expect(connections.join('\n')).not.toMatch(/unboundLegacyScope|targetDraftScope|scope:`target:/);
+
+ for(const mode of ['single','compare'] as const){
+  const currentBaseline=mode==='single'?singleSession():await compareSession('0.2.0','0.3.0');
+  const sourceHash=currentBaseline.sourceHash;
+  const currentBinding:InspectionBinding=mode==='single'?binding:{mode,sourceHash,rigs:['b'.repeat(64),'c'.repeat(64)]};
+  const feedback=[{...feedbackItem('Legacy response · 원문'),...(mode==='compare'?{side:'a'}:{})}];
+  const saved:LocalInspectionDraft={...draft(),sourceHash,baseline:await sessionFingerprint(currentBaseline),
+   bookmark:{...bookmark(),binding:currentBinding,selection:{...bookmark().selection,...(mode==='compare'?{mode}:{})}},
+   session:{...currentBaseline,feedback},inputs:{'feedback-summary':{value:'Exact unadded legacy text'}}};
+  const storage=new MemoryStorage();
+  const scope=mode==='single'?`single:rig:${sourceHash}`:`compare:rig-a:${'b'.repeat(64)}:rig-b:${'c'.repeat(64)}`;
+  const legacyKey=`rig-review-draft/1:${scope}:${sourceHash}`;
+  const legacyBytes=JSON.stringify(saved);
+  storage.setItem(legacyKey,legacyBytes);
+  const opened:Awaited<ReturnType<typeof openDraftReopenScenario>>[]=[];
+  try{
+   for(const key of ['1'.repeat(64),'2'.repeat(64)]){
+    const designation=new URL(`http://127.0.0.1:1234/instances/${key}/?input=${sourceHash}&handoff=${key}`);
+    const app=await openDraftReopenScenario({mode,saved,currentBaseline,currentBinding,existingStorage:storage,designation});
+    opened.push(app);
+    expect(app.state()).toMatchObject({conflict:false,dirty:true,restores:1,current:{feedback},draftKeys:[legacyKey]});
+    expect(app.statusButtons()).toEqual([]);
+    expect(app.dialogButtons()).toEqual([]);
+    expect(app.field('feedback-summary')).toBe('Exact unadded legacy text');
+    expect(storage.getItem(legacyKey)).toBe(legacyBytes);
+   }
+  }finally{for(const app of opened)app.connection.dispose();}
+ }
+});
 
 test('#301 Bar 1: reopen after a version change with a clean draft drops it quietly, shows no banner, restores no stale status and submits cleanly in single and compare',async()=>{
  // Single mode: v0.1.0 -> v0.2.0 with a clean draft carrying a stale status in session/inputs
@@ -826,7 +873,7 @@ test('#1225 legacy local drafts carrying status still load against status-free b
  const script=`async function open(deps){const {InspectionDraftStore:Base,storage,saved,baseline,binding,bookmark,sessionFingerprint,recoverSession,decodeBookmark,encodeBookmark,parseBookmark,inspectionLink,restoreTransaction}=deps;
  class HTMLInputElement{hasAttribute(){return false;}}class HTMLSelectElement{hasAttribute(){return false;}}class HTMLTextAreaElement{}
  const notice={children:[],replaceChildren(){this.children=[];},append(button){this.children.push(button);}};
- const document={hidden:false,body:{inert:false},getElementById:id=>id==='review-draft-recovery'?notice:null,querySelectorAll:()=>[],querySelector:()=>null,createElement:()=>({type:'',textContent:'',onclick:null,append(){}})};
+ const document={hidden:false,body:{inert:false},getElementById:id=>id==='review-draft-recovery'?notice:null,querySelectorAll:selector=>selector==='#draft-recovery,#review-draft-recovery'?[notice]:[],querySelector:()=>null,createElement:()=>({type:'',textContent:'',onclick:null,append(){}})};
  const window=new EventTarget(),location={href:'http://127.0.0.1:1234/',hash:''},history={replaceState(){}},CSS={escape:v=>v};
  const InspectionDraftStore=class extends Base{constructor(scope,binding,warn){super(scope,binding,warn,storage,Date.now,null);}};
  await new InspectionDraftStore('single:rig',binding,()=>{}).write(saved);

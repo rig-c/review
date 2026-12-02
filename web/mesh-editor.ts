@@ -104,6 +104,7 @@ export async function exportMesh(doc:MeshEditDocument,host:EditExportHost&{compl
 }
 
 export interface MeshEditorHost {
+ root?:Pick<Document,'getElementById'|'querySelectorAll'>;active?:()=>boolean;
  editContext?:()=>number;
  pane:HTMLElement;canvas:HTMLElement;
  project:()=>OverlayProject|null;
@@ -140,10 +141,11 @@ type JobDraftScan={text:string;modelHash:string;version:number;result?:JobDraftS
 type Drag={pointer:number;start:ScreenPoint;ids:number[];base:MeshView;ops:MeshOp[]}|{pointer:number;start:ScreenPoint;box:ScreenPoint;add:boolean};
 
 export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
- const node=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
+ const root=host.root??document;
+ const node=<T extends HTMLElement>(id:string)=>root.getElementById(id) as T;
  const toggle=node<HTMLButtonElement>('mesh-edit'),bar=node<HTMLElement>('mesh-editor-bar'),status=node<HTMLElement>('mesh-editor-status'),draft=node<HTMLTextAreaElement>('mesh-edit-draft');
  const apply=node<HTMLButtonElement>('mesh-apply');
- const chestToggle=document.getElementById('chest-edit') as HTMLButtonElement|null;
+ const chestToggle=root.getElementById('chest-edit') as HTMLButtonElement|null;
  const job=typeof host.job==='object'?host.job:null;
  const jobDrafts=new Map<string,{session:MeshEditSession;frame:{width:number;height:number};modelHash:string}>();
  const jobVersions=new Map<string,number>();
@@ -320,6 +322,7 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
   })();
  });
  const keyDown=(event:KeyboardEvent)=>{
+  if(host.active?.()===false)return;
   if(event.code==='Space'&&!textEntryFocused(event.target))space=true;
   const action=meshEditShortcut(event,{active,mode,selected:selected.size});if(!action)return;
   event.preventDefault();event.stopPropagation();
@@ -397,7 +400,7 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
  for(const type of ['pointerup','pointercancel'] as const)host.pane.addEventListener(type,end,true);
  document.addEventListener('keydown',keyDown,true);window.addEventListener('keyup',keyUp,true);window.addEventListener('blur',blur);
  const observer=new MutationObserver(()=>sync());
- for(const selector of document.querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
+ for(const selector of root.querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
  // The chest editor and mesh edit both own the pane's pointer; turning one on turns the other off.
  const chestObserver=new MutationObserver(()=>{if(active&&chestToggle?.getAttribute('aria-pressed')==='true'){setActive(false);}});
  if(chestToggle)chestObserver.observe(chestToggle,{attributes:true,attributeFilter:['aria-pressed']});

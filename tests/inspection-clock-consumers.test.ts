@@ -61,14 +61,14 @@ test('actual in-place swap keeps matching-canvas zoom/pan, skips Difference fram
   const next={stage:{...stage,width:resized?101:100},animations:[],dispose(){}};
   const deps={parts,viewport,next,messages,entries:removed?[]:entries,stage,difference};
   const body=`return (async()=>{
-   const {parts,viewport,next,messages,entries,stage,difference}=deps;
+   const {parts,viewport,next,messages,entries,stage,difference}=deps,waitForActive=async()=>{};
    let geometryReads=0;
    const rigRaster={active:()=>difference};
    const viewportProvider={geometry:()=>{geometryReads++;return {box:difference?{x:0,y:0,width:512,height:512}:stage};}},rebuildFramingBoxes=new WeakMap();
    let stageCorrectionRebinding=0,inspectionSourceState='ready',partModel=null,setupChestWorld=null,stageModelHash=null,stageSource=null,stageDocumentSet=false;
    let player={dispose(){},draw(){}},assets={stage,dispose(){}},animation='',time=.375,playing=false,duration=1;
    const physicsPanel=null,weightsView=null,meshEditor=null,directionPanel=null,idlePanel=null;
-   const data={feedbackCatalog:{slots:[]},manifest:{animations:[]}},location={origin:'http://local'};
+   const data={feedbackCatalog:{slots:[]},manifest:{animations:[]}},screenUrl={origin:'http://local'};
    const select=()=>({disabled:true,value:'',replaceChildren(){}}),el=()=>({});
    const stageLoadInputs=()=>({}),loadModel=async()=>next,createInspectionPlayer=()=>({dispose(){},draw(){}}),readSetupChest=()=>null;
    const refreshAnimationInspection=()=>{},pause=()=>{},configureTurnPad=()=>{},pageRegionTable=()=>({}),PartThumbnails=class{},toolSide=()=>'single';
@@ -111,7 +111,8 @@ test('#858 actual swap preserves the entire numeric camera when equal-stage buil
    let player=newPlayer(),assets={stage,animations:[],dispose(){}},animation='',time=.375,playing=false,duration=1;
    let selected={side:'single',slot:'torso',mode:'solo'};
    const parts={value:()=>selected,frame:()=>({generation:0,order:[]}),bounds:()=>null,register(){},restoreSelection(value){selected=removed?null:value;}};
-   const partsOnly=false,paired=false,toolSide=()=>'single',sceneBox=()=>null,referenceSize=null,referenceGeneration=0,view='rig',rigRaster={el,active:()=>false};
+   let partsOnly=false;
+   const paired=false,managed=false,waitForActive=async()=>{},toolSide=()=>'single',sceneBox=()=>null,referenceSize=null,referenceGeneration=0,view='rig',rigRaster={el,active:()=>false};
    const text=()=>{},message=()=>{},redrawOverlay=()=>{},viewportState=createViewportState();
    ${framingDeclaration}
    ${wiring}
@@ -120,7 +121,7 @@ test('#858 actual swap preserves the entire numeric camera when equal-stage buil
    const before=structuredClone(viewport.numericView().cameras.rig),beforeFrame={...viewport.paneFrame('rig')};
    let stageCorrectionRebinding=0,inspectionSourceState='ready',partModel=null,setupChestWorld=null,stageModelHash=null,stageSource=null,stageDocumentSet=false;
    const physicsPanel=null,weightsView=null,meshEditor=null,directionPanel=null,idlePanel=null;
-   const data={feedbackCatalog:{slots:[]},manifest:{animations:[]}},location={origin:'http://local'};
+   const data={feedbackCatalog:{slots:[]},manifest:{animations:[]}},screenUrl={origin:'http://local'};
    const select=()=>({disabled:true,value:'',replaceChildren(){}});
    const next={stage:{...stage,width:resized?81:80},animations:[],dispose(){}};
    const stageLoadInputs=()=>({}),loadModel=async()=>next,createInspectionPlayer=()=>{bounds={x:-30,y:-20,width:60,height:40};return newPlayer();},readSetupChest=()=>null;

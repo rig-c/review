@@ -4,13 +4,14 @@
  * Reset, the Apply status and the check readout. The panel's inputs carry no ids, so the source draft keeps only the
  * pending-ops record (`#physics-pending`) and never counts a control per constraint.
  */
-import {panelNode as node,panelMake as make} from './view-controls.ts';
+import {panelNode,panelMake as make} from './view-controls.ts';
 import {applyRamp,componentValue,draftEdits,draftText,nearestChain,patchOps,physicsChains,rowControls,setEdit,TUNING_FIELDS,COMPONENT_FIELDS,type PendingEdit,type PhysicsChain,type PhysicsField,type TuningRow,type TuningTable} from '../src/physics-tuning.ts';
 import type {PatchOp} from '../src/config-patch.ts';
 import type {PhysicsPreviewRead} from './preview.ts';
 import {shown} from './format-panel-number.ts';
 
 export interface PhysicsPanelDeps {
+ el?:typeof panelNode;root?:ParentNode;
  apply:(ops:PatchOp[])=>Promise<void>;
  reset:()=>Promise<void>;
  /** Link bones as pane pixels on the drawn frame, for picking a chain on stage; null when nothing is drawn. */
@@ -38,10 +39,11 @@ export interface PhysicsPanel {
 }
 
 export function bindPhysicsPanel(deps:PhysicsPanelDeps):PhysicsPanel {
+ const node=deps.el??panelNode;
  const state=node('physics-panel-state'),rowsArea=node('physics-rows'),editor=node('physics-row-editor'),locked=node('physics-locked'),pending=node('physics-pending-list');
  const chainSelect=node<HTMLSelectElement>('physics-chain'),pick=node<HTMLButtonElement>('physics-chain-pick'),rampField=node<HTMLSelectElement>('physics-ramp-field'),rampRoot=node<HTMLInputElement>('physics-ramp-root'),rampTip=node<HTMLInputElement>('physics-ramp-tip'),rampButton=node<HTMLButtonElement>('physics-ramp');
  const applyButton=node<HTMLButtonElement>('physics-apply'),resetButton=node<HTMLButtonElement>('physics-reset-build'),status=node('physics-apply-status'),readoutArea=node('physics-readout'),draft=node<HTMLTextAreaElement>('physics-pending');
- const previewBox=document.querySelector<HTMLInputElement>('#physics-panel [data-physics-preview]')!,previewClear=node<HTMLButtonElement>('physics-preview-clear'),previewLabel=node('physics-preview-label');
+ const previewBox=(deps.root??document).querySelector<HTMLInputElement>('#physics-panel [data-physics-preview]')!,previewClear=node<HTMLButtonElement>('physics-preview-clear'),previewLabel=node('physics-preview-label');
  let table:TuningRow[]=[],chains:PhysicsChain[]=[],edits=new Map<string,PendingEdit>(),selected:string|null=null,appliedOps:string[]=[],busy=false,picking=false;
  rampField.replaceChildren(...[...TUNING_FIELDS,...COMPONENT_FIELDS].map(f=>make('option',{value:f,textContent:f})));
  rampField.value='damping';

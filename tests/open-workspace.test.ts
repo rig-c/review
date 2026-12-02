@@ -74,7 +74,7 @@ test('workspace registers single/compare contexts atomically and separates launc
     expect(asset.status).toBe(206); expect((await asset.arrayBuffer()).byteLength).toBe(10);
     expect(asset.headers.get('Content-Security-Policy')).toBe("default-src 'none'; script-src 'none'; sandbox");
     const entry = await fetch(host.record.origin + list.targets[0]!.entry);
-    expect(entry.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'self'");
+    expect(entry.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
     await entry.body?.cancel();
     const comparison = await f.designation(f.a, f.b);
     expect((await register(host, [comparison])).status).toBe(200);

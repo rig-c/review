@@ -96,7 +96,7 @@ test('#331 planted mutant: a carry that ignores the click line is caught by the 
 test('#331: the rig view carries its player, the comparison carries both sides, and no reference pane carries anything',async()=>{
  const main=(await readFile(new URL('../web/viewport-controller.ts',import.meta.url),'utf8'))+(await readFile(new URL('../web/rig-viewport-provider.ts',import.meta.url),'utf8'));
  const entry=await readFile(new URL('../web/main.ts',import.meta.url),'utf8'),pair=await readFile(new URL('../web/viewport-pair.ts',import.meta.url),'utf8');
- expect(entry).toContain('viewport.bindNavigation(carry,panOnly=>!comments?.active()||!!panOnly)');
+ expect(entry).toContain('viewport.bindNavigation(carry,panOnly=>isActive()&&(!comments?.active()||!!panOnly))');
  expect(entry).toContain('rigPanCarry({player:()=>player},viewport.state,');
  expect(main).toContain("target==='rig'?carryRig:undefined,");
  expect(main).toContain('const impulse=dragImpulse(dx,dy,rigScale);if(impulse&&player)player.moved(impulse);');

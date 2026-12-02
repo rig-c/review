@@ -8,6 +8,7 @@ import {createLiveLifecycle, type UpgradableServer} from './live-lifecycle.ts';
 import {prepareOpenTarget} from './open.ts';
 import {sameSecret} from './open-protocol.ts';
 import {boundedBody, frontRoute, maximumUpstreamStreams} from './front.ts';
+import {headers as reviewHeaders} from './review-route-response.ts';
 import {assertCompareUnchanged} from './compare.ts';
 import {assertReviewUnchanged} from './reference.ts';
 import {parseDesignation, parseRegistry, readPrivate, targetCapability, workspaceDirectory, workspaceError, writePrivate} from './open-workspace-state.ts';
@@ -25,7 +26,10 @@ interface Target {
 
 const securityHeaders = {
   'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+};
+const ownerDocumentHeaders = {...reviewHeaders,
+  'Content-Security-Policy': reviewHeaders['Content-Security-Policy'].replace("frame-src 'self'; ", ''),
 };
 const json = (value: unknown, status = 200) => {
   const text = JSON.stringify(value);
@@ -198,7 +202,7 @@ export async function startOpenWorkspace(options: OpenWorkspaceOptions) {
       }
       const body = url.pathname === '/main.js' ? await (bundle ??= buildWeb())
         : url.pathname === '/' ? await entryHtml('workspace') : await readFile(appRoot + 'web/styles.css');
-      return new Response(request.method === 'HEAD' ? null : body, {headers: {...securityHeaders,
+      return new Response(request.method === 'HEAD' ? null : body, {headers: {...(url.pathname === '/' ? ownerDocumentHeaders : securityHeaders),
         'Content-Type': url.pathname.endsWith('.js') ? 'text/javascript' : url.pathname.endsWith('.css') ? 'text/css' : 'text/html; charset=utf-8'}});
     }
     const match = /^\/instances\/([a-f0-9]{64})(\/.*)$/.exec(url.pathname);
@@ -226,10 +230,6 @@ export async function startOpenWorkspace(options: OpenWorkspaceOptions) {
       const response = await target.context.handle(inner, Number(url.port), upgrade);
       if (!response) {release(); return undefined;}
       if ((path === '/api/review' || path === '/api/compare') && response.status === 409) target.view.unavailable = 'WORKSPACE_SOURCE_CHANGED';
-      if ((path === '/' || path === '/index.html') && response.headers.get('Content-Type')?.startsWith('text/html')) {
-        const policy = response.headers.get('Content-Security-Policy');
-        if (policy) response.headers.set('Content-Security-Policy', policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'"));
-      }
       return stream(response, request, release);
     } catch (error) {release(); throw error;}
     finally {if (producerRequest) producing = false;}
