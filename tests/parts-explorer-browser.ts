@@ -586,20 +586,23 @@ export function measurePartsExplorerPanel(
       assertCompareState(after);
     }
 
-    // If in compact drawer mode (<= 850px on compare), open the Parts drawer so #parts-explorer is visible
-    const drawerTab = document.querySelector('[data-drawer-panel="parts"]');
-    if (drawerTab && getComputedStyle(drawerTab).display !== 'none') {
-      drawerTab.click();
-    }
-
+    // If in compact drawer mode, let the workspace dock Parts before finding its trigger.
     window.dispatchEvent(new Event('resize'));
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
-    await new Promise(r => setTimeout(r, 120));
 
     const explorer = (document.getElementById('parts-explorer')??document.getElementById('workspace-left'));
     const list = explorer?.querySelector('[data-part-list]');
     if (!explorer || !list) {
       throw new Error('Missing #parts-explorer or [data-part-list]');
+    }
+    const drawer = list.closest('dialog.workspace-drawer');
+    if (drawer && !drawer.open) {
+      const trigger = document.querySelector('.workspace-drawer-triggers [aria-controls="' + CSS.escape(drawer.id) + '"]');
+      if (trigger && !trigger.hidden && trigger.getClientRects().length) trigger.click();
+    }
+    await new Promise(r => setTimeout(r, 120));
+    if (drawer && (!drawer.open || !list.getClientRects().length)) {
+      throw new Error(caseId + ': PARTS_EXPLORER_DRAWER_NOT_VISIBLE: ' + drawer.id);
     }
 
     // Ensure list starts scrolled to top
