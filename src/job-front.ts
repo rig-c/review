@@ -23,6 +23,7 @@ import { randomUUID } from 'node:crypto';
 import { acquireClaim, readOpenStatus, releaseClaim, running, smallJson } from './open.ts';
 import { WORKSPACE_BODY_LIMIT } from './open-workspace-contract.ts';
 import { canonicalStatePath } from './state-dir.ts';
+import { matchReviewWrite } from './review-route-response.ts';
 const headers = {
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
@@ -119,8 +120,6 @@ function result<Value>(value: JobResult<Value>): Response {
     const status = value.ok ? 200 : errorStatus[value.error.code] ?? 409;
     return Response.json(value, { status, headers });
 }
-const ownerSubmitRoute = 'ui/acts';
-
 function reportOwnerRefusal(onRefusal: NonNullable<JobHostOptions['onRefusal']>, code: JobErrorCode,
     {bytes, limit}: {bytes: number; limit?: number}): void {
     try {
@@ -148,7 +147,8 @@ export function createJobFront(options: {
         if (!url.pathname.startsWith('/jobs/'))
             return null;
         const match = /^\/jobs\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})\/(.*)$/.exec(url.pathname);
-        const onRefusal = request.method === 'POST' && match?.[2] === ownerSubmitRoute ? options.onRefusal : undefined;
+        const ownerAct = match && matchReviewWrite('job', request, match[2]!);
+        const onRefusal = ownerAct?.request.method === 'POST' ? options.onRefusal : undefined;
         function reject(code: JobErrorCode, status: number): Response {
             if (onRefusal) reportOwnerRefusal(onRefusal, code, {bytes: 0});
             return failure(code, status);
@@ -164,7 +164,7 @@ export function createJobFront(options: {
             return reject('JOB_SAME_ORIGIN_REQUIRED', 403);
         }
         const read = request.method === 'GET' || request.method === 'HEAD';
-        if (['api', 'ui/displayed', ownerSubmitRoute].includes(route)) {
+        if (route === 'api' || route === 'ui/displayed' || ownerAct) {
             if (request.method !== 'POST' || url.search)
                 return reject('JOB_REQUEST_INVALID', 405);
             if (route !== 'api' && sentOrigin !== origin.origin)
@@ -175,10 +175,12 @@ export function createJobFront(options: {
                 return options.ports.handleJobApi(request);
             if (route === 'ui/displayed')
                 return result(await options.ports.ackDisplayed(jobId, request));
-            const observation = onRefusal && observeJobBody(request);
-            const act = await options.ports.commitUIAct(jobId, request);
-            if (!act.ok && onRefusal && observation) reportOwnerRefusal(onRefusal, act.error.code, observation);
-            return result(act);
+            if (ownerAct) {
+                const observation = onRefusal && observeJobBody(ownerAct.request);
+                const act = await options.ports.commitUIAct(jobId, ownerAct.request);
+                if (!act.ok && onRefusal && observation) reportOwnerRefusal(onRefusal, act.error.code, observation);
+                return result(act);
+            }
         }
         const partsCrop = request.method === 'POST' &&
             /^publications\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/instances\/[a-f0-9]{64}\/api\/stage-parts\/comment$/.test(route);
