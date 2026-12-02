@@ -8,10 +8,11 @@ import {chestRegionsBinding,CHEST_CIRCLE_LIMITS,type ChestCircle,type CropWorldM
 import {BUST_DEFAULTS,deriveBust,parseBustSpec,type BustDerivation,type BustLandmarks,type BustSpec,type RigPoint} from '../src/chest-landmarks.ts';
 import type {JobChestLandmarkValue,JobPublishedChestLandmark} from '../src/job-contract.ts';
 import {canonicalJson} from '../src/canonical-json.ts';
-import {chestRowId,type ChestEvaluation,type ChestFieldReader,type ChestFieldValue} from './chest-regions-tool.ts';
+import {chestInputIds,chestRegionRows,chestRowId,type ChestEvaluation,type ChestFieldReader,type ChestFieldValue} from './chest-regions-tool.ts';
 import {sha256Hex,type EditExportHost} from './mesh-editor.ts';
 import {projectCircle,type OverlayCircle,type OverlayMarker,type OverlayPoint,type OverlayProject} from './rig-overlays.ts';
-import {textEntryFocused} from './view-controls.ts';
+import {textEntryFocused,type panelNode} from './view-controls.ts';
+import {chestPartFields,chestSeed,chestStatusForPart,designatedRegions,pickBustPart,pickPart,type RebuildStatusView} from './rebuild-client.ts';
 import {onLanguageChange,setSourceAttribute,setSourceText,t} from './i18n.ts';
 
 export type BustSide='r'|'l';
@@ -634,4 +635,76 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
   },
   dispose:()=>{unsubscribeLanguage?.();observer.disconnect();host.pane.removeEventListener('pointerdown',down,true);host.pane.removeEventListener('pointermove',move,true);for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)host.pane.removeEventListener(type,end,true);document.removeEventListener('keydown',keyDown,true);window.removeEventListener('keyup',keyUp,true);window.removeEventListener('blur',blur);},
  };
+}
+
+export function populateChestBones({root,select,input,option,bones,status,part}:{
+ root:Pick<Document,'getElementById'>;select:(id:string)=>HTMLSelectElement;input:(id:string)=>HTMLInputElement;
+ option:(value:string,label:string)=>HTMLOptionElement;bones:readonly string[]|null|undefined;
+ status:RebuildStatusView|null;part:string|null;
+}):void {
+ const list=root.getElementById('lm-bones');if(list){list.replaceChildren();for(const name of bones??[])list.append(option(name,name));}
+ const seeded=status&&part?chestSeed(chestStatusForPart(status,part)):null;
+ for(const row of chestRegionRows){
+  const id=chestRowId(row,'bone'),nameId=chestRowId(row,'name'),node=select(id),current=node.value,seededRow=seeded?.rows.find(r=>r.row===row);
+  const rowName=input(nameId).value.trim(),seededName=(seededRow?.fields[nameId]??'').trim();
+  const keep=current||(node.disabled&&rowName&&rowName===seededName?(seededRow?.fields[id]??'').trim():'');
+  node.replaceChildren(option('',bones?'Select bone':'No model bones'));
+  for(const name of bones??[])node.append(option(name,name));
+  if(bones&&keep&&bones.includes(keep))node.value=keep;
+  node.disabled=!bones;
+ }
+}
+export function renderChestForm({input,el,text,chestMapping,evaluate}:{
+ input:(id:string)=>HTMLInputElement;el:typeof panelNode;text:(id:string,value:string)=>void;
+ chestMapping:CropWorldMapping;evaluate:()=>ChestEvaluation;
+}):void {
+ for(const id of ['chest-crop-w','chest-crop-h']){const node=input(id);node.readOnly=chestMapping.available;if(chestMapping.available)node.value=String(id==='chest-crop-w'?chestMapping.crop.w:chestMapping.crop.h);}
+ text('chest-mapping',chestMapping.available?`Crop → rig world from the model: ${chestMapping.basis}.`:`${chestMapping.reason}. No overlay is drawn; enter the crop size to export.`);
+ el('chest-mapping').classList.toggle('error',!chestMapping.available);
+ const value=evaluate();text('chest-status',value.ok?`${value.document.mesh.value.contour.regions.map(r=>`${r.name} → ${r.bone}`).join(' · ')} · valid for export`:value.error);
+ el('chest-status').classList.toggle('error',!value.ok);
+}
+
+export function createChestPartBinding({root,input,el,currentPart,setPart,editor}:{
+ root:Pick<Document,'getElementById'>;input:(id:string)=>HTMLInputElement;el:typeof panelNode;
+ currentPart:()=>string|null;setPart:(part:string)=>void;editor:()=>ChestEditor|null;
+}) {
+ const chestPartDrafts=new Map<string,Record<string,{value:string;checked?:boolean}>>();
+ /** Rebinding is explicit: defaults and both modes belong to the new part, while reopening the same part keeps edits. */
+ return function rebindChestPart(status:RebuildStatusView,part:string):void {
+  const chestFormPart=currentPart(),chestEditor=editor();
+  if(chestFormPart===part)return;
+  const next=chestPartFields(status,part);
+  const ids=[...chestInputIds,...LANDMARKS.flatMap(({key})=>['x','y'].map(axis=>`lm-${key}-${axis}`)),'lm-alpha','lm-clearance','lm-bone_r','lm-bone_l','bust-mode'];
+  if(chestFormPart)chestPartDrafts.set(chestFormPart,Object.fromEntries(ids.flatMap(id=>{const node=root.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;return node?[[id,{value:node.value,...(node instanceof HTMLInputElement?{checked:node.checked}:{})}]]:[];})));
+  for(const id of ids){const node=root.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;if(!node)continue;
+   if(node instanceof HTMLInputElement){node.value=node.defaultValue;node.checked=node.defaultChecked;}
+   else if(node instanceof HTMLTextAreaElement)node.value=node.defaultValue;
+   else node.value=[...node.options].find(option=>option.defaultSelected)?.value??node.options[0]?.value??'';
+  }
+  for(const [id,value] of Object.entries(next.fields)){const node=root.getElementById(id) as HTMLInputElement|HTMLSelectElement|null;if(!node)continue;if(node instanceof HTMLInputElement&&node.type==='checkbox')node.checked=value==='true';else node.value=value;}
+  input('bust-mode').value=next.mode;
+  const saved=chestPartDrafts.get(part);if(saved)for(const [id,field] of Object.entries(saved)){const node=root.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;if(node){node.value=field.value;if(node instanceof HTMLInputElement&&field.checked!==undefined)node.checked=field.checked;}}
+  setPart(part);chestEditor?.rebind();
+  const refusal=next.seed.refusals.join(' · ');chestEditor?.notify(refusal||null,!!refusal,next.seed.refusals);
+  el('chest-regions').dispatchEvent(new Event('input',{bubbles:true}));
+ };
+}
+
+export function bindChestForm({el,button,render,exportChest}:{
+ el:typeof panelNode;button:(id:string)=>HTMLButtonElement;render:()=>void;exportChest:()=>Promise<void>;
+}):void {
+  button('chest-export').onclick = () => { void exportChest(); };
+  for (const event of ['input', 'change']) el('chest-regions').addEventListener(event, render);
+}
+export function chestPartForNotice(
+ rebuildStatus:RebuildStatusView|null,chestEditor:ChestEditor|null,chestField:ChestFieldReader,chestFormPart:string|null,
+):string|null {
+ if(!rebuildStatus)return null;
+ if(chestEditor?.mode()==='landmarks'){
+  const read=chestEditor.landmarks();
+  return 'derived' in read?pickBustPart(rebuildStatus,read.derived.regions):pickBustPart(rebuildStatus,[]);
+ }
+ const designated=designatedRegions(chestField,rebuildStatus?chestSeed(chestStatusForPart(rebuildStatus,chestFormPart)):null);
+ return 'regions' in designated?pickPart(rebuildStatus,designated.regions):rebuildStatus.parts.length===1?rebuildStatus.parts[0]!.name:null;
 }

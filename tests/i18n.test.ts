@@ -1401,7 +1401,8 @@ test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN wh
  const transpiler=new Bun.Transpiler({loader:'ts'});
  const rpStart=mainSource.indexOf('function renderProvenance(): void {'),rpEnd=mainSource.indexOf('\nfunction renderCheckpoints(',rpStart);
  const partsStart=mainSource.indexOf(' const renderPartsProvenance='),partsEnd=mainSource.indexOf('\n text(\'provenance-full\'',partsStart);
- const reportStart=mainSource.indexOf('function initReport(): void {'),reportEnd=mainSource.indexOf('\nfunction renderReportEvents(',reportStart);
+ const reportSource=await readFile(new URL('../web/report-view.ts',import.meta.url),'utf8');
+ const reportStart=reportSource.indexOf('function initReport(): void {'),reportEnd=reportSource.indexOf('\n function renderReportEvents(',reportStart);
  const cmpStart=compareSource.indexOf('function provenance(): void {'),cmpEnd=compareSource.indexOf('\nfunction renderFeedback(',cmpStart);
  expect(rpStart).toBeGreaterThan(0);expect(partsStart).toBeGreaterThan(0);expect(reportStart).toBeGreaterThan(0);expect(cmpStart).toBeGreaterThan(0);
  const preference=getLanguagePreference();
@@ -1442,6 +1443,7 @@ test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN wh
    expect(rig.textContent).toBe('Not supplied');
    expect(missing.textContent).toBe('Not supplied');
   }
+  expect(mainSource).toContain('renderCues(); reportView.init();');
   // 2. Single-package renderProvenance: missing vs supplied rig/motion SHA, report-summary, and compare provenance-brief.
   {
    const {doc,rig,motion,missing,summary,brief}=makeProvenanceDom();
@@ -1451,7 +1453,7 @@ test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN wh
    const session:any={sourceHash:'s'.repeat(64),reviewedSource:{packageRevision:'v1',rig:null,motion:null}};
    const data:any={report:null,a:{reviewedSource:{packageRevision:'v1',rig:{sha256:'abcdef0123456789'.padEnd(64,'0')},motion:null}},b:{reviewedSource:{packageRevision:'v2',rig:null,motion:null}},reference:{sha256:'fedcba9876543210'.padEnd(64,'0')}};
    const renderProv=new Function('session','text','el','t','viewDisposers','onScreenLanguage',transpiler.transformSync(mainSource.slice(rpStart,rpEnd))+';return renderProvenance;')(session,text,el,t,viewDisposers,()=>{});
-   const initRep=new Function('data','el','text',transpiler.transformSync(mainSource.slice(reportStart,reportEnd))+';return initReport;')(data,el,text);
+   const initRep=new Function('reportSource','el','text',transpiler.transformSync(reportSource.slice(reportStart,reportEnd))+';return initReport;')(()=>data.report,el,text);
    const runCmp=new Function('el','data','session','document','text',transpiler.transformSync(compareSource.slice(cmpStart,cmpEnd))+';return provenance;')(el,data,{binding:{}},doc,(id:string,v:string)=>{el(id).textContent=v;});
    setLanguagePreference('ko');
    renderProv();initRep();runCmp();

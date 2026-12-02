@@ -117,9 +117,12 @@ test('#559 successor preserves full-precision seek and paused samples at the pla
 
 test('#559 successor uses the shared immediate-seek input binding without a deferred change handler',async()=>{
  const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
- const binding=main.match(/input\('scrub'\)\.oninput = \(\) => \{[^}]+\};/)![0];
+ const inspector=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
+ expect(main).toContain('transportControls.bindTime()');
+ const binding=inspector.match(/input\('scrub'\)\.oninput = \(\) => \{[^}]+\};/)![0];
  const calls:string[]=[],scrub={value:'0.375',oninput:null as null|(()=>void)};
  new Function('input','pause','seek',binding)(()=>scrub,()=>calls.push('pause'),(value:number)=>calls.push('seek:'+value));
  scrub.oninput!();expect(calls).toEqual(['pause','seek:0.375']);expect(scrub.value).toBe('0.375');
  expect(main).not.toContain("input('scrub').onchange");
+ expect(inspector).not.toContain("input('scrub').onchange");
 });
