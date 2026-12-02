@@ -10,6 +10,7 @@ import {createJobRigScreen} from '../web/job-rig-screen.ts';
 import {rigHost,setRigHost} from '../web/rig-host.ts';
 import {syncQuestionImage} from '../web/reference-pane.ts';
 import type {ReferencePaneContext} from '../web/rig-stage-context.ts';
+import {attachStageCommentList} from '../web/stage-comments.ts';
 import {createJobFormDrafts,createJobFormHelpers,formFor,jobPublicationRoutes,prepareJobForms,prepareJobInspection,type JobFormDependencies} from '../web/job-session.ts';
 import {JOB_API_V3_SCHEMA,jobRawActMediaType,type ActV3,type DisplayPublicationV3,type JobFileIdentity,type PendingAskV3,type RecordSignoffStage,type UISubmissionV3} from '../src/job-contract.ts';
 import {optionSetsJobFixture,recordScreenDom,recordScreenFixture} from './helpers/job-record-screen-fixture.ts';
@@ -452,8 +453,8 @@ test('#839 record parts pictures keep ordinary inspector eligibility without com
   expect(opened.subject).toBe('parts');expect(f.workspace.result.kind).toBe('option-set');
   let available:unknown='not-bound',inspector=false;
   const element={querySelector:()=>({append(){}}),parentElement:{},checked:false},defaults={defaultCameraSync:false,defaultIdleRepeat:false,theme:'system'};
-  const environment={managed:false,screenDom:h.dom.document,viewDisposers,questionPanel:{},recordPanel:{},host:{record:{hasPicture:true},ownerActAccess:null},partsOnly:true,paired:false,localCommentSource:null,data:undefined,screenRoot:element,shell:{language:{}},rigInspector:{body:{append(){}},strip:{},comments:{button:{},panel:{querySelector:()=>null}}},communicationPanel:{append(){}},communicationPending:()=>false,viewport:{state:{}},appearance:null,workspace:null,inspectorBlocks:null,partsSubmittedIssues:new Set(),readOnly:null,actReadOnly:null,
-   el:()=>element,input:()=>element,select:()=>element,text(){},setScreenTitle(){},document:{},tr:(key:string)=>key,readOnlyReason:()=>null,access:{},fitCamera(){},bindAppearance:()=>({}),bindReviewDialog(){},bindInspector(){inspector=true;},
+  const environment={managed:false,screenDom:h.dom.document,viewDisposers,questionPanel:{},recordPanel:{},host:{record:{hasPicture:true},ownerActAccess:null},partsOnly:true,paired:false,localCommentSource:null,data:undefined,screenRoot:element,shell:{language:{}},rigInspector:{body:{append(){}},strip:{},comments:{button:{},panel:{querySelector:()=>null}}},communicationDock:{panel:{append(){}},pending:()=>false,attach:()=>()=>{}},viewport:{state:{}},appearance:null,workspace:null,inspectorBlocks:null,partsSubmittedIssues:new Set(),readOnly:null,actReadOnly:null,
+   el:()=>element,input:()=>element,select:()=>element,text(){},setScreenTitle(){},document:{},tr:(key:string)=>key,readOnlyReason:()=>null,access:{},isActive:()=>true,attachStageCommentList,fitCamera(){},bindAppearance:()=>({}),bindReviewDialog(){},bindInspector(){inspector=true;},
    bindWorkspaceUI:()=>({defaults:()=>defaults,refresh(){}}),bindInspectorBlocks:(options:{available:unknown})=>{available=options.available;return {};}};
   const run=new Function('environment',`with(environment){${new Bun.Transpiler({loader:'ts'}).transformSync(gate+'\n'+parts)};return startParts;}`)(environment);
   await run(opened,{issues:[]},{capabilityRequired:true});expect(available).toBeUndefined();expect(inspector).toBe(true);

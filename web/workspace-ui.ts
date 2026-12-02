@@ -1,7 +1,7 @@
 /** Browser workspace presentation. Source selection, player clocks and review decisions stay with the page. */
 import {WorkspacePreferenceStore,panelBounds,defaultWorkspacePanels,type WorkspaceLanguage,type WorkspacePreferences,type WorkspaceTheme} from './workspace-preferences.ts';
 import {allocateWorkspaceLayout,bindWorkspaceSeparator,bindWorkspaceDrawer,defaultWorkspaceColumns,InspectorScrollMemory,inspectorTabs,settleAnimationFrames,workspaceMinimums,workspaceStageStackMinimum,type InspectorTab,type WorkspaceColumns,type WorkspacePanel,type SeparatorRange,type DesiredWorkspacePanels,type WorkspaceLayoutSpace} from './workspace-layout.ts';
-import {bindDomI18n,getLanguage,getLinkLanguage,resolveLanguage,setLanguagePreference,setLinkLanguage,tr,onLanguageChange} from './i18n.ts';
+import {bindDomI18n,getLanguage,getLinkLanguage,resolveLanguage,setLanguagePreference,setLinkLanguage,setSourceAttribute,tr,onLanguageChange} from './i18n.ts';
 import {panelMake,actionButton,labelledControl} from './view-controls.ts';
 
 /** Header availability belongs to the shared shell, independently of the removed step chips. */
@@ -114,6 +114,33 @@ export interface WorkspaceRegions {
  bottomBound?:()=>boolean;
  /** Some modes have bottom controls without a tab strip. */
  bottomHasControls?:()=>boolean;
+}
+
+/** The right region follows comment activity through the existing workspace dock. */
+export function mountCommunicationDock(record:()=>boolean,toggle:()=>HTMLElement|null) {
+ const panel=panelMake('aside',{id:'workspace-communication',className:'workspace-communication',hidden:true});
+ setSourceAttribute(panel,'aria-label','Communication');
+ // #1242: a saved comment or a pressed Comment button keeps the region open.
+ const commenting=()=>!!panel.querySelector('.stage-comment-item[data-comment-id]')||toggle()?.getAttribute('aria-pressed')==='true';
+ // #1228: a displayed record keeps its Comments and source reachable even without an ask.
+ const pending=()=>record()||commenting()||!!panel.querySelector('form[data-job-ask], .stage-comment-item[data-comment-id]');
+ const attach=(layout:HTMLElement,observedToggle:HTMLElement,isActive:()=>boolean,workspace:()=>Pick<WorkspaceUI,'refresh'|'concealCommunication'>|null)=>{
+  layout.append(panel);
+  // #1242: only a transition in commenting changes the explicit reveal.
+  let wasCommenting=false;
+  const watch=new MutationObserver(()=>{
+   if(!isActive())return;
+   const now=commenting();
+   if(now===wasCommenting)return;
+   wasCommenting=now;
+   if(now)workspace()?.refresh();
+   else workspace()?.concealCommunication();
+  });
+  watch.observe(panel,{childList:true,subtree:true});
+  watch.observe(observedToggle,{attributes:true,attributeFilter:['aria-pressed']});
+  return ()=>watch.disconnect();
+ };
+ return {panel,attach,pending};
 }
 const pixels=(value:string)=>parseFloat(value)||0;
 const blockBorders=(style:CSSStyleDeclaration)=>pixels(style.borderTopWidth)+pixels(style.borderBottomWidth);

@@ -19,7 +19,7 @@ import {freshSession,saveSession,readSession,sessionFile} from '../src/session.t
 import {readFeedbackSession} from '../src/session-history.ts';
 import {commentCropPaths} from '../src/comment-crops.ts';
 import {feedbackWithCommentGroups,formatFeedbackIssues} from '../src/feedback-export.ts';
-import {bindStageComments} from '../web/stage-comments.ts';
+import {bindStageComments,renderCommentProvenance,renderPartsCommentProvenance,setStageCommentCount} from '../web/stage-comments.ts';
 
 test('#839 Korean saved readback aliases use the requested conversational ending',()=>{
  for(const key of ['Human action saved.','job.saved']){
@@ -577,15 +577,20 @@ function makeTestDoc(){
 
 test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comments, checkpoint notes, and finding inputs keep catalogue-matching reviewer text byte-identical in ko while old-code controls fail',async()=>{
  const mainSource=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const stageSource=await readFile(new URL('../web/stage-comments.ts',import.meta.url),'utf8');
  const compareSource=await readFile(new URL('../web/pair-review.ts',import.meta.url),'utf8');
  const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replace(/^import .*\n/gm,'').replaceAll('export const','const');
 
  // Extract the real standalone proposals renderer and ordered pair feedback renderer.
- const rpStart=mainSource.indexOf('function renderProposals(): void {');
- const rpEnd=mainSource.indexOf('\nfunction download(',rpStart);
+ const rpStart=stageSource.indexOf('export function renderCommentProposals(');
+ const rpEnd=stageSource.indexOf('\ntype CommentPicture=',rpStart);
+ const mountStart=mainSource.indexOf('function renderProposals(): void {');
+ const mountEnd=mainSource.indexOf('function recordCommentCorrection(',mountStart);
  expect(rpStart).toBeGreaterThan(0);
  expect(rpEnd).toBeGreaterThan(rpStart);
- const rpSource=mainSource.slice(rpStart,rpEnd).replace('function renderProposals(): void {','function renderProposals() {');
+ expect(mountStart).toBeGreaterThan(0);
+ expect(mountEnd).toBeGreaterThan(mountStart);
+ const rpSource=stageSource.slice(rpStart,rpEnd).replaceAll('export function','function')+mainSource.slice(mountStart,mountEnd);
 
  const rfStart=compareSource.indexOf('function renderFeedback(): void {');
  const rfEnd=compareSource.indexOf('\nconst md = ',rfStart);
@@ -604,7 +609,7 @@ test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comme
  try{
   setLanguagePreference('ko');
 
-  // --- Surface 1: Single-package renderProposals() in web/main.ts ---
+  // --- Surface 1: Single-package proposals through the mounted Comments renderer ---
   const runProposalSurface=(fnSource:string,timed=false,lang:'en'|'ko'='ko')=>{
    setLanguagePreference(lang);
    const {doc,root}=makeTestDoc();
@@ -627,7 +632,7 @@ test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comme
    run({
     host:null,
     comments:null,
-    rigInspector:{comments:{button:doc.createElement('button')}},setSourceText,
+    rigInspector:{comments:{button:doc.createElement('button')}},setSourceText,setStageCommentCount,
     el:(id:string)=>doc.getElementById(id),
     text:(id:string,v:string)=>{const n=doc.getElementById(id);if(n)n.textContent=v;},
     session,
@@ -636,6 +641,7 @@ test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comme
     feedbackTimingLabel,hasStageComment,
     submittedBaseline:null,
     markDirty:()=>{},
+    recordCommentCorrection:()=>{},
     updateSavedState:()=>{},
    });
    applyDomI18n(doc as unknown as Document);
@@ -1400,7 +1406,7 @@ test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN wh
  const compareSource=await readFile(new URL('../web/pair-review.ts',import.meta.url),'utf8');
  const transpiler=new Bun.Transpiler({loader:'ts'});
  const rpStart=mainSource.indexOf('function renderProvenance(): void {'),rpEnd=mainSource.indexOf('\nfunction renderCheckpoints(',rpStart);
- const partsStart=mainSource.indexOf(' const renderPartsProvenance='),partsEnd=mainSource.indexOf('\n text(\'provenance-full\'',partsStart);
+ const partsStart=mainSource.indexOf(' const renderPartsProvenance='),partsEnd=mainSource.indexOf('\n renderPartsCommentSource(',partsStart);
  const reportSource=await readFile(new URL('../web/report-view.ts',import.meta.url),'utf8');
  const reportStart=reportSource.indexOf('function initReport(): void {'),reportEnd=reportSource.indexOf('\n function renderReportEvents(',reportStart);
  const cmpStart=compareSource.indexOf('function provenance(): void {'),cmpEnd=compareSource.indexOf('\nfunction renderFeedback(',cmpStart);
@@ -1427,9 +1433,9 @@ test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN wh
    const viewDisposers:(()=>void)[]=[];
    const el=(id:string)=>doc.getElementById(id)!;
    const text=(id:string,v:string)=>setSourceText(el(id),v);
-   const runParts=new Function('text','el','t','viewDisposers','onScreenLanguage','renderProvenance',transpiler.transformSync(mainSource.slice(partsStart,partsEnd)));
+   const runParts=new Function('text','el','viewDisposers','onScreenLanguage','renderPartsCommentProvenance',transpiler.transformSync(mainSource.slice(partsStart,partsEnd)));
    setLanguagePreference('ko');
-   runParts(text,el,t,viewDisposers,()=>{},()=>{});
+   runParts(text,el,viewDisposers,()=>{},renderPartsCommentProvenance);
    applyDomI18n(doc as unknown as Document);
    expect(version.textContent).toBe('파츠 패키지, 리깅 전');
    expect(rig.textContent).toBe('제공되지 않음');
@@ -1437,7 +1443,7 @@ test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN wh
    expect(missing.hidden).toBe(false);
    expect(missing.textContent).toBe('제공되지 않음');
    setLanguagePreference('en');
-   runParts(text,el,t,viewDisposers,()=>{},()=>{});
+   runParts(text,el,viewDisposers,()=>{},renderPartsCommentProvenance);
    applyDomI18n(doc as unknown as Document);
    expect(version.textContent).toBe('Parts package, before rigging');
    expect(rig.textContent).toBe('Not supplied');
@@ -1452,7 +1458,7 @@ test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN wh
    const text=(id:string,v:string)=>setSourceText(el(id),v);
    const session:any={sourceHash:'s'.repeat(64),reviewedSource:{packageRevision:'v1',rig:null,motion:null}};
    const data:any={report:null,a:{reviewedSource:{packageRevision:'v1',rig:{sha256:'abcdef0123456789'.padEnd(64,'0')},motion:null}},b:{reviewedSource:{packageRevision:'v2',rig:null,motion:null}},reference:{sha256:'fedcba9876543210'.padEnd(64,'0')}};
-   const renderProv=new Function('session','text','el','t','viewDisposers','onScreenLanguage',transpiler.transformSync(mainSource.slice(rpStart,rpEnd))+';return renderProvenance;')(session,text,el,t,viewDisposers,()=>{});
+   const renderProv=new Function('session','text','el','renderCommentProvenance','viewDisposers','onScreenLanguage',transpiler.transformSync(mainSource.slice(rpStart,rpEnd))+';return renderProvenance;')(session,text,el,renderCommentProvenance,viewDisposers,()=>{});
    const initRep=new Function('reportSource','el','text',transpiler.transformSync(reportSource.slice(reportStart,reportEnd))+';return initReport;')(()=>data.report,el,text);
    const runCmp=new Function('el','data','session','document','text',transpiler.transformSync(compareSource.slice(cmpStart,cmpEnd))+';return provenance;')(el,data,{binding:{}},doc,(id:string,v:string)=>{el(id).textContent=v;});
    setLanguagePreference('ko');

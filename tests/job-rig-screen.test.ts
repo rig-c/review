@@ -228,9 +228,12 @@ test('#798 direction comments restore cannot override the inspection draft verdi
 
 test('#798 and #1143 direction keep Comments and gate the angle tool while preserving the rig inspector',async()=>{
  const main=await Bun.file(new URL('../web/main.ts',import.meta.url)).text();
+ const commentsSource=await Bun.file(new URL('../web/stage-comments.ts',import.meta.url)).text();
  const start=main.indexOf('function showRecordComments('),end=main.indexOf('/** Publications without a picture',start);
+ const detailsStart=commentsSource.indexOf('export function hideProposalFields('),detailsEnd=commentsSource.indexOf('export function setStageCommentCount(',detailsStart);
  expect(start).toBeGreaterThanOrEqual(0);expect(end).toBeGreaterThan(start);
- const code=new Bun.Transpiler({loader:'ts'}).transformSync(main.slice(start,end));
+ expect(detailsStart).toBeGreaterThanOrEqual(0);expect(detailsEnd).toBeGreaterThan(detailsStart);
+ const code=new Bun.Transpiler({loader:'ts'}).transformSync(commentsSource.slice(detailsStart,detailsEnd).replaceAll('export function','function')+main.slice(start,end));
  for(const [preserveInspector,axisDisabled] of [[true,true],[true,false],[false,true]]){
   const correction={id:'correction-controls',hidden:false},evidence={id:'proposal-list',hidden:false},comments={id:'comments-list-host',hidden:false};
   const panel={children:[] as {hidden:boolean;classList:{contains(value:string):boolean}}[],style:{display:'none'}},collapse={disabled:true};
@@ -239,12 +242,15 @@ test('#798 and #1143 direction keep Comments and gate the angle tool while prese
   const elements={
    'axis-state':axisState,'proposal-panel':{children:[correction,evidence,comments]},
    'motion-tools':{querySelector:(selector:string)=>{expect(selector).toBe('[data-proposal="angle"]');return angle;}},
+   'axis-value':{disabled:axisDisabled},
   };
-  const scope={el:(id:keyof typeof elements)=>elements[id],
-   rigInspector:{comments:{panel},collapse},input:(id:string)=>{expect(id).toBe('axis-value');return {disabled:axisDisabled};},
+  const axisReads:string[]=[];
+  const scope={el:(id:keyof typeof elements)=>{if(!['axis-state','proposal-panel','motion-tools'].includes(id)){expect(id).toBe('axis-value');axisReads.push(id);}return elements[id];},
+   rigInspector:{comments:{panel},collapse},
    sourceTextContent:(node:typeof axisState)=>node.textContent,
    setSourceAttribute(node:typeof angle,attribute:'title'|'aria-description',value:string){node[attribute]=value;}};
   new Function('scope','preserveInspector',`with(scope){${code};showRecordComments(preserveInspector);}`)(scope,preserveInspector);
+  expect(axisReads).toEqual(preserveInspector?['axis-value']:[]);
   expect(correction.hidden).toBe(true);expect(evidence.hidden).toBe(true);expect(comments.hidden).toBe(false);
   expect(angle.hidden).toBe(false);expect(angle.disabled).toBe(preserveInspector&&axisDisabled);
   const reason=preserveInspector&&axisDisabled?axisState.textContent:'';
