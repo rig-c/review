@@ -4708,8 +4708,9 @@ async function startOrderedPair():Promise<void> {
    const load=result[index];if(load?.status==='rejected')text(target+'-empty',errorText(load.reason));
   }
   if(player)text(initialSide+'-renderer',rendererStatus(player.renderer,'succeeded').label);
-  text('domain',`Comparison unavailable · ${state.reasons.compare??''}`);
-  message(`Comparison unavailable · ${state.reasons.compare??''}`,true);
+  const unavailable=t('Comparison unavailable · {0}{1}',[state.reasons.compare??'',''],'en');
+  text('domain',unavailable);
+  message(unavailable,true);
  }
  if(pairTransport.ready)document.body.dataset.ready='true';
  if(readOnly)message(readOnly,true);

@@ -786,7 +786,6 @@ export const enCatalog: Readonly<Record<string, string>> = {
   "Comparison playback is unavailable": "Comparison playback is unavailable",
   "Comparison stopped · no valid synchronized time": "Comparison stopped · no valid synchronized time",
   "Comparison stopped: {0}": "Comparison stopped: {0}",
-  "Comparison unavailable · {0}": "Comparison unavailable · {0}",
   "Comparison unavailable · no synchronized pair": "Comparison unavailable · no synchronized pair",
   "Comparison unavailable · {0}{1}": "Comparison unavailable · {0}{1}",
   "Constraint": "Constraint",

@@ -788,7 +788,6 @@ export const koCatalog: Readonly<Record<string, string>> = {
   "Comparison playback is unavailable": "비교 재생을 사용할 수 없어요",
   "Comparison stopped · no valid synchronized time": "비교 중지됨 · 유효한 동기화 시간 없음",
   "Comparison stopped: {0}": "비교 중지됨: {0}",
-  "Comparison unavailable · {0}": "비교할 수 없음 · {0}",
   "Comparison unavailable · no synchronized pair": "비교 사용 불가 · 동기화된 쌍 없음",
   "Comparison unavailable · {0}{1}": "비교 사용 불가 · {0}{1}",
   "Constraint": "제약 조건",
