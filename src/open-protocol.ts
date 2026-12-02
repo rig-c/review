@@ -1,5 +1,6 @@
 /** Fixed-instance handshake and enforced landing binding; no filesystem control API. */
 import {timingSafeEqual} from 'node:crypto';
+import {capabilityHeader} from './open-capability-header.ts';
 export interface OpenIdentity {key:string;contentHash:string;nonce:string;fingerprint:string}
 export function openGate(req:Request,identity:OpenIdentity|undefined):Response|null{
  if(!identity)return null;const url=new URL(req.url);
@@ -17,7 +18,8 @@ export function staleOpenStatus(identity:OpenIdentity, refusal?:{error:string;de
   ...(refusal??{error:'Inputs changed; open a new review binding'})},{status:409,headers:{'Cache-Control':'no-store'}});
 }
 /** Header names shared by the worker, the managed front and the page. */
-export const capabilityHeader='X-Review-Capability',openNonceHeader='X-Review-Open-Nonce';
+export {capabilityHeader};
+export const openNonceHeader='X-Review-Open-Nonce';
 const openKeyHeader='X-Review-Open-Key';
 export const capabilityPattern=/^[a-f0-9]{64}$/;
 export function sameSecret(actual:string|null,expected:string):boolean{const a=Buffer.from(actual??''),b=Buffer.from(expected);return a.length===b.length&&timingSafeEqual(a,b);}

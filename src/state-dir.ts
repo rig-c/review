@@ -26,7 +26,7 @@ export function stateRoots(p: StateRootsSource): StateRoot[] {
   return [{ kind: 'package', path: p.root }, ...(p.buildRoot ? [{ kind: 'build root' as const, path: p.buildRoot }] : []), ...(p.handoff ? [{ kind: 'handoff root' as const, path: p.handoff.root }] : [])];
 }
 
-const within = (root: string, path: string) => { const rel = relative(root, path); return rel === '' || rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel); };
+export const within = (root: string, path: string) => { const rel = relative(root, path); return rel === '' || rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel); };
 
 /** The first supplied folder the state directory sits inside (both sides canonical), or null when it is outside all. */
 export function stateDirInside(stateDir: string, roots: readonly StateRoot[]): StateRoot | null {
