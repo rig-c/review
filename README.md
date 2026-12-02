@@ -12,7 +12,7 @@
 
 # @rig-c/review
 
-A local page where a person looks at an agent's rig work, answers its questions, and sends back feedback tied to the exact files they saw.
+A local page where a person looks at an agent's rig work and sends back comments tied to the exact files they saw.
 
 Review never edits the package it shows. Motion and mesh edits go to the installed producer as data and come back as a scratch build.
 
@@ -20,7 +20,7 @@ Review never edits the package it shows. Motion and mesh edits go to the install
 
 [Create](https://github.com/rig-c/create) drives the cycle with an agent. [Parts](https://github.com/rig-c/parts) turns a painting into parts and a rig, [Pose](https://github.com/rig-c/pose) retargets motion, [Core](https://github.com/rig-c/core) compiles the rig, and [Play](https://github.com/rig-c/play) plays it. [The whole toolchain](https://github.com/rig-c/getting-started#the-whole-thing-in-one-glance).
 
-**Review** is where a person looks and answers. Create publishes each result and question here and reads the answers back; see the [Create choice interview](docs/WORKFLOWS.md#create-choice-interview). Review previews with Play, does not replace Core's compile check, and needs none of the published adapters (`@rig-c/pixi`, `@rig-c/phaser`, `@rig-c/three`).
+**Review** is where a person looks at work and comments on it; questions stay in chat. Create publishes each result here and reads the comments back; see the [Create choice interview](docs/WORKFLOWS.md#create-choice-interview). Review previews with Play, does not replace Core's compile check, and needs none of the published adapters (`@rig-c/pixi`, `@rig-c/phaser`, `@rig-c/three`).
 
 ## Start
 
@@ -49,7 +49,7 @@ The CLI and `@rig-c/review/job-host` support owner hosting. See [Public API stab
 
 On a review link:
 
-- **Answer an interview.** Pick options, write your own under Other, add a note. [Interview — WORKFLOWS](docs/WORKFLOWS.md#create-choice-interview)
+- **Discuss interview options.** Inspect option-set pictures and leave comments while questions stay in chat. [Interview — WORKFLOWS](docs/WORKFLOWS.md#create-choice-interview)
 - **Check parts before rigging.** `parts` shows each part as an image before any rig is built. [Parts view — PARTS_VIEW](docs/PARTS_VIEW.md)
 - **Review direction.** See the scene plates and the authored camera and timing, and pin comments on the take. [Direction — REVIEW_PACKAGE](docs/REVIEW_PACKAGE.md#direction-inspection)
 - **Send comments.** Leave general or pinned feedback, saved locally in standalone views. [Local comments](docs/REVIEW_PACKAGE.md#local-comment-sends)
