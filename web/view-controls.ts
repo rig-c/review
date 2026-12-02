@@ -127,22 +127,18 @@ export function inspectionViewSwitch(onChange?:((id:string)=>void),partsSetup=fa
   ...(partsSetup?[{id:'difference',labelKey:'Difference',pressed:false}]:[]),
  ]}]};
 }
-export type ViewControlsOptions = {layout:'rigStep1';viewSwitch:ViewSwitchConfig} | {
- layout:'legacyCompareStep3';
-};
+export type ViewControlsOptions = {layout:'rigStep1';viewSwitch:ViewSwitchConfig};
 /** One creation site for each common control; hosts retain adjacent tools and camera/event binding. */
 export function createViewControls(options:ViewControlsOptions) {
- const rig=options.layout==='rigStep1',compare=options.layout==='legacyCompareStep3';
- const zoomIn=actionButton(t(rig||compare?'Zoom in':'job.zoomIn'),null);zoomIn.id='zoom-in';
- const zoomOut=actionButton(t(rig||compare?'Zoom out':'job.zoomOut'),null);zoomOut.id='zoom-out';
+ const zoomIn=actionButton(t('Zoom in'),null);zoomIn.id='zoom-in';
+ const zoomOut=actionButton(t('Zoom out'),null);zoomOut.id='zoom-out';
  const fit=actionButton(t('Fit'),null);fit.id='fit';
- const value=panelMake(rig||compare?'output':'span',{id:compare?'zoom-label':'zoom-value',textContent:rig||compare?'100%':''});
- const sync=panelMake('input',{id:'camera-sync',type:'checkbox'});
+ const value=panelMake('output',{id:'zoom-value',textContent:'100%'});
+ const sync=panelMake('input',{id:'camera-sync',type:'checkbox',checked:true});
  const syncLabel=labelledControl(t('Sync cameras'),sync,true);
- if(rig||compare){sync.checked=true;syncLabel.className='camera-sync';zoomIn.setAttribute('aria-label',t('Zoom in'));zoomOut.setAttribute('aria-label',t('Zoom out'));}
- if(compare)for(const button of [zoomIn,zoomOut,fit])button.removeAttribute('type');
+ syncLabel.className='camera-sync';zoomIn.setAttribute('aria-label',t('Zoom in'));zoomOut.setAttribute('aria-label',t('Zoom out'));
  const zoomButtons=[zoomIn,zoomOut,fit];
- const zoomGroup=rig||compare?panelMake('div',{className:rig?'zoom-controls':'row'}):null;
+ const zoomGroup=panelMake('div',{className:'zoom-controls'});
  const nativeOne=actionButton(t('1:1'),null);nativeOne.id='native-one';
  let viewSwitch:HTMLDetailsElement|null=null,viewLabel:HTMLSpanElement|null=null;
  const modes=new Map<string,{mode:ViewSwitchMode;button:HTMLButtonElement;group:readonly ViewSwitchMode[]}>();
@@ -158,7 +154,7 @@ export function createViewControls(options:ViewControlsOptions) {
   item.button.disabled=!!reason;item.button.title=reason??'';
   if(reason)item.button.setAttribute('aria-description',reason);else item.button.removeAttribute('aria-description');
  };
- let config=rig?options.viewSwitch:null;
+ let config=options.viewSwitch;
  let menuPlacement:ResizeObserver|null=null;
  const stopMenuPlacement=()=>{menuPlacement?.disconnect();menuPlacement=null;};
  const configure=(next:ViewSwitchConfig)=>{
@@ -226,10 +222,8 @@ export function createViewControls(options:ViewControlsOptions) {
   const previous=config;configure(next);let active=true;
   return ()=>{if(!active)return;active=false;if(config===next)configure(previous);};
  };
- if(rig){
-  viewSwitch=panelMake('details',{id:'view-menu',className:'view-menu'});configure(options.viewSwitch);
-  zoomGroup!.append(...zoomButtons,nativeOne,viewSwitch,value);
- }else if(compare)zoomGroup!.append(syncLabel,...zoomButtons,nativeOne,value);
+ viewSwitch=panelMake('details',{id:'view-menu',className:'view-menu'});configure(options.viewSwitch);
+ zoomGroup.append(...zoomButtons,nativeOne,viewSwitch,value);
  return {zoomButtons,zoomGroup,syncLabel,value,nativeOne,viewSwitch,get viewModeIds(){return [...modes.keys()];},setMode,setDisabled,replaceViewSwitch};
 }
 

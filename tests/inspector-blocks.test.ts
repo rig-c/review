@@ -1,5 +1,4 @@
 import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/rig-workspace-markup.ts';
-import { renderCompareHtml } from '../src/compare-html.ts';
 import {expect,test} from 'bun:test';
 import {readFile,readdir} from 'node:fs/promises';
 import {bindInspectorBlocks,activeBlocksUI,restoreActiveBlocksUI,parseActiveBlocks,inspectorBlocksKey} from '../web/inspector-blocks.ts';
@@ -67,11 +66,6 @@ test('each block row is a WAI-ARIA tablist: role=tab buttons control role=tabpan
  }
  // The included Angle block keeps its own hidden (the axis inspection owns it); the tab hides it by another attribute.
  expect(attr(openTag(html,'angle-panel'),'hidden')).not.toBeNull();expect(attr(openTag(html,'angle-panel'),'role')).toBeNull();
-});
-
-test('the comparison page renders the same tablists, and its own Part block is a tabpanel too',async()=>{
- const html=renderCompareHtml(undefined,await indexHtml());
- for(const container of Object.keys(expected)){const {nav,tabs}=rowTabs(html,container);expect(attr(nav,'role')).toBe('tablist');for(const tab of tabs){const panel=openTag(html,tab.target);expect({panel:tab.target,role:attr(panel,'role'),labelledby:attr(panel,'aria-labelledby')}).toEqual({panel:tab.target,role:'tabpanel',labelledby:`block-tab-${tab.target}`});}}
 });
 
 /** Minimal element. Every write the tabs code can make is a setter or method here, and each one is logged. */
@@ -282,19 +276,16 @@ test('no page module reads a block\'s visibility, so nothing pauses or re-measur
  const tabs=await webFile('inspector-blocks.ts');for(const word of ['IntersectionObserver','scrollTo(','scrollIntoView','smooth','scrollend','matchMedia'])expect({word,present:tabs.includes(word)}).toEqual({word,present:false});
 });
 
-test('the review page and the comparison tools bind both Inspector sections and carry the active tab in their draft adapters',async()=>{
+test('the shared workspace binds Inspector sections and persists the active block before restoring scroll',async()=>{
  const main=await webFile('main.ts');
  expect(main).toContain("inspectorBlocks=bindInspectorBlocks({sections:[el('inspector-rig'),el('inspector-playback')]");
  expect(main).toContain("...(inspectorBlocks?activeBlocksUI(inspectorBlocks.state()):{})");
- // The tab is restored before the section's scroll offset, so the offset is clamped against the panel it belongs to.
  expect(main).toMatch(/inspectorBlocks\?\.restore\(restoreActiveBlocksUI\(value\)\);workspace\?\.restoreScroll\(value\.inspectorScroll\);/);
- const compare=await webFile('compare-picked-tools.ts');
- expect(compare).toContain('bindInspectorBlocks({');expect(compare).toContain('inspectorBlocks?.restore(restoreActiveBlocksUI(ui));');expect(compare).not.toContain('inspectorBlocks?.refresh()');
- for(const sheet of ['styles.css','compare.css']){
-  const css=await webFile(sheet);
-  expect(css).toMatch(/\.block-row\{position:sticky;top:-12px;[^}]*overflow-x:auto/);expect(css).toContain('.block-row button[aria-selected=true]{');expect(css).not.toContain('.block-row button[aria-current=true]');
-  expect(css).toContain('[data-block-hidden]{display:none!important}');
- }
+ const css=await webFile('styles.css');
+ expect(css).toMatch(/\.block-row\{position:sticky;top:-12px;[^}]*overflow-x:auto/);
+ expect(css).toContain('.block-row button[aria-selected=true]{');
+ expect(css).not.toContain('.block-row button[aria-current=true]');
+ expect(css).toContain('[data-block-hidden]{display:none!important}');
 });
 
 

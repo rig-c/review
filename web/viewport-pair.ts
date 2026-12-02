@@ -3,4 +3,43 @@ export const viewportPairMarkup="<section id=\"reference-pane\" class=\"stage-pa
 export const viewportPairPlaceholder="<!-- shared:viewport-pair -->";
 export function expandViewportPair(html:string):string {return html.replace(viewportPairPlaceholder,viewportPairMarkup);}
 /** A caller-owned caption occupies the C5 line immediately below the main view. */
-export function mountViewportPair(host:HTMLElement,options:{footer?:HTMLElement}={}):void {host.innerHTML=viewportPairMarkup;if(options.footer)host.after(options.footer);}
+export function mountViewportPair(host:HTMLElement,options:{footer?:HTMLElement;ordered?:boolean}={}):void {host.innerHTML=viewportPairMarkup;
+ if(options.ordered){
+  const rig=host.querySelector<HTMLElement>('#rig-pane')!,other=rig.cloneNode(true) as HTMLElement;
+  for(const id of ['idle-handles','rig-fields-stage'])other.querySelector('#'+id)?.remove();
+  for(const [pane,side] of [[rig,'a'],[other,'b']] as const){
+   for(const node of [pane,...pane.querySelectorAll<HTMLElement>('[id^="rig-"]')])node.id=node.id.replace(/^rig-/,side+'-');
+   pane.setAttribute('aria-labelledby',side+'-label');
+   pane.querySelector('.viewport')!.setAttribute('tabindex','0');
+  }
+  host.append(other);host.dataset.editSide='a';
+ }
+ if(options.footer)host.after(options.footer);}
+
+/** Route the shared gesture bindings to the rig that owns the tools. */
+export function activeViewportElement<T extends HTMLElement>(
+ side:()=> 'a'|'b',suffix:string,find:(id:string)=>T,
+):T {
+ const nodes={a:find('a-'+suffix),b:find('b-'+suffix)};
+ const listeners=new Map<EventListenerOrEventListenerObject,Record<'a'|'b',EventListener>>();
+ return new Proxy({} as T,{
+  get(_target,key){
+   if(key==='addEventListener')return (type:string,listener:EventListenerOrEventListenerObject,options?:boolean|AddEventListenerOptions)=>{
+    const on=(owner:'a'|'b')=>(event:Event)=>{
+     if(owner!==side())return;
+     if(typeof listener==='function')listener.call(nodes[owner],event);
+     else listener.handleEvent(event);
+    };
+    const pair={a:on('a'),b:on('b')};listeners.set(listener,pair);
+    for(const target of ['a','b'] as const)nodes[target].addEventListener(type,pair[target],options);
+   };
+   if(key==='removeEventListener')return (type:string,listener:EventListenerOrEventListenerObject,options?:boolean|EventListenerOptions)=>{
+    const pair=listeners.get(listener);if(!pair)return;
+    for(const target of ['a','b'] as const)nodes[target].removeEventListener(type,pair[target],options);
+   };
+   const node=nodes[side()],value=Reflect.get(node,key,node);
+   return typeof value==='function'?value.bind(node):value;
+  },
+  set(_target,key,value){const node=nodes[side()];return Reflect.set(node,key,value,node);},
+ });
+}

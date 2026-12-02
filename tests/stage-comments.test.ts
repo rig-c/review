@@ -1,11 +1,10 @@
 import {boxesIntersect} from '../web/label-placement.ts';
 import {rigWorkspaceMarkup,sharedCommentMarkup} from '../src/rig-workspace-markup.ts';
-import {compareWorkspaceMarkup} from '../web/compare-markup.ts';
 import {expect,test} from 'bun:test';
 import { readFile, readdir, mkdir, mkdtemp, writeFile, readFile as read, rm } from 'node:fs/promises';
-test('Comment is visible as one control on both stage toolbars with no reference to the removed list-toggle id',async()=>{
+test('the shared stage has one Comment control and no reference to the removed list-toggle id',async()=>{
  const removedId='stage-comment-'+'list-toggle';
- for(const markup of [rigWorkspaceMarkup,compareWorkspaceMarkup])expect(markup).toContain('data-workspace-comment');
+ expect(rigWorkspaceMarkup.match(/data-workspace-comment\b/g)).toHaveLength(1);
  expect(sharedCommentMarkup).toContain('id="stage-comment"');
  expect(sharedCommentMarkup).toContain('Comment · C (0)');
  expect(sharedCommentMarkup).toContain('aria-controls="stage-comment-list"');

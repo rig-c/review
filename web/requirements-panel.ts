@@ -39,6 +39,7 @@ export async function runRequirementsRequest(body:RequirementsRequest,{
 }
 
 export interface RequirementsPanelDeps {
+ editContext?:()=>number;
  /** Runs the check of this file text's requirements; the panel shows what comes back. */
  check:(body:RequirementsRequest)=>Promise<RequirementsJobView|RequirementsRefusal|null>;
  seek:(animation:string,frame:number,time:number|null,label:string)=>void;
@@ -218,8 +219,9 @@ export function bindRequirementsPanel(deps:RequirementsPanelDeps):RequirementsPa
  fps.onchange=changed;
  check.onclick=()=>{void (async()=>{
   const f=fpsValue();if(f===null){panelStatus('fps: a number above 0, at most 240',true);return;}
+  const context=deps.editContext?.();
   busy=true;check.disabled=true;check.textContent='Checking…';panelStatus(`rig-parts check --requirements on the ${build.value==='inspected'?'inspected rig':'latest scratch build'}…`,false);
-  try{panel.checked(await deps.check({fps:f,build:build.value as RequirementsBuild,requirements:declared.map(requirementEntry)}));}
+  try{const result=await deps.check({fps:f,build:build.value as RequirementsBuild,requirements:declared.map(requirementEntry)});if(context===deps.editContext?.())panel.checked(result);}
   finally{busy=false;check.textContent='Check';renderList();renderFields();}
  })();};
 

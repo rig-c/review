@@ -8,7 +8,7 @@ import { parseCommentsCompareSession } from '../src/job-host.ts';
 import { readFeedbackCompareSession } from '../src/session-history.ts';
 import { startCompareServer } from '../src/compare-server.ts';
 import { buildWeb, entryHtml } from '../src/build.ts';
-import { compareWorkspaceMarkup } from '../web/compare-markup.ts';
+import { expandViewportPair } from '../web/viewport-pair.ts';
 
 const dirs:string[]=[];afterEach(async()=>{for(const root of dirs.splice(0))await rm(root,{recursive:true,force:true});});
 // Envelope-only transport probes; actual runtime controls use the separately gated fixture.
@@ -93,19 +93,27 @@ test('comparison animation refusal identifies each invalid side independently of
 test('Compare serves the marked shared HTML entry at / and /index.html', async () => {
  const f = await fixture();
  const server = await startCompareServer(await loadCompare(f.inputs), {port: 0, stateDir: join(f.root, 'state')});
+ const origin = `http://127.0.0.1:${server.port}`;
  try {
   for (const path of ['/', '/index.html']) {
-   const url = `http://127.0.0.1:${server.port}${path}`;
+   const url = origin + path;
    const response = await fetch(url);
    expect(response.status).toBe(200);
    const html = await response.text();
+   expect(html).toBe(await entryHtml('compare'));
    expect(html.includes('<div id="app" data-review-screen="compare"></div>')).toBe(true);
    expect(html).toContain('<title>rig review · compare</title>');
+   expect(html).toContain('href="styles.css"');
+   expect(html).toContain('src="main.js"');
    const head = await fetch(url, {method: 'HEAD'});
    expect(head.status).toBe(200);
    expect(head.headers.get('content-type')).toBe(response.headers.get('content-type'));
    expect(await head.text()).toBe('');
   }
+  const styles = await fetch(origin + '/styles.css');
+  expect(styles.status).toBe(200);
+  expect(styles.headers.get('content-type')).toBe('text/css');
+  expect(await styles.text()).toBe(await readFile(new URL('../web/styles.css', import.meta.url), 'utf8'));
  } finally {
   await server.stop(true);
  }
@@ -155,7 +163,6 @@ test('comparison reference refuses same-size overwritten and atomically replaced
 
 import { createHash } from 'node:crypto';
 import { rigWorkspaceMarkup } from '../src/rig-workspace-markup.ts';
-import { assertSharedCompareMarkup, extractSharedWorkspaceMarkup, renderCompareHtml, legacyCompareHeaderContent, type SharedWorkspaceMarkup } from '../src/compare-html.ts';
 import { frontRoute } from '../src/front.ts';
 import { openReview } from '../src/open.ts';
 import { decodeBookmark, encodeBookmark, parseBookmark, type InspectionBinding, type InspectionBookmark } from '../web/inspection-persistence.ts';
@@ -248,34 +255,44 @@ test.each(['a', 'b'] as const)('#1363 Compare producer pins on %s accept inclusi
   }
 });
 
-test('compare mounts shared header content and retains eight identical canonical Setup/Animate regions, failing on planted differences', async () => {
-  const indexHtml = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
-  const compareTemplate = compareWorkspaceMarkup;
-  expect(indexHtml).not.toContain('id="package-title"');
-  expect(indexHtml).not.toContain('id="inspector-rig"');
-  expect(indexHtml).toContain('<div id="app"></div>');
-  expect(compareTemplate).toContain('data-workspace-header');
-  expect(compareTemplate).toContain('data-workspace-camera');
-  expect(compareTemplate).toContain('data-workspace-view-tools');
-  expect(compareTemplate).not.toContain('<!-- shared:view-tools -->');
-  expect(compareTemplate).not.toContain('id="camera-sync"');
-  expect(legacyCompareHeaderContent.modeSwitch).toContain('data-mode="rig" aria-pressed="false">Setup</button>');
-  expect(legacyCompareHeaderContent.modeSwitch).toContain('data-mode="playback" aria-pressed="false">Animate</button>');
-  expect(legacyCompareHeaderContent.modeSwitch).toContain('data-mode="compare" aria-pressed="true">Compare</button>');
-  const rendered = renderCompareHtml();
-  expect(() => assertSharedCompareMarkup(rendered)).not.toThrow();
-  const shared = extractSharedWorkspaceMarkup();
-  const keys = Object.keys(shared) as (keyof SharedWorkspaceMarkup)[];
-  expect(keys.length).toBe(8);
-  for (const key of keys) {
-    const planted = rendered.replace(shared[key], shared[key] + '<!-- planted-difference -->');
-    expect(() => assertSharedCompareMarkup(planted)).toThrow(`COMPARE_SHARED_MARKUP_DRIFT: ${key}`);
+test('Compare keeps eight canonical workspace regions in the shared entry composition, with missing and duplicate controls', async () => {
+  const [entry, main] = await Promise.all([
+    entryHtml('compare'),
+    readFile(new URL('../web/main.ts', import.meta.url), 'utf8'),
+  ]);
+  expect(entry).not.toContain('id="package-title"');
+  expect(entry).not.toContain('id="inspector-rig"');
+  expect(entry).toContain('<div id="app" data-review-screen="compare"></div>');
+  expect(main).toContain("const paired=screenRoot.dataset.reviewScreen==='compare';");
+  expect(main).toContain("mountViewportPair(el('stage-layout'),{ordered:paired})");
+  const landmarks = {
+    stageBars: 'id="chest-editor-bar"',
+    stageHandles: 'id="idle-handles"',
+    appliedRecords: 'id="applied-records"',
+    setupBlockRow: 'aria-label="Setup blocks"',
+    setupPanels: 'id="modeling-tools"',
+    animateBlockRow: 'aria-label="Animate blocks"',
+    transportStrips: 'id="reading-ticks"',
+    animatePanels: 'id="motion-tools"',
+  };
+  const checkMarkup = (html: string) => {
+    for (const [region, landmark] of Object.entries(landmarks)) {
+      if (!html.includes(landmark)) throw new Error('WORKSPACE_REGION_MISSING: ' + region);
+    }
+    const ids = new Set<string>();
+    for (const [, id] of html.matchAll(/\bid="([^"]+)"/g)) {
+      if (ids.has(id!)) throw new Error('WORKSPACE_DUPLICATE_ID: ' + id);
+      ids.add(id!);
+    }
+    if (html.includes('<!-- shared:')) throw new Error('WORKSPACE_PLACEHOLDER_UNEXPANDED');
+  };
+  const markup = expandViewportPair(rigWorkspaceMarkup);
+  expect(() => checkMarkup(markup)).not.toThrow();
+  for (const [region, landmark] of Object.entries(landmarks)) {
+    expect(() => checkMarkup(markup.replace(landmark, ''))).toThrow('WORKSPACE_REGION_MISSING: ' + region);
   }
-  for (const id of ['inspector-rig', 'inspector-playback']) expect(rigWorkspaceMarkup).toContain(`id="${id}"`);
-  expect(() => extractSharedWorkspaceMarkup(rigWorkspaceMarkup.replace('<section id="modeling-tools"', '<section id="missing-modeling-tools"'))).toThrow('COMPARE_SHARED_MARKUP_MISSING: setupPanels');
-  expect(() => assertSharedCompareMarkup(rendered + '<div id="selected-part"></div>')).toThrow('COMPARE_DUPLICATE_ID: duplicate id="selected-part"');
-  const missingPlaceholder = compareTemplate.replace('<!-- shared:setup-panels -->', '');
-  expect(() => renderCompareHtml(missingPlaceholder)).toThrow('COMPARE_SHARED_MARKUP_MISSING: placeholder <!-- shared:setup-panels -->');
+  expect(() => checkMarkup(markup + '<div id="selected-part"></div>')).toThrow('WORKSPACE_DUPLICATE_ID: selected-part');
+  expect(() => checkMarkup(markup + '<!-- shared:setup-panels -->')).toThrow('WORKSPACE_PLACEHOLDER_UNEXPANDED');
 });
 
 test('compare bookmarks and stage comments carry setup, animate and compare modes and reject mismatched mode/inspector pairs', () => {

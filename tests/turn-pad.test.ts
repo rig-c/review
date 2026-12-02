@@ -122,15 +122,13 @@ test('#289: reserved width derives from each dial range and precision, keeps exa
   }
  }
 
- for(const file of ['styles.css','compare.css']){
-  const css=await readFile(new URL('../web/'+file,import.meta.url),'utf8');
-  const rules=[...css.replace(/\/\*[\s\S]*?\*\//g,'').matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m=>m[1]!.trim()==='.turn-pad output').map(m=>m[2]!);
-  expect(rules).toHaveLength(1);
-  expect(rules[0]).toContain('display:inline-block');
-  expect(rules[0]).toContain('font-family:var(--font-mono)');
-  expect(rules[0]).toContain('font-variant-numeric:tabular-nums');
-  expect(rules[0]).toContain('text-align:right');
- }
+ const css=await readFile(new URL('../web/styles.css',import.meta.url),'utf8');
+ const rules=[...css.replace(/\/\*[\s\S]*?\*\//g,'').matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m=>m[1]!.trim()==='.turn-pad output').map(m=>m[2]!);
+ expect(rules).toHaveLength(1);
+ expect(rules[0]).toContain('display:inline-block');
+ expect(rules[0]).toContain('font-family:var(--font-mono)');
+ expect(rules[0]).toContain('font-variant-numeric:tabular-nums');
+ expect(rules[0]).toContain('text-align:right');
 
  const padSource=await readFile(new URL('../web/turn-pad.ts',import.meta.url),'utf8');
  const sweepPad=(binder:(opts:Parameters<typeof bindTurnPad>[0])=>ReturnType<typeof bindTurnPad>,dials:readonly TurnDial[],widthPx:number,lang:'en'|'ko')=>{

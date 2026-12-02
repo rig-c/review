@@ -43,6 +43,8 @@ export interface BonesPanelDeps {
  changed:()=>void;
  /** The draft record changed (the panel already wrote `#bones-pending`). */
  saved:()=>void;
+ /** Identifies the edit pane across an asynchronous check. */
+ editContext?:()=>number;
  check:(ops:PatchOp[])=>Promise<BonesCheckView>;
  apply:(ops:PatchOp[])=>Promise<void>;
  reset:()=>Promise<void>;
@@ -221,8 +223,9 @@ export function bindBonesPanel(deps:BonesPanelDeps):BonesPanel {
   },
   async check(){
    if(!edits.size||busy){panelStatus('BONES_NOTHING_PENDING: no pending ops',true);return null;}
+   const context=deps.editContext?.();
    busy=true;render();panelStatus(`Checking ${edits.size} op(s): propose --from-config and compare on a scratch copy of the patched config…`,false);
-   try{const view=await deps.check(boneOps(edits));showCheck(view);
+   try{const view=await deps.check(boneOps(edits));if(context!==deps.editContext?.())return view;showCheck(view);
     if(view.status==='refused')panelStatus(view.error,true);
     else{const p=view.propose,o=view.compare;panelStatus(`Checked · ${p.status==='ran'?`${p.lint.length} LINT line(s) (blocks nothing)`:'LINT not run'} · compare ${o.line} · ${(((p.wallMs??0)+o.wallMs)/1000).toFixed(1)} s`,p.status!=='ran');}
     return view;}

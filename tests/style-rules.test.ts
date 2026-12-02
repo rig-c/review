@@ -148,13 +148,8 @@ export function styleRuleViolations(source:string):string[]{
  }
  return issues;
 }
-const read=(file:string)=>readFile(new URL('../web/'+file,import.meta.url),'utf8');
-for(const file of ['styles.css','compare.css'])test(file+' follows the approved spacing, control, type, radius and colour roles',async()=>{
- expect(styleRuleViolations(await read(file))).toEqual([]);
-});
-test('both serving stylesheets declare identical tokens in each theme',async()=>{
- const [main,compare]=await Promise.all(['styles.css','compare.css'].map(read));
- expect(styleTokenBlocks(compare!)).toEqual(styleTokenBlocks(main!));
+test('the shared stylesheet follows the approved spacing, control, type, radius and colour roles',async()=>{
+ expect(styleRuleViolations(await readFile(new URL('../web/styles.css',import.meta.url),'utf8'))).toEqual([]);
 });
 test('isolated planted violations cover longhands, shorthands, aliases and custom controls',()=>{
  const cases=[

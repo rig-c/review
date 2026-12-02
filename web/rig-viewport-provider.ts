@@ -103,8 +103,9 @@ function referenceFit(controller:ViewportController): void {
    return;
   }
   const viewport = el('reference-viewport'), content = el('reference-content');
-  const scale = state.referenceScale = Math.max(.001,Math.min((viewport.clientWidth - 24) / referenceSize.width, (viewport.clientHeight - 56) / referenceSize.height) * state.referenceZoom);
-  const center=state.referenceCenter??{x:referenceSize.width/2,y:referenceSize.height/2};
+  const camera=controller.paneCamera('reference');
+  const scale = state.referenceScale = Math.max(.001,Math.min((viewport.clientWidth - 24) / referenceSize.width, (viewport.clientHeight - 56) / referenceSize.height) * camera.zoom);
+  const center=camera.center??{x:referenceSize.width/2,y:referenceSize.height/2};
   content.style.left = `${viewport.clientWidth/2-center.x*scale}px`;
   content.style.top = `${viewport.clientHeight/2-center.y*scale}px`;
   content.style.transform = `scale(${scale})`;

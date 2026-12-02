@@ -319,9 +319,8 @@ test('#279: view bar wraps without shrinking or clipping layer toggles and keeps
  expect(checkViewbarCss(css.replaceAll('#stage-comment-refusal{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}','#stage-comment-refusal{flex:0 1 180px}'))).toBe(false);
 });
 
-test('#284: comment list CSS anchors below the view bar on both review and compare stylesheets; planted top:55px fails',async()=>{
+test('#284: comment list CSS anchors below the view bar in the shared stylesheet; planted top:55px fails',async()=>{
  const styles=await readFile(new URL('../web/styles.css',import.meta.url),'utf8');
- const compare=await readFile(new URL('../web/compare.css',import.meta.url),'utf8');
  const checkListAnchorCss=(sheet:string)=>{
   const stripped=sheet.replace(/\/\*[\s\S]*?\*\//g,'');
   const rules=(sel:string)=>[...stripped.matchAll(/([^{}@]+)\{([^{}]*)\}/g)].filter(m=>m[1]!.split(',').map(s=>s.trim()).includes(sel)).map(m=>m[2]!);
@@ -331,9 +330,7 @@ test('#284: comment list CSS anchors below the view bar on both review and compa
   return viewbarAnchored&&listAnchored;
  };
  expect(checkListAnchorCss(styles)).toBe(true);
- expect(checkListAnchorCss(compare)).toBe(true);
  expect(checkListAnchorCss(styles.replace('top:calc(anchor(bottom,50px) + 5px)','top:55px'))).toBe(false);
- expect(checkListAnchorCss(compare.replace('top:calc(anchor(bottom,50px) + 5px)','top:55px'))).toBe(false);
 });
 
 function rigFramingHarness(stage:PoseBounds|null,initialBounds:PoseBounds|null,factory= createRigViewportProvider) {
@@ -671,37 +668,33 @@ test('#671 shared group composition and #1282 Compare 1:1 match Rig controls and
  }
  Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:(tag:string)=>new Element(tag)}});
  try{
-  for(const layout of ['rigStep1','legacyCompareStep3'] as const){
-   const controls=layout==='rigStep1'?createRigViewControls():createViewControls({layout}),group=controls.zoomGroup as unknown as Element;
-   const cameraActions=['zoom-in','zoom-out','fit','native-one'];
-   const expected=layout==='rigStep1'?[...cameraActions,'view-menu','zoom-value']:['camera-sync',...cameraActions,'zoom-label'];
-   expect(group.tagName).toBe('div');expect(group.className).toBe(layout==='rigStep1'?'zoom-controls':'row');
-   expect(group.children.map(node=>node.id||(node===controls.syncLabel?'camera-sync':null))).toEqual(expected);
-   expect(controls.zoomButtons.map(button=>button.textContent)).toEqual(['Zoom in','Zoom out','Fit']);
-   expect(group.children).toContain(controls.value);for(const button of controls.zoomButtons)expect(group.children).toContain(button);
-   expect(controls.nativeOne?.textContent).toBe('1:1');
-   expect(group.children).toContain(controls.nativeOne);
-   if(layout==='legacyCompareStep3'){
-    expect(group.children[0]).toBe(controls.syncLabel);expect(controls.viewSwitch).toBeNull();
-    app.nodes.set('native-one',controls.nativeOne as unknown as Element);
-    const dispose=app.viewport.bindControls();
-    try{
-     app.pan('b',30,20);
-     controls.nativeOne.click();
-     expect(app.state().scales.b).toBeCloseTo(1,12);
-     for(const target of ['a','reference'])expect(app.signature(target)).toEqual(app.signature('b'));
+  const controls=createRigViewControls(undefined,false,true),group=controls.zoomGroup as unknown as Element;
+  const rigControls=createRigViewControls();
+  expect(group.tagName).toBe('div');expect(group.className).toBe('zoom-controls');
+  expect(group.children.map(node=>node.id)).toEqual(['zoom-in','zoom-out','fit','native-one','view-menu','zoom-value']);
+  expect(group.children.map(node=>node.id)).toEqual((rigControls.zoomGroup as unknown as Element).children.map(node=>node.id));
+  expect(controls.zoomButtons.map(button=>button.textContent)).toEqual(['Zoom in','Zoom out','Fit']);
+  expect(group.children).toContain(controls.value);
+  for(const button of controls.zoomButtons)expect(group.children).toContain(button);
+  expect(controls.nativeOne.textContent).toBe('1:1');
+  expect(group.children).toContain(controls.nativeOne);
+  app.nodes.set('native-one',controls.nativeOne as unknown as Element);
+  const dispose=app.viewport.bindControls();
+  try{
+   app.pan('b',30,20);
+   controls.nativeOne.click();
+   expect(app.state().scales.b).toBeCloseTo(1,12);
+   for(const target of ['a','reference'])expect(app.signature(target)).toEqual(app.signature('b'));
 
-     app.sync(false);
-     app.pan('a',20,30);app.zoom(1.25,'reference');
-     app.activate('b');app.zoom(1.25);
-     const a=app.signature('a'),reference=app.signature('reference');
-     controls.nativeOne.click();
-     expect(app.state().scales.b).toBeCloseTo(1,12);
-     expect(app.signature('a')).toEqual(a);
-     expect(app.signature('reference')).toEqual(reference);
-    }finally{dispose();}
-   }
-  }
+   app.sync(false);
+   app.pan('a',20,30);app.zoom(1.25,'reference');
+   app.activate('b');app.zoom(1.25);
+   const a=app.signature('a'),reference=app.signature('reference');
+   controls.nativeOne.click();
+   expect(app.state().scales.b).toBeCloseTo(1,12);
+   expect(app.signature('a')).toEqual(a);
+   expect(app.signature('reference')).toEqual(reference);
+  }finally{dispose();}
  }finally{if(previous)Object.defineProperty(globalThis,'document',previous);else Reflect.deleteProperty(globalThis,'document');}
 });
 
@@ -713,7 +706,8 @@ test('#709 a job rig subject keeps idle looping after a restored inspection; the
   // The open path in main.ts gates the automatic idle preview on this decision, with the job host as `hosted`.
   const main = await Bun.file(new URL('../web/main.ts', import.meta.url)).text();
   expect(main.match(/if\(idlePreviewOnOpen\(restored,!!host\)&&canRepeatIdle\(\)&&automaticIdlePreview\(/g)?.length).toBe(1);
-  expect(main).not.toContain('if(!restored&&canRepeatIdle()');
+  const standalone=main.slice(0,main.indexOf('async function startOrderedPair('));
+  expect(standalone.includes('if(!restored&&canRepeatIdle()')).toBe(false);
 });
 
 test('#709 a job rig subject opens at Fit over a restored bookmark camera; the standalone review and later view links keep it', async () => {

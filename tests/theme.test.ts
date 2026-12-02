@@ -41,15 +41,13 @@ export function schemeTokenDifference(source:string):{darkOnly:string[];lightOnl
  return {darkOnly:[...dark].filter(n=>!light.has(n)&&!/^--(font-|radius)/.test(n)).sort(),lightOnly:[...light].filter(n=>!dark.has(n)).sort()};
 }
 
-for(const file of ['styles.css','compare.css']){
- const read=()=>readFile(new URL('../web/'+file,import.meta.url),'utf8');
- test(`${file}: no literal colour outside the :root token blocks`,async()=>{expect(literalColoursOutsideTokens(await read())).toEqual([]);});
- test(`${file}: every var(--x) is defined in a :root block of the same file`,async()=>{expect(undefinedTokens(await read())).toEqual([]);});
- test(`${file}: dark (:root) and light (:root[data-theme=light]) define the same colour tokens`,async()=>{
-  const source=await read(),diff=schemeTokenDifference(source);expect(diff).toEqual({darkOnly:[],lightOnly:[]});
-  expect(defined(cssRules(source),':root[data-theme=light]').size).toBeGreaterThan(20);
- });
-}
+const readSharedStyles=()=>readFile(new URL('../web/styles.css',import.meta.url),'utf8');
+test('styles.css: no literal colour outside the :root token blocks',async()=>{expect(literalColoursOutsideTokens(await readSharedStyles())).toEqual([]);});
+test('styles.css: every var(--x) is defined in a :root block of the same file',async()=>{expect(undefinedTokens(await readSharedStyles())).toEqual([]);});
+test('styles.css: dark (:root) and light (:root[data-theme=light]) define the same colour tokens',async()=>{
+ const source=await readSharedStyles(),diff=schemeTokenDifference(source);expect(diff).toEqual({darkOnly:[],lightOnly:[]});
+ expect(defined(cssRules(source),':root[data-theme=light]').size).toBeGreaterThan(20);
+});
 
 test('the tokenizer sees literals in rules and ignores token blocks, scheme media and id selectors',()=>{
  const css=':root{--a:#fff}:root[data-theme=light]{--a:#000}@media (prefers-color-scheme: light){:root{--a:#111}}#abc{color:var(--a)}@media(max-width:5px){.x{border:1px solid rgb(1,2,3)}}';
@@ -79,13 +77,11 @@ const stageTokens=[
  '--rv-pane-lo','--rv-pane-label-bg','--rv-stage-fg','--rv-grid-dot','--rv-media-bg','--rv-mesh-veil',
 ] as const;
 
-for(const file of ['styles.css','compare.css']){
- test(`${file}: stage tokens stay equal in dark and light themes`,async()=>{
-  const source=await readFile(new URL('../web/'+file,import.meta.url),'utf8');
-  const dark=resolvedTokens(source,'dark'),light=resolvedTokens(source,'light');
-  for(const name of stageTokens)expect(light(name),`${file} ${name}`).toBe(dark(name));
- });
-}
+test('styles.css: stage tokens stay equal in dark and light themes',async()=>{
+ const source=await readSharedStyles();
+ const dark=resolvedTokens(source,'dark'),light=resolvedTokens(source,'light');
+ for(const name of stageTokens)expect(light(name),name).toBe(dark(name));
+});
 
 
 test('#774 retired job grid CSS is absent; shared bottom panel styles remain',async()=>{

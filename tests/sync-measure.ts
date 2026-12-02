@@ -44,7 +44,7 @@ export function summary(report:SyncBrowserReport,domain={start:0,end:13}){
  };
  const phases={playback:phaseSummary('playback'),scrub:phaseSummary('scrub'),'timer-1x':phaseSummary('timer-1x'),'timer-half':phaseSummary('timer-half')};
  const completed=report.scrubs,drifts=completed.flatMap(row=>[Math.abs(row.a-row.mediaTime)*24,Math.abs(row.b-row.mediaTime)*24]);
- return {...phases,completedScrubs:{count:completed.length,poseMs:{p50:quantile(completed.map(row=>row.poseMs),.5),p95:quantile(completed.map(row=>row.poseMs),.95)},targetDriftFrames:{max:drifts.length?Math.max(...drifts):null,median:quantile(drifts,.5)},reviewLabelMismatches:completed.filter(row=>!row.reviewLabels.b.startsWith(`Review F${row.requestedFrame} /`)).map(row=>row.requestedFrame)}};
+ return {...phases,completedScrubs:{count:completed.length,poseMs:{p50:quantile(completed.map(row=>row.poseMs),.5),p95:quantile(completed.map(row=>row.poseMs),.95)},targetDriftFrames:{max:drifts.length?Math.max(...drifts):null,median:quantile(drifts,.5)},reviewLabelMismatches:completed.filter(row=>!row.reviewLabels.b.includes(` · F${row.requestedFrame} · `)).map(row=>row.requestedFrame)}};
 }
 async function main(args:string[]):Promise<void>{
  if(!args.includes('--browser-authorized'))throw new Error('SYNC_BROWSER_PERMISSION_REQUIRED: obtain explicit user permission before launching this measurement. This flag records permission; it cannot grant it.');

@@ -77,13 +77,16 @@ test('actual single restore adapter rejects unavailable selections before mutati
 });
 
 async function openFormCoordinator(saved:LocalInspectionDraft,explicit:InspectionBookmark|null,options:{storage?:MemoryStorage;factory?:IDBFactory|null}={}){
- const source=await readFile(new URL('../web/inspection-persistence.ts',import.meta.url),'utf8'),compare=await readFile(new URL('../web/compare.ts',import.meta.url),'utf8');
+ const source=await readFile(new URL('../web/inspection-persistence.ts',import.meta.url),'utf8');
+ const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8'),pair=await readFile(new URL('../web/pair-transport.ts',import.meta.url),'utf8');
  const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replaceAll('export const','const');
  const inputs=source.slice(source.indexOf('export function captureInputs('),source.indexOf('function parseInputs(')).replaceAll('export function','function');
  const connect=source.slice(source.indexOf('export async function connectInspectionPersistence')).replace('export async function','async function');
  const ids=source.slice(source.indexOf('const viewInputIds='),source.indexOf('/** Restore once'));
- const begin=compare.indexOf('afterInputs:()=>{'),end=compare.indexOf(',onConflict:',begin);if(begin<0||end<begin)throw new Error('compare restored-input action missing');
- const action=compare.slice(begin+'afterInputs:'.length,end);
+ const begin=main.indexOf('afterInputs:()=>{',main.indexOf('async function connectPairPersistence(')),end=main.indexOf(',\n  onConflict:',begin);
+ const audio=pair.split('\n').find(line=>line.includes('const restoreAudio='));
+ if(begin<0||end<begin||!audio)throw new Error('pair restored-input action missing');
+ const action=main.slice(begin+'afterInputs:'.length,end);
  const script=`async function open(deps){const {InspectionDraftStore:Base,storage,factory,saved,explicit,baseline,binding,bookmark,sessionFingerprint,recoverSession,decodeBookmark,encodeBookmark,parseBookmark,inspectionLink,restoreTransaction}=deps;
  class HTMLInputElement{hasAttribute(name){return name==='data-app-preference'&&this.id.startsWith('settings-');}constructor(id,type,value,checked=false){Object.assign(this,{id,type,value,checked,name:''});}}class HTMLSelectElement{hasAttribute(name){return name==='data-app-preference'&&this.id.startsWith('settings-');}constructor(id,value,values){this.id=id;this.value=value;this.options=values.map(value=>({value}));}}class HTMLTextAreaElement{}
  const nodes=[new HTMLInputElement('settings-sync','checkbox','on',false),new HTMLInputElement('camera-sync','checkbox','on',false),new HTMLInputElement('reference-audio','checkbox','on',false),new HTMLSelectElement('part-set','','alternate old'.split(' ')),new HTMLInputElement('target-name','text','server target'),new HTMLSelectElement('status','pending',['pending','approved'])],video={muted:true},CSS={escape:value=>value};
@@ -92,6 +95,8 @@ async function openFormCoordinator(saved:LocalInspectionDraft,explicit:Inspectio
  const InspectionDraftStore=class extends Base{constructor(scope,binding,warn){super(scope,binding,warn,storage,Date.now,factory);}};
  await new InspectionDraftStore('single:rig',binding,()=>{}).write(saved);
  let current=structuredClone(baseline),dirty=false,conflict=false,restores=0,preset='',displayedTime=null;const held=new Map(),calls=[];const messages=[],input=id=>nodes.find(n=>n.id===id);
+ ${audio}
+ const transport={restoreAudio},renderChest=()=>{},restoreEnvironment=()=>{};
  const afterInputs=${action};
  ${controls}\n${ids}\n${inputs}\n${connect}
  const connection=await connectInspectionPersistence({scope:'single:rig',binding,baseline,session:()=>current,reviewDirty:()=>dirty,restoreSession:(value,isDirty)=>{current=value;dirty=isDirty;restores++;},bookmark:()=>{const value=explicit??bookmark;return {...value,time:displayedTime??value.time,selection:{...value.selection,partSet:preset}};},restoreBookmark:async(value,signal)=>{await restoreTransaction(async()=>{},()=>({preset,displayedTime}),async()=>{calls.push(value.time);preset=value.selection.partSet??'';input('part-set').value=preset;input('camera-sync').checked=value.view.cameraSync??false;const gate=held.get(value.time);if(gate)await gate.promise;if(signal.aborted)throw new Error('RESTORE_SUPERSEDED');displayedTime=value.time;},async previous=>{preset=previous.preset;displayedTime=previous.displayedTime;input('part-set').value=preset;});},ui:()=>({}),restoreUI:()=>{},afterInputs,onConflict:value=>{conflict=value;},onStatus:value=>messages.push(value)});

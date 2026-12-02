@@ -60,18 +60,15 @@ window.__turn1303 = {
 const compareProbe = `
 ${helpers}
 window.__turn1303 = {
-  seed: () => seed1303(window.__pickedReceivers1303),
+  seed: () => seed1303(receivers1303),
   read: () => {
-    if (!ready || !persistence || persistence.restoring() || !turnPad || !pickedTools || !referenceFrames || !trace) return null;
-    const drawn = presentation.snapshot().lastDrawn;
-    if (!drawn) return null;
-    const side = pickedTools.pickedSide();
+    const trace=pairTransport?.trace;
+    if (!pairTransport?.ready || !persistence || persistence.restoring() || !turnPad || !trace) return null;
     return {
-      time: drawn.reference, playing: !video.paused, model: pickedTools.modelHashFor(side),
-      pose: pose1303(players[side]), peer: pose1303(players[side === 'a' ? 'b' : 'a']),
-      pad: pad1303(turnPad), mode: pickedTools.mode(), side, generation: latestSeek,
-      decodedFrame: referenceFrameAtTime(referenceFrames, drawn.reference)?.index ?? null,
-      source: drawn.source, settled: !seeking && !video.seeking,
+      time: trace.reference, playing: pairTransport.playing, model: stageModelHash,
+      pose: pose1303(pairPlayers[editSide]), peer: pose1303(pairPlayers[editSide === 'a' ? 'b' : 'a']),
+      pad: pad1303(turnPad), mode: pairMode(), side: editSide, generation: window.__pairGeneration1303?.(),
+      decodedFrame: pairTransport.decodedFrame(), source: trace.source, settled: !pairTransport.seeking,
     };
   },
 };
@@ -97,22 +94,17 @@ async function buildProbe() {
   const result = await Bun.build({
     entrypoints: ['web/main.ts'], target: 'browser', format: 'esm', conditions: playBuildConditions(),
     plugins: [{ name: 'observe-turn-pad-composition', setup(build) {
-      build.onLoad({ filter: /\/web\/(main|compare|compare-picked-tools|turn-pad)\.ts$/ }, async ({ path }) => {
+      build.onLoad({ filter: /\/web\/(main|pair-transport|turn-pad)\.ts$/ }, async ({ path }) => {
         let source = await readFile(path, 'utf8');
         if (path.endsWith('/main.ts')) {
           source = replaceOnce(source, 'function setAdjust():void', receivers + 'function setAdjust():void');
           source = captureReceiver(source, 'idle', 'fn=>{idleAdjust=fn;', '},');
           source = captureReceiver(source, 'dial', 'fn=>{dialAdjust=fn', '},');
           source = captureReceiver(source, 'animation', 'fn=>{animAdjust=fn;', '},apply:ops=>stageApplyAnimation');
-          source = instrumentRigMount(source, rigProbe);
-        } else if (path.endsWith('/compare.ts')) {
-          source = replaceOnce(source, '\nvoid start();', `\n${compareProbe}\nvoid start();`);
-        } else if (path.endsWith('/compare-picked-tools.ts')) {
-          source = replaceOnce(source, '  function setAdjust(side:',
-            receivers + '\nwindow.__pickedReceivers1303 = receivers1303;\n  function setAdjust(side:');
-          source = captureReceiver(source, 'idle', 'fn => { idleAdjust = fn;', '},');
-          source = captureReceiver(source, 'dial', 'fn => { dialAdjust = fn', '},');
-          source = captureReceiver(source, 'animation', 'fn => {\n      sides[pickedSide].animAdjust = fn;', '},');
+          source = instrumentRigMount(source, `if(paired){${compareProbe}}else{${rigProbe}}`);
+        } else if (path.endsWith('/pair-transport.ts')) {
+          const anchor = ' return {loadReference,initialize,seekTo,play:';
+          source = replaceOnce(source, anchor, ` window.__pairGeneration1303 = () => latestSeek;\n${anchor}`);
         } else {
           source = replaceOnce(source, 'options.draw(state);render();',
             'options.draw(state);render();window.__afterTurnDraw1303?.();');

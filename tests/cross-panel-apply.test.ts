@@ -24,7 +24,6 @@ import {
   parseAppliedContext,
 } from '../src/applied-context.ts';
 import { rigWorkspaceMarkup,rigReviewDialogMarkup } from '../src/rig-workspace-markup.ts';
-import { renderCompareHtml } from '../src/compare-html.ts';
 import { loadCompare } from '../src/compare.ts';
 import { startCompareServer } from '../src/compare-server.ts';
 import { CONFIG_PATCH_SCHEMA, type ConfigPatch, type PatchOp } from '../src/config-patch.ts';
@@ -603,25 +602,22 @@ test('#1285 slice 5 clears transient progress on leave and never replays it', ()
 });
 
 test('#250 condition 1: every panel kind shows a plain-words statement beside its Apply button before the click when another panel is applied, none on initial/same-panel second Apply, no modal, and refuses unknown records by name (with failing control)', () => {
-  const indexHtml = (rigWorkspaceMarkup+rigReviewDialogMarkup);
-  const compareHtml = renderCompareHtml(undefined, indexHtml);
+  const workspaceMarkup = rigWorkspaceMarkup + rigReviewDialogMarkup;
   const retargetSource = readFileSync(join(import.meta.dir, '../web/retarget-panel.ts'), 'utf8');
   const animSource = readFileSync(join(import.meta.dir, '../web/animation-inspection.ts'), 'utf8');
   const stylesSource = readFileSync(join(import.meta.dir, '../web/styles.css'), 'utf8');
 
-  // Verify DOM placement: 9 static panels in index.html + compareHtml, plus retarget and animation panels, with zero new modals.
+  // Verify placement in the shared workspace: 9 static panels plus retarget and animation, with zero new modals.
   const staticPanels: RebuildPanelKind[] = ['chest', 'mesh-edit', 'mesh', 'bones', 'rig-fields', 'cuts', 'cloth', 'physics', 'idle'];
   for (const panel of staticPanels) {
-    expect(indexHtml).toContain(`data-rebuild-drop="${panel}"`);
-    expect(compareHtml).toContain(`data-rebuild-drop="${panel}"`);
+    expect(workspaceMarkup).toContain(`data-rebuild-drop="${panel}"`);
   }
   expect(retargetSource).toContain("setAttribute('data-rebuild-drop','retarget')");
   expect(animSource).toContain('data-rebuild-drop="animation"');
   // Animation drop notice sits on its own full-width line in .animation-dock-status and never uses ellipsis or max-width clipping.
   expect(stylesSource).not.toContain('.animation-editor-actions .rebuild-drop-notice');
   expect(stylesSource).toContain('.animation-dock-status>[data-rebuild-drop="animation"]');
-  // Only the existing review-dialog modal is in index.html; no modal was added for rebuild drop warnings.
-  expect([...indexHtml.matchAll(/<dialog\b/g)].length).toBe(1);
+  expect([...workspaceMarkup.matchAll(/<dialog\b/g)].length).toBe(1);
 
   // Full 11x11 matrix across all panel kinds.
   for (const [ownerKind, { record, part, expectedSummary }] of Object.entries(sampleRecords) as [

@@ -57,11 +57,14 @@ test('retained geometry, UV and clip coordinates are owned copies',()=>{
 });
 
 test('actual compare draw adapter includes part rendering in paired submission cost and refuses failed Solo',async()=>{
- const source=await readFile(new URL('../web/compare.ts',import.meta.url),'utf8'),start=source.indexOf('function inspectionPlayer('),end=source.indexOf('const layers=',start);if(start<0||end<0)throw new Error('actual comparison adapter unavailable');
- const adapter=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(source.slice(start,end));let clock=0,fail=false;const order:string[]=[];
+ const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const start=source.indexOf('player:(side,mode)=>{',source.indexOf('pairTransport=bindPairTransport(')),end=source.indexOf(',\n  seekMode:',start);
+ if(start<0||end<0)throw new Error('actual ordered pair adapter unavailable');
+ const adapter=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync('const {player}={'+source.slice(start,end)+'};');let clock=0,fail=false;const order:string[]=[];
  const make=(side:string)=>({time:0,pause(){order.push(side+':pause');},seek(time:number){this.time=time;order.push(side+':seek');},draw(){clock+=2;order.push(side+':draw');}});
  const players={a:make('a'),b:make('b')},parts={present(side:string){order.push(side+':parts');clock+=3;if(fail&&side==='b')throw new Error('part renderer failed');}};
- const get=new Function('players','parts',adapter+';return inspectionPlayer;')(players,parts) as (side:'a'|'b')=>InspectionPlayer;
+ const playerFor=new Function('pairPlayers','parts','stepOrderedRig',adapter+';return player;')(players,parts,(_side:string,rig:ReturnType<typeof make>,_mode:string,time:number)=>rig.seek(time)) as (side:'a'|'b',mode:'seek')=>InspectionPlayer;
+ const get=(side:'a'|'b')=>playerFor(side,'seek');
  const presentation=new ComparePresentation(),state=presentation.inspect({time:.5,source:'current-time'},get('a'),get('b'),{start:0,end:1},()=>clock);
  expect(state.lastDrawMs).toBe(10);expect(state.inspection).toMatchObject({a:.5,b:.5,reference:.5});expect(order).toEqual(['a:pause','b:pause','a:seek','b:seek','a:draw','a:parts','b:draw','b:parts']);
  fail=true;expect(()=>presentation.inspect({time:.75,source:'current-time'},get('a'),get('b'),{start:0,end:1},()=>clock)).toThrow('part renderer failed');expect(presentation.snapshot()).toMatchObject({status:'failed',inspection:null,lastDrawn:null});

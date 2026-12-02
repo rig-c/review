@@ -1076,6 +1076,7 @@ export async function stageApplyRebuild(screen:StageJobScreen):Promise<void> {
  if(ro){screen.chest()?.notify(ro,true);return;}
  const {state,draft,buildLetter}=screen;
  const loaded=state.rebuildStatus??await screen.loadStatus();
+ if(!screen.selected())return;
  const status=draft?draft.regionStatus(loaded):loaded;
  const refusal=draft?.regionRefusal();
  if(refusal){screen.chest()?.notify(refusal,true);return;}
