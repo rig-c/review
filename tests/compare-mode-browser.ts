@@ -25,10 +25,23 @@ import { findBrowserBinary } from './parts-explorer-browser.ts';
 export const focusCompareSide = `(side) => {
   const viewport = document.getElementById(side + '-viewport');
   document.activeElement?.blur();
-  viewport.focus({ preventScroll: true });
+  let nativeFocusIn = false;
+  const observeFocus = event => { if (event.target === viewport) nativeFocusIn = true; };
+  document.addEventListener('focusin', observeFocus, true);
+  try {
+    viewport.focus({ preventScroll: true });
+  } finally {
+    document.removeEventListener('focusin', observeFocus, true);
+  }
+  // Headless CDP can update activeElement without delivering focusin.
+  if (!nativeFocusIn && document.activeElement === viewport) {
+    viewport.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true, composed: true }));
+  }
   const picked = window.rigReviewEditor.pickedSide();
   if (document.activeElement !== viewport || picked !== side) {
-    throw Error('COMPARE_EDIT_SIDE_MISMATCH requested=' + side + ' picked=' + picked + ' focus=' + document.activeElement?.id);
+    throw Error('COMPARE_EDIT_SIDE_MISMATCH ' + JSON.stringify({
+      requested: side, picked, focus: document.activeElement?.id, documentFocused: document.hasFocus(), nativeFocusIn,
+    }));
   }
 }`;
 
@@ -155,6 +168,9 @@ async function launchCdpSession(profileDir: string): Promise<CdpSession> {
           if (res?.result?.value === 'complete') break;
           await new Promise(r => setTimeout(r, 50));
         }
+        await send('Page.bringToFront');
+        const focus = await send('Runtime.evaluate', { expression: 'document.hasFocus()', returnByValue: true });
+        if (focus?.result?.value !== true) await send('Emulation.setFocusEmulationEnabled', { enabled: true });
       },
       async evaluate<T>(expression: string): Promise<T> {
         const res = await send('Runtime.evaluate', {
