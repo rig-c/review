@@ -1252,8 +1252,6 @@ export const enCatalog: Readonly<Record<string, string>> = {
   "Not drawn at current pose": "Not drawn at current pose",
   "Not found": "Not found",
   "Not in the config (the producer default applies)": "Not in the config (the producer default applies)",
-  "inspect": "inspect",
-  " · inspect · F{0} · {1} s": " · inspect · F{0} · {1} s",
   "Not rendered": "Not rendered",
   "Not rendered · held": "Not rendered · held",
   "Not submitted": "Not submitted",

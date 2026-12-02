@@ -59,7 +59,7 @@ import type {RetargetFlags} from '../src/retarget.ts';
 import type {MeshEditDocument} from '../src/mesh-edit.ts';
 import {cropWorldMapping,type CropWorldMapping} from '../src/chest-regions.ts';
 import {mountWorkspaceShell,mountStatusBar,bindWorkspaceUI,bindHeaderModeAvailability,selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
-import {setSourceAttribute,setSourceText,sourceAttribute,sourceTextContent,onLanguageChange,t,tr} from './i18n.ts';
+import {getLanguage,setSourceAttribute,setSourceText,sourceAttribute,sourceTextContent,onLanguageChange,t,tr} from './i18n.ts';
 import {holdScrubBox,releaseScrubBox,scrubBox} from './scrub-box.ts';
 import {mountRigInspector,bindInspectorBlocks,activeBlocksUI,restoreActiveBlocksUI,type InspectorBlocks} from './inspector-blocks.ts';
 import {connectControl} from './control.ts';
@@ -4294,18 +4294,21 @@ function pairPaneLabels(trace:CompareTrace|null):void {
  if(!pairData)return;
  const reference=el('reference-label');reference.translate=false;
  reference.textContent=pairData.reference.name+(trace?` · ${trace.reference.toFixed(3)} s`:'');
+ const inspectionWord=getLanguage()==='ko'?t('Inspection'):'inspect';
  for(const side of ['a','b'] as const){
   const label=el(side+'-label'),frame=pairTransport?.frame(side)??null;
   if(!label.firstElementChild){
-   // The title and numeric suffix are verbatim. Translate only the bounded readout below.
+   // The full tooltip mirrors the pane label. Translate only the inspection word.
    label.setAttribute('translate','no');
-   label.replaceChildren(panelMake('span',{},pairData[side].manifest.title),panelMake('span'));
+   label.replaceChildren(panelMake('span',{},pairData[side].manifest.title),panelMake('span',{},panelMake('span'),panelMake('span')));
   }
   const detail=label.lastElementChild as HTMLSpanElement;
   detail.hidden=!trace;
-  const readout=trace?t(' · inspect · F{0} · {1} s',[frame??'—',trace[side].toFixed(3)]):'';
-  if(detail.textContent!==readout)detail.textContent=readout;
-  label.title=label.textContent??'';
+  const inspect=detail.firstElementChild!,suffix=detail.lastElementChild!;
+  const word=trace?` · ${inspectionWord}`:'',position=trace?` · F${frame??'—'} · ${trace[side].toFixed(3)} s`:'';
+  if(inspect.textContent!==word)inspect.textContent=word;
+  if(suffix.textContent!==position)suffix.textContent=position;
+  const title=label.textContent??'';if(label.title!==title)label.title=title;
  }
 }
 function redrawOtherSide(fresh:boolean):void {
@@ -4659,7 +4662,7 @@ async function startOrderedPair():Promise<void> {
  pairTransport.initialize(result);duration=pairTransport.end??0;
  const endTime=duration.toFixed(4);
  // Reserve the longest tabular time readout even when a seek briefly clears it.
- el('time').style.setProperty('--pair-time-width',`${2*endTime.length+5}ch`);
+ el('time').style.inlineSize=`${2*endTime.length+5}ch`;
  button('play').hidden=!pairTransport.ready;
  const initialSide=pairPlayers.a?'a':pairPlayers.b?'b':'a';
  editSide=initialSide;player=pairPlayers[initialSide]??null;assets=pairAssets[initialSide]??null;data=pairSideData(source[initialSide]);

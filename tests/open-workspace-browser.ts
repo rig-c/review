@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {launchCdpSession, type InputCdpSession} from './parts-explorer-browser.ts';
 import {jobInputHashes} from './helpers/job-api-fixture.ts';
-import {PROBE_MP4_BASE64} from './compare-mode-browser.ts';
+import {focusCompareSide, PROBE_MP4_BASE64} from './compare-mode-browser.ts';
 import {parseWorkspaceRecord, readPrivate} from '../src/open-workspace-state.ts';
 import type {CompareBinding, CompareResponse} from '../src/compare.ts';
 
@@ -655,8 +655,9 @@ try {
     await wait(`${frameModeIs('rig')} && ${outerModeIs('rig')}`, 'Compare Setup before picking ' + side);
     const pane = '#' + side + '-viewport';
     assert.ok(await inside(0, `document.querySelector('${pane}')?.getClientRects().length`));
-    await inside(0, `document.querySelector('${pane}').focus()`);
+    await inside(0, `(${focusCompareSide})('${side}')`);
     const sidePicked = frameExpression(0, `document.querySelector('#stage-layout').dataset.editSide==='${side}' &&
+      window.rigReviewEditor.pickedSide()==='${side}' &&
       ['reference','a','b'].every(target=>document.querySelector('#'+target+'-pane').getClientRects().length>0)`);
     await wait(sidePicked, 'Compare Setup keeps all panes and the edit side ' + side);
     await page.evaluate(`document.querySelector('${outerModes} [data-mode="playback"]').click()`);
@@ -665,9 +666,24 @@ try {
     // Main pairPaint above retains both actual source canvas pixel checks (#735:8-11 / #741).
   }
   assert.deepEqual(await inside(0, compareActsIntact), [], 'mode and edit-side switches preserve the original act nodes and handlers');
-  const buildBLabel = await inside<string>(0, `document.querySelector('#b-label').innerText`);
-  assert.ok(buildBLabel.includes(` · ${localized('inspect')} · F`), 'Animate shows the localized Build B inspection label');
-  assert.match(buildBLabel, / · F[0-9—]+ · [\d.]+ s$/, 'Build B label includes frame readback and time');
+  const inspection = language === 'ko' ? catalog.Inspection : 'inspect';
+  const labelPrefix = `${admitted.b.manifest.title} · ${inspection}`;
+  const readBuildBLabel = `(() => {
+    const trace = JSON.parse(document.querySelector('#trace').textContent);
+    const seconds = trace.presentation?.inspection?.b;
+    const frame = trace.reviewFrames?.b ?? trace.rawFloorFrames?.b ?? '—';
+    return {
+      actual: document.querySelector('#b-label').innerText,
+      expected: Number.isFinite(seconds) ? ${JSON.stringify(labelPrefix)} + ' · F' + frame + ' · ' + seconds.toFixed(3) + ' s' : null,
+    };
+  })()`;
+  await wait(frameExpression(0, `(() => {
+    const {actual, expected} = ${readBuildBLabel};
+    return expected !== null && actual === expected;
+  })()`), 'Animate renders the localized Build B label at the inspected frame and time');
+  const buildBLabel = await inside<{actual: string; expected: string | null}>(0, readBuildBLabel);
+  assert.ok(buildBLabel.expected, 'Build B has an inspected frame and time');
+  assert.equal(buildBLabel.actual, buildBLabel.expected, 'Build B label matches its localized inspection, frame and time');
   const provenanceRows = await inside<string[]>(0,
     `[...document.querySelectorAll('#inspector-compare #provenance-brief > p')].map(row=>row.textContent)`);
   for (const [index, side] of (['a', 'b'] as const).entries()) {

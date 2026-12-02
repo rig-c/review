@@ -22,6 +22,16 @@ import { compareSessionFile, freshCompareSession } from '../src/compare-session.
 import { encodeBookmark, type InspectionBookmark } from '../web/inspection-persistence.ts';
 import { findBrowserBinary } from './parts-explorer-browser.ts';
 
+export const focusCompareSide = `(side) => {
+  const viewport = document.getElementById(side + '-viewport');
+  document.activeElement?.blur();
+  viewport.focus({ preventScroll: true });
+  const picked = window.rigReviewEditor.pickedSide();
+  if (document.activeElement !== viewport || picked !== side) {
+    throw Error('COMPARE_EDIT_SIDE_MISMATCH requested=' + side + ' picked=' + picked + ' focus=' + document.activeElement?.id);
+  }
+}`;
+
 export const PROBE_MP4_BASE64 =
   'AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAA3Jtb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAAD6AABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACnXRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAD6AAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAIAAAACAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAA+gAAAAAAAEAAAAAAhVtZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAADAAAAAwAFXEAAAAAAAtaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAHAbWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAAJGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAABgHN0YmwAAACoc3RzZAAAAAAAAAABAAAAmHZwMDkAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAIAAgAEgAAABIAAAAAAAAAAEXTGF2YzYzLjEuMTAyIGxpYnZweC12cDkAAAAAAAAAAAAY//8AAAAUdnBjQwEAAAAACoICAgIAAAAAAApmaWVsAQAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAB9AAAAAAAAAAAYc3R0cwAAAAAAAAABAAAAGAAAAgAAAAAUc3RzcwAAAAAAAAABAAAAAQAAABxzdHNjAAAAAAAAAAEAAAABAAAAGAAAAAEAAAB0c3RzegAAAAAAAAAAAAAAGAAAACgAAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADwAAAA8AAAAPAAAADgAAAA8AAAAPAAAADwAAABRzdGNvAAAAAAAAAAEAAAOeAAAAYXVkdGEAAABZbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAsaWxzdAAAACSpdG9vAAAAHGRhdGEAAAABAAAAAExhdmY2My4xLjEwMgAAAAhmcmVlAAABiG1kYXSCSYNCAAHwAfYAOCQcGEIAADBgAAAQ3//81M3/////sUwf////joAAhgBAkpwASUAAAyAAAENAhgBAkpwASsAAAyAAAENAhgBAkpwAScAAAyAAAENAhgBAkpwASKAAAyAAAENAhgBAkpwAR4AAAyAAAENAhgBAkpwARuAAAyAAAENAhgBAkpwARkAAAyAAAENAhgBAkpwARcAAAyAAAENAhgBAkpwARUAAAyAAAENAhgDAkpwAQQAAAyAAAENAhgBAkpwAROAAAyAAAENAhgBAkpwARGAAAyAAAENAhgBAkpwARAAAAyAAAENAhgBAkpwAQ6AAAyAAAENAhgBAkpwAQ0AAAyAAAENAhgBAkpwAQwAAAyAAAENAhgBAkpwAQsAAAyAAAENAhgBAkpwAQoAAAyAAAENAhgBAkpwAQkAAAyAAAENAhgDAkpwAQAAAAgAAQ0CGAECSnABCAAADIAAAQ0CGAECSnABB4AADIAAAQ0CGAECSnABBwAADIAAAQ0A=';
 
@@ -507,10 +517,13 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         await wait(() => window.rigReviewEditor?.stage('a').inspectedHash && window.rigReviewEditor.stage('b').inspectedHash, 'both inspected builds');
         document.querySelector('.mode-switch [data-mode="rig"]').click();
         const editor = window.rigReviewEditor;
+        const focusSide = ${focusCompareSide};
         const pick = side => {
           const legacy = document.querySelector('#mode-build-picker [data-build-side="' + side + '"]');
-          if (legacy) legacy.click();
-          else document.getElementById(side + '-viewport').focus();
+          if (legacy) {
+            legacy.click();
+            if (editor.pickedSide() !== side) throw Error('SLICE5_WITNESS_EDIT_SIDE ' + side);
+          } else focusSide(side);
         };
         const snapshot = () => ({
           message: document.getElementById('message').textContent ?? '',
@@ -593,6 +606,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
     }
     const compareCheck = await session.evaluate<any>(`(async () => {
       const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+      const focusSide = ${focusCompareSide};
       // Wait for comparison session and both players + side tools to finish loading
       for (let i = 0; i < 200; i++) {
         const playBtn = document.getElementById('play');
@@ -637,6 +651,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       await sleep(120);
       const timeBeforeSwitch = Number(scrub.value);
 
+      focusSide('a');
       const meshPartBtn = document.querySelector('[data-part-list] button[data-side="a"][data-slot="mesh"]');
       if (meshPartBtn) meshPartBtn.click();
       await sleep(80);
@@ -680,7 +695,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
 
       // Inspect Setup and Animate modules on Build A, then Build B
       const inspectPickedBuild = async (side) => {
-        document.getElementById(side + '-viewport').focus();
+        focusSide(side);
         await sleep(120);
         await clickMode('rig');
         // Ensure 'mesh' slot on the picked side is selected (without toggling it off if already pressed)
@@ -858,8 +873,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         return !document.getElementById('reference-video').seeking && trace.startsWith('{') && !!JSON.parse(trace).presentation?.inspection;
       };
       const commentBtn = document.getElementById('stage-comment');
-      const pickComment = async (side, offset) => {
-        if (commentBtn.getAttribute('aria-pressed') !== 'true') commentBtn.click();
+      const pinComment = (side, offset) => {
         const vp = document.getElementById(side + '-viewport');
         const rect = vp.getBoundingClientRect();
         const pt = {
@@ -875,10 +889,16 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         vp.dispatchEvent(new PointerEvent('pointerup', { ...pt, buttons: 0 }));
         return vp;
       };
+      const pickComment = (side, offset) => {
+        if (commentBtn.getAttribute('aria-pressed') !== 'true') commentBtn.click();
+        return pinComment(side, offset);
+      };
       const placeStageComment = async (modeKey, noteText, offset, side, endFrame) => {
         await clickMode(modeKey);
+        const target = side ?? (document.getElementById('a-pane').hidden ? 'b' : 'a');
+        focusSide(target);
         for (let i = 0; i < 100 && !inspectionReady(); i++) await sleep(25);
-        const vp = await pickComment(side ?? (document.getElementById('a-pane').hidden ? 'b' : 'a'), offset);
+        const vp = pickComment(target, offset);
         const composer = () => vp.querySelector('.stage-comment-composer');
         for (let i = 0; i < 60 && !composer(); i++) await sleep(25);
         const form = composer();
@@ -963,25 +983,43 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
           ranged.frameStart !== 0 || ranged.frameEnd !== 2 || ranged.context.interval?.inclusive !== true)
         throw Error('COMPARE_COMMENT_RANGE_NOT_SUBMITTED ' + JSON.stringify(ranged));
       const assertScratchCommentRefused = async (side) => {
-        const vp = await pickComment(side, 0);
+        focusSide(side);
+        if (commentBtn.getAttribute('aria-pressed') === 'true') commentBtn.click();
+        commentBtn.click(); // Open the Comments list through its normal toolbar path.
+        pinComment(side, 0);
         await sleep(80);
+        const note = document.querySelector('#stage-comment-list .stage-comment-refusal-note');
         const message = document.getElementById('message');
-        if (vp.querySelector('.stage-comment-composer') || !message.classList.contains('error') ||
-            !message.textContent.includes('COMMENT_APPLIED_BUILD_UNSUPPORTED'))
-          throw Error('COMPARE_SCRATCH_COMMENT_NOT_REFUSED ' + message.textContent);
-        // The existing list may open read-only; close it for the next attempt.
-        if (commentBtn.getAttribute('aria-expanded') === 'true') commentBtn.click();
+        const refusal = 'COMMENT_APPLIED_BUILD_UNSUPPORTED: return to the inspected source before commenting on this applied scratch build';
+        if (!note?.getClientRects().length || note.textContent !== refusal ||
+            document.querySelector('.stage-comment-composer') || !message.classList.contains('error') ||
+            message.textContent !== refusal)
+          throw Error('COMPARE_SCRATCH_COMMENT_NOT_REFUSED ' + JSON.stringify({side, note: note?.textContent, status: message.textContent}));
       };
 
       // Trigger Apply · Rebuild on Build B in Setup mode
-      document.getElementById('b-viewport').focus();
+      focusSide('b');
       await sleep(80);
       await clickMode('rig');
+      const editor = window.rigReviewEditor;
+      const stageSource = side => {
+        const {modelHash, inspectedHash, applied} = editor.stage(side);
+        return {modelHash, inspectedHash, applied};
+      };
+      const aBeforeScratch = stageSource('a');
+      const bBeforeScratch = stageSource('b');
+      const assertAUnchanged = step => {
+        const after = stageSource('a');
+        if (JSON.stringify(after) !== JSON.stringify(aBeforeScratch)) {
+          throw Error('COMPARE_SCRATCH_CHANGED_A ' + JSON.stringify({step, before: aBeforeScratch, after}));
+        }
+      };
       const cxInput = document.getElementById('chest-0-cx');
       cxInput.value = '16';
       cxInput.dispatchEvent(new Event('input', { bubbles: true }));
       cxInput.dispatchEvent(new Event('change', { bubbles: true }));
       await sleep(60);
+      if (editor.pickedSide() !== 'b') throw Error('COMPARE_CHEST_APPLY_EDIT_SIDE');
       document.getElementById('bust-apply').click();
 
       for (let i = 0; i < 200; i++) {
@@ -992,31 +1030,45 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       await sleep(80);
       const bAppliedCount = document.querySelectorAll('#applied-list li').length;
       const chestStatusAfterRegionsApply = document.getElementById('chest-editor-status')?.textContent || '';
+      const bAfterScratch = stageSource('b');
+      const stageBApplied = bAfterScratch.applied;
+      if (bBeforeScratch.applied || bAfterScratch.inspectedHash !== bBeforeScratch.inspectedHash ||
+          bAfterScratch.modelHash === bBeforeScratch.modelHash || bAfterScratch.modelHash !== stageBApplied?.modelHash ||
+          stageBApplied?.check?.pass !== true)
+        throw Error('COMPARE_SCRATCH_NOT_APPLIED_TO_B ' + JSON.stringify({before: bBeforeScratch, after: bAfterScratch}));
+      assertAUnchanged('chest Apply');
 
       // Switch back to Build A and verify Build A was NOT modified
-      document.getElementById('a-viewport').focus();
+      focusSide('a');
       await sleep(100);
       const aAppliedCount = document.querySelectorAll('#applied-list li').length;
       const aChestCxAfterBApply = document.getElementById('chest-0-cx')?.value;
 
       // Checked and failed-check scratch builds both refuse capture instead of creating a feedback row.
-      const stageBApplied = window.rigReviewEditor.stage('b').applied;
       await assertScratchCommentRefused('a'); // B applied, A inspected: the pair is no longer the inspected source.
-      document.getElementById('b-viewport').focus();
+      focusSide('b');
       await sleep(80);
       await clickMode('rig');
-      window.rigReviewEditor.mesh.select('mesh');
-      window.rigReviewEditor.mesh.set(['r'], 9);
-      await window.rigReviewEditor.mesh.apply();
+      editor.mesh.select('mesh');
+      editor.mesh.set(['r'], 9);
+      if (editor.pickedSide() !== 'b') throw Error('COMPARE_MESH_APPLY_EDIT_SIDE');
+      const patch = await editor.mesh.apply();
       await sleep(80);
-      const stageBFailedPatch = window.rigReviewEditor.stage('b').applied;
+      const bAfterPatch = stageSource('b');
+      const stageBFailedPatch = bAfterPatch.applied;
+      if (patch?.status !== 'built' || !patch.build?.modelUrl?.startsWith('/compare-rebuild/b/') ||
+          bAfterPatch.inspectedHash !== bBeforeScratch.inspectedHash || bAfterPatch.modelHash === bAfterScratch.modelHash ||
+          bAfterPatch.modelHash !== patch.build.modelHash || bAfterPatch.modelHash !== stageBFailedPatch?.modelHash ||
+          stageBFailedPatch?.check?.pass !== false || stageBFailedPatch.check.bars?.TEXTURE_STRETCH !== 'FAIL')
+        throw Error('COMPARE_FAILED_PATCH_NOT_APPLIED_TO_B ' + JSON.stringify({patch, after: bAfterPatch}));
+      assertAUnchanged('mesh patch');
       await assertScratchCommentRefused('b');
       if (JSON.stringify((await (await fetch(sessionUrl)).json()).feedback) !== JSON.stringify(submitted.feedback))
         throw Error('COMPARE_SCRATCH_COMMENT_WROTE_SESSION');
 
       // Bar 2: With environment applied, playing after Gust and after Jolt moves the picked build's pose
       // away from the same run without them (read as a number), while the unpicked build's pose does not change.
-      document.getElementById('a-viewport').focus();
+      focusSide('a');
       await sleep(80);
       await clickMode('playback');
 
@@ -1215,6 +1267,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
     }>(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const ed = window.rigReviewEditor;
+      const focusSide = ${focusCompareSide};
       document.querySelector('.mode-switch [data-mode="playback"]').click();
       await sleep(60);
       // #838 retains the last selected block; editing starts on the existing Timeline tab.
@@ -1224,7 +1277,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
           document.querySelector('#inspector-playback [data-block-target="animation-dock"]').getAttribute('aria-selected') !== 'true') {
         throw new Error('COMPARE_TIMELINE_TAB_NOT_VISIBLE');
       }
-      document.getElementById('b-viewport').focus();
+      focusSide('b');
       await sleep(80);
       const wholeBtn = document.querySelector('[data-part-whole]');
       if (wholeBtn && wholeBtn.getAttribute('aria-pressed') !== 'true') {
@@ -1232,6 +1285,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         await sleep(60);
       }
       await ed.reset('b');
+      if (ed.pickedSide() !== 'b') throw Error('COMPARE_ANIMATION_RESET_EDIT_SIDE');
       await ed.animation.reset();
       await sleep(60);
 
@@ -1325,6 +1379,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
     }>(`(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const ed = window.rigReviewEditor;
+      const focusSide = ${focusCompareSide};
       const scrub = document.getElementById('scrub');
       scrub.value = '0.5';
       scrub.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1335,13 +1390,13 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       const aPoseDuringBPreviewAt05 = ed.bone('rigid', 'a');
 
       // Switch picker to Build A -> verify Build A has 0 pending ops and no preview
-      document.getElementById('a-viewport').focus();
+      focusSide('a');
       await sleep(60);
       const aOpsWhenSwitchedToA = ed.animation.ops().length;
       const aHasPreviewWhenSwitchedToA = ed.animation.hasPreview();
 
       // Switch picker back to Build B -> verify Build B retains its pending ops and preview
-      document.getElementById('b-viewport').focus();
+      focusSide('b');
       await sleep(60);
       const bOpsWhenSwitchedBackToB = ed.animation.ops().length;
       const bHasPreviewWhenSwitchedBackToB = ed.animation.hasPreview();
@@ -1406,6 +1461,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const ed = window.rigReviewEditor;
       const scrub = document.getElementById('scrub');
+      const focusSide = ${focusCompareSide};
       const seekTo = async (t) => {
         scrub.value = String(t);
         scrub.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1421,6 +1477,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       }
 
       // Click Apply · Rebuild on Build B
+      if (ed.pickedSide() !== 'b') throw Error('COMPARE_ANIMATION_APPLY_EDIT_SIDE');
       await ed.animation.apply();
       const bStage = ed.stage('b');
       const aStage = ed.stage('a');
@@ -1462,25 +1519,27 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       );
 
       // Reset Build B back to inspected build before testing PR #262 Finding 2 concurrent reset
+      if (ed.pickedSide() !== 'b') throw Error('COMPARE_ANIMATION_RESET_EDIT_SIDE');
       await ed.animation.reset();
 
       // PR #262 Finding 2: Apply on Build A, start reset() on Build A, switch to Build B during the reset await
       // and make a pending edit on Build B -> Build B's pending edit must survive and Build A must end with 0 ops.
-      ed.pickSide('a');
+      focusSide('a');
       await sleep(30);
       ed.animation.setKeyValue(1, 1, 0, 19);
       await ed.animation.apply();
+      if (ed.pickedSide() !== 'a') throw Error('COMPARE_CONCURRENT_RESET_EDIT_SIDE');
       const resetAPromise = ed.animation.reset();
-      ed.pickSide('b');
+      focusSide('b');
       ed.animation.setKeyValue(1, 1, 0, 27);
       await resetAPromise;
       const bOpsAfterConcurrentAReset = ed.animation.ops().length;
       const bHasPreviewAfterConcurrentAReset = ed.animation.hasPreview();
       const aAppliedAfterConcurrentReset = ed.stage('a').applied;
-      ed.pickSide('a');
+      focusSide('a');
       await sleep(20);
       const aOpsAfterConcurrentReset = ed.animation.ops().length;
-      ed.pickSide('b');
+      focusSide('b');
       await ed.animation.reset();
 
       return {
@@ -1538,7 +1597,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         } while (performance.now() < deadline);
         throw new Error(`${locale} current Compare route did not report ${target} as its active camera`);
       };
-      const readEdit = () => session!.evaluate<{side: string; borders: [string, string]; pressed: string}>(`(() => {
+      const readEdit = () => session!.evaluate<{side: string; picked: string; borders: [string, string]; pressed: string}>(`(() => {
         const probe = document.createElement('span');
         probe.style.cssText = 'position:fixed;visibility:hidden;color:var(--rv-pressed-border)';
         document.body.append(probe);
@@ -1546,6 +1605,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         probe.remove();
         return {
           side: document.getElementById('stage-layout').dataset.editSide,
+          picked: window.rigReviewEditor.pickedSide(),
           borders: ['a', 'b'].map(side => getComputedStyle(document.getElementById(side + '-pane')).borderTopColor),
           pressed,
         };
@@ -1558,14 +1618,14 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
           await waitCamera(side);
           const beforeReference = await readEdit();
           const selected = side === 'a' ? 0 : 1;
-          if (beforeReference.side !== side || beforeReference.borders[selected] !== beforeReference.pressed ||
+          if (beforeReference.side !== side || beforeReference.picked !== side || beforeReference.borders[selected] !== beforeReference.pressed ||
               beforeReference.borders[1 - selected] === beforeReference.pressed) {
             throw new Error(`${locale} ${mode} did not mark Build ${side.toUpperCase()} as the edit side`);
           }
           await clickViewport('reference');
           await waitCamera('reference');
           const afterReference = await readEdit();
-          if (afterReference.side !== side || afterReference.borders.some((border, index) => border !== beforeReference.borders[index])) {
+          if (afterReference.side !== side || afterReference.picked !== side || afterReference.borders.some((border, index) => border !== beforeReference.borders[index])) {
             throw new Error(`${locale} ${mode} Reference changed the edit owner or border for Build ${side.toUpperCase()}`);
           }
           editOwnerChecks.push({locale, mode, side, camera: 'reference'});

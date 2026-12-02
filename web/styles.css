@@ -308,7 +308,7 @@ body:has(.workspace-drawer[data-panel=inspectorHeight][open]:not(:modal)) .view-
 .inspector #inspector-playback .transport #frame-label{font-family:var(--font-sans);white-space:nowrap}
 .inspector #inspector-playback .transport :is(#time-label,#time){margin-right:var(--space-1)}
 .inspector #inspector-playback .transport #time-label{min-width:0}
-.inspector #inspector-playback .transport #time{inline-size:var(--pair-time-width,17ch);flex:none}
+.inspector #inspector-playback .transport #time{inline-size:17ch;flex:none}
 .inspector #inspector-playback>*,.animation-dock-panel>*,.animation-inspection>*{flex-shrink:0}
 .animation-dock-panel{display:flex;flex-direction:column;gap:var(--space-1);min-width:0;min-height:0}
 .inspector #inspector-playback>.block-row{top:-4px;margin:calc(-1 * var(--space-1)) calc(-1 * var(--space-3)) var(--space-2);padding:var(--space-1) var(--space-3)}
