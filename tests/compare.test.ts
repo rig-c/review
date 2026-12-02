@@ -160,6 +160,93 @@ import { openReview } from '../src/open.ts';
 import { decodeBookmark, encodeBookmark, parseBookmark, type InspectionBinding, type InspectionBookmark } from '../web/inspection-persistence.ts';
 import { stageCommentMode } from '../src/stage-comment.ts';
 
+test.each(['a', 'b'] as const)('#1363 Compare producer pins on %s accept inclusive ranges through the clip end', async (side) => {
+  const f = await fixture();
+  await writeFile(join(f.inputs[side], 'report.json'), JSON.stringify({
+    spec: 'rig-pose-report/1',
+    animation: f.inputs.animation,
+    frameTimes: [0, 0.5, 1, 1.5, 2, 2.5],
+  }));
+  const p = await loadCompare(f.inputs);
+  const state = join(f.root, 'state');
+  const session = freshCompareSession(p);
+  const {animation, reference, sourceHash} = p.response;
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAALSURBVAiZY2AAAgAABQABYlUyiAAAAABJRU5ErkJggg==';
+  const sha256 = createHash('sha256').update(Buffer.from(png, 'base64')).digest('hex');
+
+  function pin(frameStart: number, frameEnd: number, index: number, time: number,
+    basis: 'producer' | 'reference' = 'producer', viewport: 'a' | 'b' | 'reference' = side) {
+    const camera = {
+      space: viewport === 'reference' ? 'image' as const : 'world' as const,
+      center: {x: 0, y: 0}, zoom: 1, viewport: {width: 100, height: 100},
+      visible: {x: -50, y: -50, width: 100, height: 100},
+    };
+    const bookmark: InspectionBookmark = {
+      schema: 'rig-review-inspection/1',
+      binding: {mode: 'compare', sourceHash, rigs: [p.a.reviewedSource.rig!.sha256, p.b.reviewedSource.rig!.sha256]},
+      animation, time, theme: 'dark',
+      layers: {images: true, meshes: false, bones: false},
+      view: {
+        schema: 'rig-review-view/1', activeCamera: viewport,
+        cameras: {rig: null, a: null, b: null, reference: null, [viewport]: camera},
+      },
+      selection: {inspector: 'view', mode: 'compare', side, reference: reference.sha256},
+    };
+    return {
+      id: `${viewport}-${basis}-${frameStart}-${frameEnd}`,
+      side, frameStart, frameEnd, category: 'quality',
+      target: {kind: 'rig', name: p[side].manifest.id}, summary: 'Inspect the motion',
+      context: {
+        time, animation, frame: basis === 'producer' ? index : null,
+        interval: {frameStart, frameEnd, inclusive: true},
+        comment: {
+          schema: 'rig-review-comment/1', mode: 'compare', viewport, frame: {index, basis}, time, animation,
+          sourceHash: p[side].sourceHash, modelHash: viewport === 'reference' ? null : p[side].reviewedSource.rig!.sha256,
+          referenceHash: reference.sha256, referenceId: reference.sha256, camera,
+          screen: {x: 50, y: 50, width: 0, height: 0}, world: {x: 0, y: 0, width: 0, height: 0},
+          slots: [], crop: {path: `comment-crops/${sha256}.png`, sha256, png: 'data:image/png;base64,' + png, width: 1, height: 1},
+          bookmark,
+        },
+      },
+    };
+  }
+
+  const equal = pin(1, 1, 1, 0.5);
+  await mkdir(state);
+  await writeFile(compareSessionFile(p, state), JSON.stringify({
+    ...session, feedback: [equal], updatedAt: '2026-01-01T00:00:00.000Z',
+  }));
+  expect(await readCompareSession(p, state)).toMatchObject({feedback: [equal], feedbackWarnings: []});
+
+  const range = pin(0, 2, 1, 0.5);
+  const terminal = pin(3, 4, 4, 2);
+  const feedback = [equal, range, terminal];
+  const input = {...session, feedback};
+  expect(parseCompareSession(input, p).feedback).toEqual(feedback);
+  const saved = await saveCompareSession(p, input, state);
+  expect(saved.feedback).toEqual(feedback);
+  expect(await readCompareSession(p, state)).toEqual(saved);
+
+  const parsePin = (row: ReturnType<typeof pin>) => parseCompareSession({...session, feedback: [row]}, p);
+  expect(() => parsePin(pin(2, 1, 1, 0.5))).toThrow('0 <= frameStart <= frameEnd');
+  expect(() => parsePin(pin(2, 3, 1, 0.5))).toThrow('COMMENT_CONTEXT_MISMATCH');
+  await expect(saveCompareSession(p, {...session, feedback: [...feedback, pin(3, 5, 4, 2)]}, state))
+    .rejects.toThrow('feedback.frameEnd: 5 beyond clip last frame 4');
+  expect(await readCompareSession(p, state)).toEqual(saved);
+  expect(() => parsePin({...range, target: {kind: 'bone', name: 'probe'}})).toThrow('COMMENT_TARGET_MISMATCH');
+  expect(() => parsePin({...range, side: side === 'a' ? 'b' : 'a'})).toThrow('viewport side or reference binding');
+  const wrongBookmark = structuredClone(range);
+  wrongBookmark.context.comment.bookmark.binding.rigs.reverse();
+  expect(() => parsePin(wrongBookmark)).toThrow('VIEW_SOURCE_CHANGED');
+  expect(() => parsePin(pin(0, 2, 1, 0.5, 'producer', 'reference'))).toThrow('COMMENT_CONTEXT_MISMATCH');
+
+  for (const viewport of [side, 'reference'] as const) {
+    const decoded = pin(8, 8, 8, 0.5, 'reference', viewport);
+    expect(parsePin(decoded).feedback).toEqual([decoded]);
+    expect(() => parsePin(pin(7, 8, 8, 0.5, 'reference', viewport))).toThrow('COMMENT_CONTEXT_MISMATCH');
+  }
+});
+
 test('compare mounts shared header content and retains eight identical canonical Setup/Animate regions, failing on planted differences', async () => {
   const indexHtml = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
   const compareTemplate = compareWorkspaceMarkup;

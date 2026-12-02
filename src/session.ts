@@ -166,7 +166,9 @@ export function validatePackageFeedback(feedback:Feedback,p:ReviewPackage,animat
       }else if(c.referenceId!==null||c.referenceHash!==null)throw new Error('COMMENT_REFERENCE_MISMATCH: single rig marks have no reference viewport binding');
 }
     if(c.sourceHash!==p.sourceHash||c.modelHash!==(c.viewport==='reference'?null:p.reviewedSource.rig?.sha256??null))throw new Error('COMMENT_SOURCE_CHANGED: comment differs from inspected source');
-    const matchesInterval=standalone&&c.frame?.basis==='producer'
+    const compareRigPin=animation!==undefined&&trustedCheckpointEvidence===undefined&&
+      bookmark.binding.mode==='compare'&&(c.viewport==='a'||c.viewport==='b');
+    const matchesInterval=(standalone||compareRigPin)&&c.frame?.basis==='producer'
       ? feedback.frameStart!==null&&feedback.frameEnd!==null&&feedback.frameStart<=c.frame.index&&c.frame.index<=feedback.frameEnd
       : (c.frame?.index??null)===feedback.frameStart&&feedback.frameStart===feedback.frameEnd;
     if(c.animation!==(animation??context.animation??null)||c.time!==context.time||!matchesInterval)throw new Error('COMMENT_CONTEXT_MISMATCH: frame, time or animation differs');
