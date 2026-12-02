@@ -6,6 +6,7 @@
  */
 import { formatPointer, type PatchOp } from './config-patch.ts';
 import type { CheckSummary } from './applied-context.ts';
+import { isObject } from './setup-mesh.ts';
 
 /** rig-c's `RigPhysicsConstraint` tuning fields (rig-c `src/rig.ts`; defaults 0.5 / 100 / 0.85 / 1 / 0 / 0 / 1). */
 export const TUNING_FIELDS = ['strength', 'damping', 'inertia', 'mass', 'wind', 'gravity', 'mix'] as const;
@@ -36,7 +37,6 @@ export interface TuningRow {
 }
 export type TuningTable = { available: true; rows: TuningRow[] } | { available: false; reason: string };
 
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const FIELDS: readonly PhysicsField[] = [...TUNING_FIELDS, ...COMPONENT_FIELDS];
 const numberOf = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 

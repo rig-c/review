@@ -11,6 +11,7 @@
  * the frame each one names.
  */
 import { createHash } from 'node:crypto';
+import { isObject } from './setup-mesh.ts';
 
 const RETARGET_SCHEMA = 'rig-review-retarget/1';
 export const POSE_MAP_SCHEMA = 'rig-pose-map/1';
@@ -21,7 +22,6 @@ const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 
 export class RetargetError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
 const bad = (detail: string): never => { throw new RetargetError('RETARGET_REQUEST_INVALID', detail); };
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const exactly = (v: unknown, keys: string, field: string): Record<string, unknown> => {
   if (!isObject(v) || Object.keys(v).sort().join(',') !== keys) bad(`${field} holds exactly ${keys.split(',').join(', ')}`);
   return v as Record<string, unknown>;
@@ -155,7 +155,7 @@ export function retargetRecord(r: RetargetRequest, at: { rig: { path: string; sh
     op: { cmd: 'retarget', args: retargetArgv(r.flags), clean: r.flags.clean ? cleanArgv(r.flags.clean, r.flags.person) : null },
   };
 }
-const hex = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+export const hex = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 /** A record exactly its shape, its argv the typed flags' own and its map hash the map's. Throws a plain Error. */
 export function assertRetargetRecord(value: unknown, field: string): RetargetRecord {
   const fail = (detail: string): never => { throw new Error(`${field}: ${detail}`); };

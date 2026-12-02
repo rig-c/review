@@ -1,9 +1,9 @@
 /** Inspection dials, not keys. Read the compiled slider's mapping; never invent a degree range. */
 import {normalizedDial,type BoneAdjust,type TurnAxis,type TurnDial} from '@rig-c/play';
+import { finite } from './setup-mesh.ts';
 export {discoverTurnDials,type TurnAxis,type TurnDial} from '@rig-c/play';
 export interface TurnSnapshot {schema:'rig-review-turn/1';values:Partial<Record<TurnAxis,number>>;held:boolean;smoothing:number}
 const object=(v:unknown):Record<string,any>|null=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,any>:null;
-const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v))||0;
 export function sharedTurnDials(a:readonly TurnDial[],b:readonly TurnDial[]):TurnDial[]{
  return a.flatMap(d=>{const other=b.find(e=>e.axis===d.axis);if(!other)return [];const min=Math.max(d.min,other.min),max=Math.min(d.max,other.max);return min<max?[{...d,min,max}]:[];});

@@ -18,6 +18,7 @@
  * polygon under three points, a range that is not two numbers. Pure: no IO, no DOM.
  */
 import type { JsonValue, PatchOp } from './config-patch.ts';
+import { isObject } from './setup-mesh.ts';
 
 export type RigPoint = [number, number];
 export type PatchBox = [number, number, number, number];
@@ -27,7 +28,6 @@ export interface ConfigPatchEntry { index: number; name: string; box: PatchBox; 
 export interface ConfigLimbSegment { limb: string; index: number; part: string; from: string; bone: string; joint: string | null; range: [number, number] | null }
 export interface CutsSource { cuts: ConfigCut[]; patches: ConfigPatchEntry[]; segments: ConfigLimbSegment[]; plan: string[]; skipped: string[] }
 
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const intPoint = (v: unknown): RigPoint | null => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number' && Number.isFinite(n)) ? [v[0] as number, v[1] as number] : null;
 const draw = (v: unknown): CutDraw | null => v === 'back' || v === 'front' ? v : isObject(v) && typeof v.before === 'string' ? { before: v.before } : null;
 

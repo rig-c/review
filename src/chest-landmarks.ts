@@ -18,10 +18,13 @@
  * `src/rig.ts`): rig = part image + (box.x − 4, box.y − 4). `partToRig` / `rigToPart` are that translation.
  */
 
+import { isObject } from './setup-mesh.ts';
+import { onGrid } from './chest-regions.ts';
+
 const BUST_SPEC_FIELDS = ['apex_r', 'apex_l', 'cleavage', 'alpha', 'clearance', 'bone_r', 'bone_l', 'spacing'] as const;
 /** The producer's defaults (parts `DEFAULT_BUST_*`). */
 export const BUST_DEFAULTS = { alpha: 0.22, clearance: 3.8, spacing: 14, bone_r: 'boob_r', bone_l: 'boob_l' } as const;
-const GRID = 256;
+export const GRID = 256;
 
 export type RigPoint = [number, number];
 /** The published job spec and the landmark reader allow cleavage to be omitted. */
@@ -68,8 +71,6 @@ export function deriveBust(spec: BustSpec): BustDerivation {
 
 export class BustSpecError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
 const bad = (detail: string): never => { throw new BustSpecError('REBUILD_REQUEST_INVALID', detail); };
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const onGrid = (v: number) => Number.isInteger(v * GRID);
 function point(v: unknown, field: string): RigPoint {
   if (!Array.isArray(v) || v.length !== 2 || !v.every(n => typeof n === 'number' && Number.isFinite(n))) bad(`${field} must be [x, y], finite rig px`);
   const [x, y] = v as [number, number];

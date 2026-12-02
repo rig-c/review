@@ -8,6 +8,7 @@
  * writes in integers stays an integer. Pure: no IO, no DOM.
  */
 import type {PatchOp} from './config-patch.ts';
+import { isObject } from './setup-mesh.ts';
 
 export type RigPoint=[number,number];
 type AnchorKind='at'|'point'|'tip';
@@ -19,8 +20,7 @@ export interface BoneAnchor {path:string;index:number;name:string;kind:AnchorKin
 export interface BoneEdit {path:string;index:number;name:string;label:string;from:RigPoint;value:RigPoint}
 export class BoneAnchorError extends Error {constructor(readonly code:string,detail:string){super(`${code}: ${detail}`);}}
 
-const isObject=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
-const asPoint=(v:unknown):RigPoint|null=>Array.isArray(v)&&v.length===2&&v.every(n=>typeof n==='number'&&Number.isFinite(n))?[v[0] as number,v[1] as number]:null;
+export const asPoint=(v:unknown):RigPoint|null=>Array.isArray(v)&&v.length===2&&v.every(n=>typeof n==='number'&&Number.isFinite(n))?[v[0] as number,v[1] as number]:null;
 
 /** The config's `bones` list read entry by entry; an entry with no name, or a malformed point, is named in `skipped`. */
 export function configBones(list:unknown):{bones:ConfigBone[];skipped:string[]} {

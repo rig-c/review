@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { CHECK_SUMMARY_SCHEMA, type CheckSummary } from './applied-context.ts';
+import { isObject } from './setup-mesh.ts';
 
 /** The first `@rig-c/parts` release whose `retune.json` check sides carry `line` and `status` (CHANGELOG 1.49.0, parts#541). */
 export const RETUNE_CHECK_SINCE = '1.49.0';
@@ -37,7 +38,6 @@ const STALE: Record<CarryingOp, string> = { retune: RETUNE_CHECK_STALE, remesh: 
 /** The op's provenance file name. */
 export const provenanceFile = (op: CarryingOp): string => FILE[op];
 
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 /** check.json's bar keys as review's `checkSummary` reads them: an upper-case name. */
 const BAR = /^[A-Z][A-Z0-9_]+$/;
 const STATUSES = new Set(['PASS', 'FAIL', 'SKIP', 'WARN', 'CLEAR', 'REPORTED', 'UNCLASSIFIED']);

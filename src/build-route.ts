@@ -14,14 +14,14 @@
  * names. Pure: no IO.
  */
 import { parsePointer, type JsonValue, type PatchOp } from './config-patch.ts';
+import { isObject } from './setup-mesh.ts';
+import { under } from './cloth-recipe.ts';
 
 /** The pointer prefixes whose ops only `build` carries. */
 const BUILD_PATHS: readonly (readonly string[])[] = [['assemble'], ['limbs']];
 /** With `limbs` declared, a bone edit is also a cut edit (the joint is the bone's origin). */
 const LIMB_BONE_PATH: readonly string[] = ['bones'];
 
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const under = (tokens: readonly string[], prefix: readonly string[]) => prefix.length <= tokens.length && prefix.every((t, i) => tokens[i] === t);
 
 /** True when a `rig` patch needs the build: any op under `/assemble` or `/limbs`, or under `/bones` on a config that declares `limbs`. */
 export function needsBuild(ops: readonly Pick<PatchOp, 'path'>[], config: unknown): boolean {

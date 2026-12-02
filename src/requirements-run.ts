@@ -16,10 +16,10 @@ import { resolveProducer, runTool } from './producer.ts';
 import { producerInputs, RebuildError } from './rebuild.ts';
 import { parseRequirementsRequest, readRequirements, requirementsCheckArgs, requirementsDocument, requirementsFileText, RequirementsError, REQUIREMENTS_RUN_SCHEMA, type RequirementRow, type RequirementsBuild } from './requirements.ts';
 import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
+import { isRecord } from './checkpoint-evidence-packet.ts';
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const MAX_LINES = 4000;
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export interface RequirementsJob {
   schema: typeof REQUIREMENTS_RUN_SCHEMA; id: string; status: 'running' | 'checked' | 'refused' | 'failed';

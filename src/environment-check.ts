@@ -20,12 +20,12 @@ import { checkSummary, type CheckSummary } from './applied-context.ts';
 import { barLine, READOUT_BARS } from './physics-tuning.ts';
 import { CHECK_ENVIRONMENT_SINCE, parseSchedule, ScheduleError, scheduleText } from './environment-schedule.ts';
 import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
+import { isRecord } from './checkpoint-evidence-packet.ts';
 
 const ENVIRONMENT_CHECK_SCHEMA = 'rig-review-environment-check/1';
 export const ENVIRONMENT_CHECK_LIMIT = 64 * 1024;
 const MAX_LINES = 4000;
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export class EnvironmentCheckError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
 type EnvironmentCheckBuild = 'inspected' | 'scratch';

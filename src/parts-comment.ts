@@ -67,7 +67,7 @@ const exact = (v: Record<string, any>, keys: string[]) => {
 const finite = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER;
 
-const hash = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+export const hash = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 
 const token = (v: unknown): v is string =>
   typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(v);

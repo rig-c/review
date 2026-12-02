@@ -12,6 +12,8 @@
  * producer's to say, in its words: those lines come back verbatim. No IO, no clock.
  */
 import { jsonDiff, parsePointer, pointerToken, type ConfigPatch, type JsonValue, type PatchOp } from './config-patch.ts';
+import { finite, isObject } from './setup-mesh.ts';
+import { onGrid } from './chest-regions.ts';
 
 export const MESH_PANEL_SCHEMA = 'rig-review-mesh-entry/1';
 /** The 1/256 px grid every region number sits on (parts `GRID`). */
@@ -31,14 +33,12 @@ export type MeshRegion =
 export type MeshEntry = Record<string, JsonValue>;
 
 export class MeshEntryError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
-const isObject = (v: unknown): v is Record<string, JsonValue> => !!v && typeof v === 'object' && !Array.isArray(v);
-const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isJsonObject = isObject<JsonValue>;
 const whole = (v: unknown, min: number) => typeof v === 'number' && Number.isInteger(v) && v >= min;
-const onGrid = (v: number) => Number.isInteger(v * MESH_GRID);
 
 /** The entry's mode, or the loader's refusal when it states none or several. */
 export function meshMode(entry: unknown, part: string): { mode: MeshMode } | { error: string } {
-  if (!isObject(entry)) return { error: `CONFIG_FIELD_TYPE: config.meshes.${part} — is not an object` };
+  if (!isJsonObject(entry)) return { error: `CONFIG_FIELD_TYPE: config.meshes.${part} — is not an object` };
   const modes = MESH_MODES.filter(m => m in entry);
   if (modes.length === 1) return { mode: modes[0]! };
   return { error: `CONFIG_MESH_MODE: config.meshes.${part} — ${modes.length ? `has ${modes.join(' and ')}` : 'has no mode'}; exactly one of grid, contour, auto and influence is required` };
@@ -76,7 +76,7 @@ export const paramsFor = (mode: MeshMode) => MESH_PARAMS.filter(p => p.mode === 
 /** The value at a path inside the entry, or undefined. */
 export function entryValue(entry: MeshEntry, path: readonly string[]): JsonValue | undefined {
   let at: JsonValue | undefined = entry;
-  for (const key of path) at = isObject(at) && Object.hasOwn(at, key) ? at[key] : undefined;
+  for (const key of path) at = isJsonObject(at) && Object.hasOwn(at, key) ? at[key] : undefined;
   return at;
 }
 /**
@@ -87,7 +87,7 @@ export function setEntryValue(entry: MeshEntry, path: readonly string[], value: 
   const out = structuredClone(entry);
   let holder: Record<string, JsonValue> = out;
   for (const key of path.slice(0, -1)) {
-    if (!isObject(holder[key])) { if (value === undefined) return out; holder[key] = {}; }
+    if (!isJsonObject(holder[key])) { if (value === undefined) return out; holder[key] = {}; }
     holder = holder[key] as Record<string, JsonValue>;
   }
   const last = path.at(-1)!;
@@ -95,8 +95,8 @@ export function setEntryValue(entry: MeshEntry, path: readonly string[], value: 
   else holder[last] = value;
   const order = path.length === 1 ? ENTRY_KEYS as readonly string[] : path[0] === 'contour' ? CONTOUR_KEYS as readonly string[] : path[0] === 'influences' ? ['maxInfluences', 'floor'] : null;
   if (order && value !== undefined) reorder(holder, order);
-  if (isObject(out.influences) && !Object.keys(out.influences).length) delete out.influences;
-  if (isObject(out.ribs) && !Object.keys(out.ribs).length) delete out.ribs;
+  if (isJsonObject(out.influences) && !Object.keys(out.influences).length) delete out.influences;
+  if (isJsonObject(out.ribs) && !Object.keys(out.ribs).length) delete out.ribs;
   return out;
 }
 /** Keys the order names first, in that order; any other key keeps its place after them. */
@@ -114,7 +114,7 @@ function reorder(holder: Record<string, JsonValue>, order: readonly string[]): v
 /** The region list of a contour entry, as written (empty when it states none). */
 export function entryRegions(entry: MeshEntry): MeshRegion[] {
   const regions = entryValue(entry, ['contour', 'regions']);
-  return Array.isArray(regions) ? regions.filter(isObject) as unknown as MeshRegion[] : [];
+  return Array.isArray(regions) ? regions.filter(isJsonObject) as unknown as MeshRegion[] : [];
 }
 export const withRegions = (entry: MeshEntry, regions: readonly MeshRegion[]): MeshEntry => setEntryValue(entry, ['contour', 'regions'], regions.length ? regions.map(r => structuredClone(r)) as unknown as JsonValue : undefined);
 /** Whole rig px: every whole number is a multiple of 1/256, the loader's grid. */
@@ -164,7 +164,7 @@ export function removeSegment(entry: MeshEntry, index: number): MeshEntry {
   let out = setEntryValue(entry, ['segments'], list as unknown as JsonValue);
   // A rib keyed by a chain the segments no longer name would be refused (CONFIG_NAME_RESOLVES): it goes with it.
   const ribs = entryValue(out, ['ribs']), named = new Set(list.filter((s): s is string => typeof s === 'string'));
-  if (isObject(ribs)) for (const chain of Object.keys(ribs)) if (!named.has(chain)) out = setEntryValue(out, ['ribs', chain], undefined);
+  if (isJsonObject(ribs)) for (const chain of Object.keys(ribs)) if (!named.has(chain)) out = setEntryValue(out, ['ribs', chain], undefined);
   return out;
 }
 /** Ribs stations for one chain (null removes the chain's ribs). */
@@ -183,7 +183,7 @@ export function segmentChoices(bones: readonly string[], entry: MeshEntry): stri
 export function precheckEntry(part: string, entry: unknown, bones: readonly string[] | null = null): string[] {
   const out: string[] = [], at = `config.meshes.${part}`;
   const fail = (code: string, path: string, detail: string) => out.push(`${code}: ${at}${path} — ${detail}`);
-  if (!isObject(entry)) return [`CONFIG_FIELD_TYPE: ${at} — is not an object`];
+  if (!isJsonObject(entry)) return [`CONFIG_FIELD_TYPE: ${at} — is not an object`];
   for (const key of Object.keys(entry)) if (!(ENTRY_KEYS as readonly string[]).includes(key)) fail('CONFIG_KEY_KNOWN', `.${key}`, 'is not a field of a mesh entry');
   const mode = meshMode(entry, part);
   if ('error' in mode) out.push(mode.error);
@@ -208,15 +208,15 @@ export function precheckEntry(part: string, entry: unknown, bones: readonly stri
   if ('ribs' in entry) {
     if ('grid' in entry) fail('CONFIG_RIBS_MODE', '.ribs', 'is declared on a lattice mesh (grid); ribs are placed by the contour and auto modes');
     const named = new Set((Array.isArray(entry.segments) ? entry.segments : []).filter((s): s is string => typeof s === 'string'));
-    if (!isObject(entry.ribs) || !Object.keys(entry.ribs).length) fail('CONFIG_FIELD_TYPE', '.ribs', 'an object of chain name -> { stations } naming one or more chains is required');
+    if (!isJsonObject(entry.ribs) || !Object.keys(entry.ribs).length) fail('CONFIG_FIELD_TYPE', '.ribs', 'an object of chain name -> { stations } naming one or more chains is required');
     else for (const [chain, value] of Object.entries(entry.ribs)) {
       if (!named.has(chain)) fail('CONFIG_NAME_RESOLVES', `.ribs.${chain}`, `names "${chain}", which this mesh's segments do not name`);
-      if (!isObject(value) || !whole(value.stations, 0)) fail('CONFIG_FIELD_TYPE', `.ribs.${chain}.stations`, 'a whole number, 0 or more, is required');
+      if (!isJsonObject(value) || !whole(value.stations, 0)) fail('CONFIG_FIELD_TYPE', `.ribs.${chain}.stations`, 'a whole number, 0 or more, is required');
     }
   }
   if ('influences' in entry) {
     const l = entry.influences;
-    if (!isObject(l) || (!('maxInfluences' in l) && !('floor' in l))) fail('CONFIG_FIELD_TYPE', '.influences', 'names neither maxInfluences nor floor');
+    if (!isJsonObject(l) || (!('maxInfluences' in l) && !('floor' in l))) fail('CONFIG_FIELD_TYPE', '.influences', 'names neither maxInfluences nor floor');
     else {
       if ('maxInfluences' in l && l.maxInfluences !== null && !whole(l.maxInfluences, 1)) fail('CONFIG_FIELD_TYPE', '.influences.maxInfluences', `is ${JSON.stringify(l.maxInfluences)}; an integer at or above 1, or null, is required`);
       if ('floor' in l && !(FLOORS as readonly unknown[]).includes(l.floor)) fail('CONFIG_FIELD_TYPE', '.influences.floor', `is ${JSON.stringify(l.floor)}; "cut" or "continuous" is required`);
@@ -231,7 +231,7 @@ export function precheckEntry(part: string, entry: unknown, bones: readonly stri
 }
 function precheckContour(v: JsonValue, at: string, bones: readonly string[] | null, out: string[]): void {
   const fail = (code: string, path: string, detail: string) => out.push(`${code}: ${at}${path} — ${detail}`);
-  if (!isObject(v)) { out.push(`CONFIG_FIELD_TYPE: ${at} — an object is required`); return; }
+  if (!isJsonObject(v)) { out.push(`CONFIG_FIELD_TYPE: ${at} — an object is required`); return; }
   for (const key of Object.keys(v)) if (!(CONTOUR_KEYS as readonly string[]).includes(key)) fail('CONFIG_KEY_KNOWN', `.${key}`, 'is not a field of contour');
   for (const key of ['tolerance', 'margin', 'spacing']) if (!(key in v)) fail('CONFIG_FIELD_PRESENT', `.${key}`, 'is absent and required');
   if ('tolerance' in v && !(finite(v.tolerance) && v.tolerance >= 0)) fail('CONFIG_FIELD_TYPE', '.tolerance', `is ${JSON.stringify(v.tolerance)}; a non-negative number is required`);
@@ -248,7 +248,7 @@ function precheckContour(v: JsonValue, at: string, bones: readonly string[] | nu
   const names = new Set<string>();
   v.regions.forEach((rv, i) => {
     const rat = `.regions[${i}]`;
-    if (!isObject(rv)) { fail('CONFIG_FIELD_TYPE', rat, 'an object is required'); return; }
+    if (!isJsonObject(rv)) { fail('CONFIG_FIELD_TYPE', rat, 'an object is required'); return; }
     const grid = (path: string, n: unknown, positive: boolean | null) => {
       if (!finite(n) || (positive === true && n <= 0) || (positive === false && n < 0)) fail('CONFIG_FIELD_TYPE', path, `is ${JSON.stringify(n)}; a ${positive === true ? 'positive ' : positive === false ? 'non-negative ' : ''}number is required`);
       else if (!onGrid(n)) fail('CONFIG_FIELD_TYPE', path, `is ${n}; a multiple of 1/${MESH_GRID} px is required`);
@@ -271,7 +271,7 @@ function precheckContour(v: JsonValue, at: string, bones: readonly string[] | nu
 export interface EntryChange { path: string; before: JsonValue | undefined; after: JsonValue | undefined }
 const at = (doc: JsonValue, pointer: string): JsonValue | undefined => {
   let v: JsonValue | undefined = doc;
-  for (const t of parsePointer(pointer)) v = Array.isArray(v) ? v[Number(t)] : isObject(v) && Object.hasOwn(v, t) ? v[t] : undefined;
+  for (const t of parsePointer(pointer)) v = Array.isArray(v) ? v[Number(t)] : isJsonObject(v) && Object.hasOwn(v, t) ? v[t] : undefined;
   return v;
 };
 export function entryChanges(config: MeshEntry, pending: MeshEntry): EntryChange[] {
@@ -295,10 +295,10 @@ export function assertMeshPatch(patch: Pick<ConfigPatch, 'ops' | 'op'>, part: st
 /** `remesh.json`'s part counts (spec `rig-parts-remesh/1`, `target.before` / `target.after`). */
 export interface MeshCounts { vertices: number; triangles: number; hull: number }
 export interface RemeshCounts { part: string; before: MeshCounts; after: MeshCounts }
-const counts = (v: unknown): MeshCounts | null => (isObject(v) && whole(v.vertices, 0) && whole(v.triangles, 0) && whole(v.hull, 0) ? { vertices: v.vertices as number, triangles: v.triangles as number, hull: v.hull as number } : null);
+const counts = (v: unknown): MeshCounts | null => (isJsonObject(v) && whole(v.vertices, 0) && whole(v.triangles, 0) && whole(v.hull, 0) ? { vertices: v.vertices as number, triangles: v.triangles as number, hull: v.hull as number } : null);
 /** The part and its before/after counts, or null when the document does not carry them in that shape. */
 export function remeshCounts(doc: unknown): RemeshCounts | null {
-  if (!isObject(doc) || doc.spec !== 'rig-parts-remesh/1' || !isObject(doc.target) || !isObject(doc.request) || typeof doc.request.part !== 'string') return null;
+  if (!isJsonObject(doc) || doc.spec !== 'rig-parts-remesh/1' || !isJsonObject(doc.target) || !isJsonObject(doc.request) || typeof doc.request.part !== 'string') return null;
   const before = counts(doc.target.before), after = counts(doc.target.after);
   return before && after ? { part: doc.request.part, before, after } : null;
 }
@@ -309,12 +309,12 @@ export const countsText = (c: MeshCounts) => `v ${c.vertices} · t ${c.triangles
  * the slot's only mesh attachment. Null when the slot draws no mesh.
  */
 export function modelMeshTriangles(model: unknown, slot: string): number | null {
-  const skins = isObject(model) && Array.isArray(model.skins) ? model.skins : [];
+  const skins = isJsonObject(model) && Array.isArray(model.skins) ? model.skins : [];
   const found: { name: string; triangles: number }[] = [];
   for (const skin of skins) {
-    const attachments = isObject(skin) && isObject(skin.attachments) ? skin.attachments[slot] : undefined;
-    if (!isObject(attachments)) continue;
-    for (const [name, a] of Object.entries(attachments)) if (isObject(a) && a.kind === 'mesh' && Array.isArray(a.triangles)) found.push({ name, triangles: a.triangles.length / 3 });
+    const attachments = isJsonObject(skin) && isJsonObject(skin.attachments) ? skin.attachments[slot] : undefined;
+    if (!isJsonObject(attachments)) continue;
+    for (const [name, a] of Object.entries(attachments)) if (isJsonObject(a) && a.kind === 'mesh' && Array.isArray(a.triangles)) found.push({ name, triangles: a.triangles.length / 3 });
   }
   return (found.find(f => f.name === slot) ?? (found.length === 1 ? found[0] : undefined))?.triangles ?? null;
 }
@@ -342,6 +342,6 @@ export const meshDraftText = (draft: MeshDraft | null) => (draft ? JSON.stringif
 export function parseMeshDraft(text: string): MeshDraft | null {
   try {
     const v = JSON.parse(text) as unknown;
-    return isObject(v) && v.schema === MESH_PANEL_SCHEMA && typeof v.part === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v.part) && isObject(v.entry) ? { schema: MESH_PANEL_SCHEMA, part: v.part, entry: v.entry } : null;
+    return isJsonObject(v) && v.schema === MESH_PANEL_SCHEMA && typeof v.part === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v.part) && isJsonObject(v.entry) ? { schema: MESH_PANEL_SCHEMA, part: v.part, entry: v.entry } : null;
   } catch { return null; }
 }

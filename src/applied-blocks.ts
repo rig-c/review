@@ -13,11 +13,13 @@ import {
   APPLIED_ANIMATION_SCHEMA,
   APPLIED_DELTA_SCHEMA,
   APPLIED_PATCH_SCHEMA,
+  APPLIED_REGIONS_SCHEMA,
   APPLIED_RETARGET_SCHEMA,
 } from './applied-context.ts';
 import { parsePointer, type PatchOp } from './config-patch.ts';
+import { isObject } from './setup-mesh.ts';
 
-export const APPLIED_REGIONS_SCHEMA = 'rig-review-applied/1';
+export { APPLIED_REGIONS_SCHEMA } from './applied-context.ts';
 
 export type AppliedBlock = 'cuts' | 'cloth';
 const APPLIED_BLOCKS: readonly AppliedBlock[] = ['cuts', 'cloth'];
@@ -77,7 +79,6 @@ export interface AppliedStageOwner {
 /** The record op each block owns. */
 const BLOCK_OP: Record<AppliedBlock, string> = { cuts: 'build', cloth: 'cloth' };
 
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** One op's identity for the applied mark: op, path, value and name. */
 export const opKey = (o: PatchOp): string => JSON.stringify([o.op, o.path, o.value ?? null, o.name ?? null]);

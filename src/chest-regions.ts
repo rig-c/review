@@ -61,7 +61,7 @@ export class ChestRegionError extends Error {
 }
 
 const quantize = (value: number): number => { const q = Math.round(value * CHEST_REGION_GRID) / CHEST_REGION_GRID; return q === 0 ? 0 : q; };
-const onGrid = (value: number): boolean => Number.isInteger(value * CHEST_REGION_GRID);
+export const onGrid = (value: number): boolean => Number.isInteger(value * CHEST_REGION_GRID);
 
 /**
  * The 32-sample ellipse the examples encode: sample i at angle θ = 2πi/samples, starting at +x (screen-right)

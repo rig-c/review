@@ -1,4 +1,6 @@
 /** Browser-owned app defaults. Source inspection, review data and capabilities never belong here. */
+import {object} from '../src/value-checks.ts';
+
 export const workspacePreferenceKey='rig-review-preferences/1';
 export const legacyAppearanceKey='rig-review-appearance/1';
 export type WorkspaceTheme='system'|'dark'|'light';
@@ -26,7 +28,6 @@ export interface PreferenceStorage {getItem(key:string):string|null;setItem(key:
 export interface PreferenceStatus {state:'available'|'memory-only'|'corrupt';detail:string}
 export interface PreferenceEventSource {addEventListener(type:string,listener:EventListener):void;removeEventListener(type:string,listener:EventListener):void}
 export interface WorkspacePreferenceOptions {storage?:PreferenceStorage|null;events?:PreferenceEventSource|null;writer?:string;onStatus?:(status:PreferenceStatus)=>void}
-const object=(v:unknown,label:string):Record<string,unknown>=>{if(!v||typeof v!=='object'||Array.isArray(v))throw new Error(`${label}: expected object`);return v as Record<string,unknown>;};
 const closed=(v:Record<string,unknown>,allowed:readonly string[],label:string)=>{for(const key of Object.keys(v))if(!allowed.includes(key))throw new Error(`${label}.${key}: unknown field`);};
 const theme=(v:unknown):WorkspaceTheme=>{if(v!=='system'&&v!=='dark'&&v!=='light')throw new Error('PREFERENCES_THEME: expected system, dark or light');return v;};
 const language=(v:unknown):WorkspaceLanguage=>{if(v!=='system'&&v!=='en'&&v!=='ko')throw new Error('PREFERENCES_LANGUAGE: expected system, en or ko');return v;};

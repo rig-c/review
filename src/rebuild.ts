@@ -27,7 +27,7 @@ import { checkSummary, filesDiffText, MAX_ANIMATION_OPS, MAX_RETARGET_LINES, typ
 import { AnimationOpBuilder, animationOpsText, parseAnimationSourceOp, type AnimationSourceOp } from './animation-ops.ts';
 import { idleKeying, idleSource, type IdleStatus } from './idle-tracks.ts';
 import { CHEST_REGIONS_MAX } from './chest-regions.ts';
-import { bustMeshEntry, deriveBust, parseBustSpec, BustSpecError, type BustSpec } from './chest-landmarks.ts';
+import { bustMeshEntry, deriveBust, parseBustSpec, BustSpecError, GRID, type BustSpec } from './chest-landmarks.ts';
 import { modelMeshTriangles, remeshCounts, type RemeshCounts } from './mesh-entry.ts';
 import { patchRoute } from './retune-route.ts';
 import { producerHint } from './baseline-reach.ts';
@@ -43,7 +43,7 @@ import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
 import type { JoinedProject } from './joined-project.ts';
 
 const REBUILD_SCHEMA = 'rig-review-rebuild/1';
-const MAX_REGIONS = CHEST_REGIONS_MAX, MAX_POINTS = 256, MAX_LINES = 4000, GRID = 256;
+const MAX_REGIONS = CHEST_REGIONS_MAX, MAX_POINTS = 256, MAX_LINES = 4000;
 
 export interface ProducerInputs { config: string; parts: string; rig: string; configText: string; configHash: string; handoff: HandoffRecord | null; requirements?: { source: string; sha256: string } }
 const sha256 = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');

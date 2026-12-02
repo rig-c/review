@@ -49,8 +49,8 @@ interface SetupMeshRead {
 export type SetupMeshReadResult={ok:true;mesh:SetupMeshRead}|{ok:false;code:string};
 
 type Obj=Record<string,unknown>;
-const isObject=(v:unknown):v is Obj=>!!v&&typeof v==='object'&&!Array.isArray(v);
-const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
+export const isObject=<Value=unknown>(v:unknown):v is Record<string,Value>=>!!v&&typeof v==='object'&&!Array.isArray(v);
+export const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
 
 /** The compiled model document, or the refusal that names why there is none (a package without one). */
 export function setupModel(model:unknown,codes:Pick<SetupMeshCodes,'unavailable'|'subject'>):{ok:true;model:Obj}|{ok:false;code:string} {

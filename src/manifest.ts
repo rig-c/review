@@ -19,6 +19,9 @@ import { readCheckpointEvidenceBytes } from './job-checkpoint-evidence.ts';
 import { JobError, jobId, jobPath, jobPathTextLimit, jobSha } from './job-validation.ts';
 import { SCENE_CAMERA_REPORT_MAX_BYTES, type BoundSceneCamera } from '@rig-c/play/composed-take';
 import { checkedPath } from './interview-project.ts';
+import { object } from './value-checks.ts';
+
+export { object } from './value-checks.ts';
 export { parsePanelComposition } from './job-contract.ts';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -61,7 +64,6 @@ export function reviewProducerStarts(p: ReviewPackage, cwd = process.cwd()): str
   return [p.originalProducerRoot ?? p.root, cwd];
 }
 function fail(field: string, expected: string): never { throw new Error(`${field}: expected ${expected}`); }
-export function object(value: unknown, field: string): Record<string, unknown> { if (!value || typeof value !== 'object' || Array.isArray(value)) fail(field, 'object'); return value as Record<string, unknown>; }
 export function string(value: unknown, field: string): string { if (typeof value !== 'string' || !value.trim() || value.length > 10000) fail(field, 'nonempty string (at most 10000 characters)'); return value; }
 function id(value: unknown, field: string): string { const s = string(value, field); if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(s)) fail(field, 'identifier [A-Za-z0-9][A-Za-z0-9._-], at most 128 characters'); return s; }
 export function choice<T extends string>(value: unknown, choices: readonly T[], field: string): T { if (!choices.includes(value as T)) fail(field, choices.join(' | ')); return value as T; }

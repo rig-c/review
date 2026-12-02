@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import { PRODUCER_IMAGES_DIR } from './producer-files.ts';
 import { REMESH_DELTA_SINCE, versionAtLeast } from './producer.ts';
 import { RETUNE_SINCE } from './retune-route.ts';
+import { isObject } from './setup-mesh.ts';
 
 /** Which revising ops the installed producer has: `retune` since 1.44.0, `remesh --delta` since 1.43.0. Unknown version: both. */
 export interface ReachOps { retune: boolean; delta: boolean; version: string | null }
@@ -59,7 +60,6 @@ export interface BaselineReach {
 }
 
 type Json = unknown;
-const isObject = (v: Json): v is Record<string, Json> => !!v && typeof v === 'object' && !Array.isArray(v);
 /** Structural equality of two parsed JSON values (object key order ignored). */
 function jsonEqual(a: Json, b: Json): boolean {
   if (a === b) return true;

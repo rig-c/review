@@ -5,6 +5,7 @@
  * no clock. Review applies a patch only to a scratch copy of the config; the package's config is never written.
  */
 import { createHash } from 'node:crypto';
+import { isObject } from './setup-mesh.ts';
 
 export const CONFIG_PATCH_SCHEMA = 'rig-review-config-patch/1';
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -33,7 +34,6 @@ const PART = /^[A-Za-z0-9_-]{1,64}$/;
 
 export class ConfigPatchError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
 const invalid = (detail: string): never => { throw new ConfigPatchError('EDIT_PATCH_INVALID', detail); };
-const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 /** RFC 6901: "" is the whole document; otherwise "/" then tokens with "~1" = "/" and "~0" = "~"; any other "~" is invalid. */

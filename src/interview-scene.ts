@@ -2,13 +2,13 @@
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual as equal} from 'node:util';
 import type {SetRef} from './interview-project.ts';
+import {hash} from './parts-comment.ts';
 
 type Data = Record<string, unknown>;
 const object = (value: unknown): Data => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Data : {};
 const records = (value: unknown): Data[] => Array.isArray(value) ? value.map(object) : [];
 const date = (value: unknown) => typeof value === 'string' ? Date.parse(value) : NaN;
 const text = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
-const hash = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const count = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
 const path = (value: unknown): value is string => text(value) && !value.startsWith('/') && !/^[a-z]:/i.test(value) &&
   !value.includes('\\') && value.split('/').every(part => part !== '' && part !== '.' && part !== '..');

@@ -3,6 +3,7 @@
  * named reason, and a whole page is never shown as a part. */
 import type {ControlPartIdentity} from '../src/control.ts';
 import type {PartEntry,PartThumbnailSource} from './part-selection.ts';
+import { finite as finiteAtLeast, record } from '../src/value-checks.ts';
 
 interface PageRegion {page:string;name:string;x:number;y:number;width:number;height:number;degrees:number}
 export interface PageRegionTable {pages:Map<string,{width:number;height:number}>;regions:Map<string,PageRegion[]>;absent:string|null}
@@ -13,16 +14,14 @@ export type ThumbnailPlan=ThumbnailCrop|ThumbnailIcon;
 /** CSS box edge; the canvas backing store is twice that. */
 const thumbnailBox=24,thumbnailScale=2;
 
-const record=(v:unknown):Record<string,unknown>|null=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
-const finite=(v:unknown,min:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min;
 /** Reads `pages[].regions[]` of a `rigc-compiled/3` document. A malformed entry is dropped (its attachment shows the icon), never repaired. */
 export function pageRegionTable(model:unknown):PageRegionTable {
  const pages=new Map<string,{width:number;height:number}>(),regions=new Map<string,PageRegion[]>(),list=record(model)?.pages;
  if(!Array.isArray(list))return {pages,regions,absent:'the model has no pages section'};
  for(const raw of list.slice(0,256)){
-  const page=record(raw);if(!page||typeof page.name!=='string'||!finite(page.width,1)||!finite(page.height,1)||!Array.isArray(page.regions))continue;
+  const page=record(raw);if(!page||typeof page.name!=='string'||!finiteAtLeast(page.width,1)||!finiteAtLeast(page.height,1)||!Array.isArray(page.regions))continue;
   pages.set(page.name,{width:page.width,height:page.height});
-  for(const value of page.regions.slice(0,100000)){const r=record(value);if(!r||typeof r.name!=='string'||!finite(r.x,0)||!finite(r.y,0)||!finite(r.width,1)||!finite(r.height,1))continue;const region:PageRegion={page:page.name,name:r.name,x:r.x,y:r.y,width:r.width,height:r.height,degrees:typeof r.degrees==='number'?r.degrees:0};regions.set(r.name,[...regions.get(r.name)??[],region]);}
+  for(const value of page.regions.slice(0,100000)){const r=record(value);if(!r||typeof r.name!=='string'||!finiteAtLeast(r.x,0)||!finiteAtLeast(r.y,0)||!finiteAtLeast(r.width,1)||!finiteAtLeast(r.height,1))continue;const region:PageRegion={page:page.name,name:r.name,x:r.x,y:r.y,width:r.width,height:r.height,degrees:typeof r.degrees==='number'?r.degrees:0};regions.set(r.name,[...regions.get(r.name)??[],region]);}
  }
  return {pages,regions,absent:null};
 }

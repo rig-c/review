@@ -10,7 +10,7 @@ export function evidenceText(value: unknown, max: number): string {
   return value;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasKeys = (value: unknown, required: readonly string[], optional: readonly string[] = []): value is Record<string, unknown> =>
   isRecord(value) && required.every(key => Object.hasOwn(value, key)) &&
