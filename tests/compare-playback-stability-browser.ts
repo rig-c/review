@@ -254,9 +254,9 @@ export async function runPlaybackStabilityMeasurement(): Promise<{
 
         const waitSettled = async () => {
           for (let i = 0; i < 200; i++) {
-            const addFb = document.getElementById('add-feedback');
             const v = document.getElementById('reference-video');
-            if (addFb && !addFb.disabled && v && !v.seeking && v.paused) return true;
+            const trace = document.getElementById('trace')?.textContent || '';
+            if (v && !v.seeking && v.paused && trace.startsWith('{') && JSON.parse(trace).presentation?.inspection) return true;
             await new Promise(r => setTimeout(r, 15));
           }
           return false;

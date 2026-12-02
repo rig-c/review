@@ -48,7 +48,7 @@ export async function openCompareCamera(initialFit=true,drawnBounds?:PoseBounds)
  let ready=false,seekAbort=null,latestSeek=0,lastPresented=null,requestedProducer=null,endStopReason=null;
  const seekReferenceFrame=async time=>({time,source:'video-frame'});
  const describe=String,failPair=error=>{throw error;},invalidateTrace=()=>{trace=null;},renderTrace=value=>{trace=value;};
- const renderPresentation=()=>{},updateFeedbackAvailability=()=>{},frameControls=()=>{};
+ const renderPresentation=()=>{},frameControls=()=>{};
  const loadFrameIndex=()=>{},formatSeconds=String,renderIdle=()=>{},setupPersistence=async()=>false,setupComments=()=>{},canRepeatIdle=()=>false;
  ${inspection}
  async function startInspection(){${startup}}

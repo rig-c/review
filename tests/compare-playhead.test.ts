@@ -114,7 +114,7 @@ test('actual compare seek adapter refuses mismatched decoded frame without disab
   // bodies without starting a browser or replacing the public rig poser.
   const source=await readFile(new URL('../web/compare.ts',import.meta.url),'utf8');
   const between=(from:string,to:string)=>{const start=source.indexOf(from),end=source.indexOf(to,start);if(start<0||end<start)throw new Error('compare adapter test boundary missing');return source.slice(start,end);};
-  const stateFunctions=between('function updateFeedbackAvailability()', 'function renderPresentation(');
+  const stateFunctions=between('function invalidateTrace(', 'function renderPresentation(');
   const seekFunctions=between('function seekReferenceFrame(', 'function fit()');
   // seekTo now routes through the actual held-frame draw adapter. Keep that
   // source body in this extraction too; these bone-only players have no part
@@ -143,9 +143,9 @@ test('actual compare seek adapter refuses mismatched decoded frame without disab
   try{
     const app=open();app.video.actual=1;
     await app.seekTo(.5);
-    expect(app.state()).toEqual({ready:true,seeking:false,trace:null});expect(app.control('play').disabled).toBe(false);expect(app.control('seek').disabled).toBe(false);expect(app.control('scrub').disabled).toBe(false);expect(app.control('add-feedback').disabled).toBe(true);expect(app.video.pendingCallbacks).toBe(0);expect(a.time).toBe(0);expect(b.time).toBe(0);
+    expect(app.state()).toEqual({ready:true,seeking:false,trace:null});expect(app.control('play').disabled).toBe(false);expect(app.control('seek').disabled).toBe(false);expect(app.control('scrub').disabled).toBe(false);expect(app.video.pendingCallbacks).toBe(0);expect(a.time).toBe(0);expect(b.time).toBe(0);
     app.video.actual=.5;await app.seekTo(.5);
-    expect(app.state().ready).toBe(true);expect(app.state().trace?.reference).toBe(.5);expect(app.control('add-feedback').disabled).toBe(false);expect(a.time).toBeCloseTo(.5,12);expect(b.bone('probe')).toEqual(a.bone('probe'));expect(app.video.pendingCallbacks).toBe(0);
+    expect(app.state().ready).toBe(true);expect(app.state().trace?.reference).toBe(.5);expect(a.time).toBeCloseTo(.5,12);expect(b.bone('probe')).toEqual(a.bone('probe'));expect(app.video.pendingCallbacks).toBe(0);
     // Negative control: only revert the error classification in memory. The
     // exact same actual app catch/failPair path now reproduces permanent stop.
     const legacy=open(true);legacy.video.actual=1;await legacy.seekTo(.5);

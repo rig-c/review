@@ -434,6 +434,10 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       await writeFile(join(pkg, 'images/rigid.png'), rigidPng);
       await writeFile(join(pkg, 'images/mesh.png'), meshPng);
       await writeFile(join(pkg, 'motion.json'), JSON.stringify({ side, animations: { inspect: { duration: 1 } } }));
+      await writeFile(join(pkg, 'report.json'), JSON.stringify({
+        spec: 'rig-pose-report/1', animation: 'inspect',
+        frameTimes: side === 'a' ? [0, 0.5, 1.1] : [0, 0.5, 0.8, 1.2],
+      }));
       await writeFile(join(pkg, 'dance.pose.json'), JSON.stringify(sequence));
     }
 
@@ -474,7 +478,9 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
     await writeFile(
       seededCompareFile,
       JSON.stringify(
-        { ...freshCompareSession(preparedCompare.package.p), status: 'approved', updatedAt: '2026-10-01T00:00:00.000Z' },
+        { ...freshCompareSession(preparedCompare.package.p), status: 'approved', updatedAt: '2026-10-01T00:00:00.000Z',
+          feedback: [{ id: 'legacy-range', side: 'a', frameStart: 0, frameEnd: 1, target: { kind: 'rig', name: preparedCompare.package.p.a.manifest.id },
+            category: 'quality', summary: 'Historical range', context: { animation: 'inspect' } }] },
         null,
         2,
       ) + '\n',
@@ -839,15 +845,15 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
 
       const backToCompare = await clickMode('compare');
 
-      // Place stage comments in Setup, Animate and Compare modes (before Apply · Rebuild puts a scratch build on stage)
-      const placeStageComment = async (modeKey, noteText, offset) => {
-        await clickMode(modeKey);
-        const commentBtn = document.getElementById('stage-comment');
+      // Use the Comments control and pick a pane, then edit only the captured range.
+      const inspectionReady = () => {
+        const trace = document.getElementById('trace')?.textContent || '';
+        return !document.getElementById('reference-video').seeking && trace.startsWith('{') && !!JSON.parse(trace).presentation?.inspection;
+      };
+      const commentBtn = document.getElementById('stage-comment');
+      const pickComment = async (side, offset) => {
         if (commentBtn.getAttribute('aria-pressed') !== 'true') commentBtn.click();
-        await sleep(40);
-        const vp = !document.getElementById('a-pane').hidden
-          ? document.getElementById('a-viewport')
-          : document.getElementById('b-viewport');
+        const vp = document.getElementById(side + '-viewport');
         const rect = vp.getBoundingClientRect();
         const pt = {
           bubbles: true,
@@ -860,27 +866,105 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         };
         vp.dispatchEvent(new PointerEvent('pointerdown', pt));
         vp.dispatchEvent(new PointerEvent('pointerup', { ...pt, buttons: 0 }));
-        for (let i = 0; i < 60; i++) {
-          if (document.querySelector('.stage-comment-composer input[type="text"]')) break;
-          await sleep(25);
+        return vp;
+      };
+      const placeStageComment = async (modeKey, noteText, offset, side, endFrame) => {
+        await clickMode(modeKey);
+        for (let i = 0; i < 100 && !inspectionReady(); i++) await sleep(25);
+        const vp = await pickComment(side ?? (document.getElementById('a-pane').hidden ? 'b' : 'a'), offset);
+        const composer = () => vp.querySelector('.stage-comment-composer');
+        for (let i = 0; i < 60 && !composer(); i++) await sleep(25);
+        const form = composer();
+        if (!form) throw Error('COMPARE_COMMENT_COMPOSER_MISSING ' + noteText);
+        if (form.querySelector('#feedback-target-kind,#feedback-target-name,#feedback-category')) throw Error('COMPARE_COMMENT_TARGET_CONTROLS');
+        const noteInput = form.querySelector('input[type="text"]');
+        noteInput.value = noteText;
+        noteInput.dispatchEvent(new Event('input', { bubbles: true }));
+        const save = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        if (endFrame !== undefined) {
+          const start = form.querySelector('#feedback-start'), end = form.querySelector('#feedback-end');
+          if (!start || !end || start.value !== '1' || end.value !== '1' || start.max !== '1' || end.min !== '1' || end.max !== '2')
+            throw Error('COMPARE_COMMENT_CAPTURED_RANGE ' + JSON.stringify({start:start?.value,end:end?.value,last:end?.max}));
+          const paneRect = vp.getBoundingClientRect();
+          if ([start, end].some(field => field.getBoundingClientRect().right > paneRect.right))
+            throw Error('COMPARE_COMMENT_RANGE_CLIPPED');
+          start.value = '0';
+          end.value = '3'; // Declared sample exists, but is outside B's clip.
+          save();
+          if (!form.querySelector('[role="alert"]').textContent.includes('beyond clip last frame 2')) throw Error('COMPARE_COMMENT_CLIP_BOUND_NOT_ENFORCED');
+          end.value = String(endFrame);
         }
-        const noteInput = document.querySelector('.stage-comment-composer input[type="text"]');
-        if (noteInput) {
-          noteInput.value = noteText;
-          noteInput.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-        const form = document.querySelector('.stage-comment-composer');
-        if (form) form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-        await sleep(100);
+        save();
+        for (let i = 0; i < 100 && composer(); i++) await sleep(25);
+        if (composer()) throw Error('COMPARE_COMMENT_DRAFT_NOT_SAVED ' + composer().textContent);
       };
 
       await placeStageComment('rig', 'comment in setup', 0);
       await placeStageComment('playback', 'comment in animate', 1);
-      await placeStageComment('compare', 'comment in compare', 2);
-      const commentBtnAfter = document.getElementById('stage-comment');
-      if (commentBtnAfter && commentBtnAfter.getAttribute('aria-pressed') === 'true') commentBtnAfter.click();
-      document.getElementById('submit').click();
-      await sleep(200);
+      await clickMode('compare');
+      scrub.value = '0.5';
+      scrub.dispatchEvent(new Event('input', { bubbles: true }));
+      for (let i = 0; i < 120 && (!inspectionReady() || Number(scrub.value) !== 0.5); i++) await sleep(25);
+      const rangedText = 'comment in compare: named bone mesh is obscured';
+      await placeStageComment('compare', rangedText, 2, 'b', 2);
+      if (commentBtn.getAttribute('aria-pressed') === 'true') commentBtn.click();
+
+      const sessionUrl = new URL('api/compare/session', location.href);
+      if (document.querySelector('#status,label[for="status"],#strip-basis,#frame-start,#frame-end,#add-feedback') ||
+          [...document.querySelectorAll('#strip-scope option')].map(o=>o.value).join() !== 'feedback')
+        throw Error('COMPARE_RETIRED_CONTROL_PRESENT');
+      const historical = await (await fetch(sessionUrl)).json();
+      if (historical.status !== 'approved' || historical.feedback.length !== 1) throw Error('COMPARE_HISTORICAL_STATUS_FIXTURE');
+      const originalFetch = window.fetch;
+      let submission, stripRequest, stripResponse;
+      window.fetch = function(input, init) {
+        const request = originalFetch.call(window, input, init);
+        if (init?.method === 'PUT' && String(input).endsWith('/api/compare/session')) submission = JSON.parse(init.body);
+        if (init?.method === 'POST' && String(input).endsWith('/api/compare/strip')) {
+          stripRequest = JSON.parse(init.body);
+          stripResponse = request.then(res => {
+            if (!res.ok) throw Error('COMPARE_COMMENT_STRIP_FAILED ' + res.status);
+            return res.clone().json();
+          });
+        }
+        return request;
+      };
+      try {
+        document.getElementById('strip-format').value = 'json';
+        document.getElementById('strip-export').click();
+        const strip = await stripResponse;
+        const ranged = stripRequest?.intervals.at(-1);
+        const samples = strip?.plan?.groups.at(-1)?.samples.map(sample => sample.requestedFrame);
+        if (stripRequest?.intervals.length !== 4 || ranged?.basis !== 'b' || ranged.frameStart !== 0 || ranged.frameEnd !== 2 || samples?.join() !== '0,1,2')
+          throw Error('COMPARE_COMMENT_BATCH_STRIP ' + JSON.stringify({ stripRequest, samples }));
+        if (JSON.stringify((await (await fetch(sessionUrl)).json()).feedback) !== JSON.stringify(historical.feedback))
+          throw Error('COMPARE_COMMENT_STRIP_WROTE_SESSION');
+        document.getElementById('submit').click();
+      } finally { window.fetch = originalFetch; }
+      if (submission?.feedback?.length !== 4 || 'status' in submission) throw Error('COMPARE_SUBMITTED_STATUS');
+      let submitted;
+      for (let i = 0; i < 100; i++) {
+        submitted = await (await fetch(sessionUrl)).json();
+        if (submitted.feedback.length === 4) break;
+        await sleep(50);
+      }
+      const ranged = submitted?.feedback.find(f => f.summary === rangedText);
+      if (submitted?.status !== historical.status || JSON.stringify(submitted?.feedback[0]) !== JSON.stringify(historical.feedback[0]))
+        throw Error('COMPARE_HISTORICAL_FEEDBACK_LOST');
+      if (ranged?.side !== 'b' || ranged.context?.comment?.viewport !== 'b' ||
+          ranged.context?.comment?.frame?.basis !== 'producer' || ranged.context.comment.frame.index !== 1 ||
+          ranged.frameStart !== 0 || ranged.frameEnd !== 2 || ranged.context.interval?.inclusive !== true)
+        throw Error('COMPARE_COMMENT_RANGE_NOT_SUBMITTED ' + JSON.stringify(ranged));
+      const assertScratchCommentRefused = async (side) => {
+        const vp = await pickComment(side, 0);
+        await sleep(80);
+        const message = document.getElementById('message');
+        if (vp.querySelector('.stage-comment-composer') || !message.classList.contains('error') ||
+            !message.textContent.includes('COMMENT_APPLIED_BUILD_UNSUPPORTED'))
+          throw Error('COMPARE_SCRATCH_COMMENT_NOT_REFUSED ' + message.textContent);
+        // The existing list may open read-only; close it for the next attempt.
+        if (commentBtn.getAttribute('aria-expanded') === 'true') commentBtn.click();
+      };
 
       // Trigger Apply · Rebuild on Build B in Setup mode
       document.querySelector('#mode-build-picker [data-build-side="b"]').click();
@@ -908,59 +992,9 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       const aAppliedCount = document.querySelectorAll('#applied-list li').length;
       const aChestCxAfterBApply = document.getElementById('chest-0-cx')?.value;
 
-      // Bar 1a: After Apply on picked Build B, adding feedback for B carries B's applied record while A carries null
-      const addFormFeedback = async (sideVal, catVal, summaryText) => {
-        const sideSel = document.getElementById('side');
-        sideSel.value = sideVal;
-        sideSel.dispatchEvent(new Event('change', { bubbles: true }));
-        const startIn = document.getElementById('frame-start');
-        const endIn = document.getElementById('frame-end');
-        startIn.value = '0';
-        endIn.value = '2';
-        const kindSel = document.getElementById('target-kind');
-        kindSel.value = 'bone';
-        kindSel.dispatchEvent(new Event('change', { bubbles: true }));
-        const nameIn = document.getElementById('target-name');
-        nameIn.value = 'mesh';
-        const catSel = document.getElementById('category');
-        catSel.value = catVal;
-        const sumIn = document.getElementById('summary');
-        sumIn.value = summaryText;
-        document.getElementById('add-feedback').click();
-        await sleep(60);
-      };
-
-      await addFormFeedback('b', 'quality', 'feedback on applied B');
-      await addFormFeedback('a', 'quality', 'feedback on unapplied A');
-      const sessionUrl = new URL('api/compare/session', location.href);
-      if (document.querySelector('#status,label[for="status"]')) throw Error('COMPARE_VERDICT_CONTROL_PRESENT');
-      const readSession = await fetch(sessionUrl);
-      const historical = await readSession.json();
-      if (historical.status !== 'approved') throw Error('COMPARE_HISTORICAL_STATUS_FIXTURE ' + historical.status);
-      const originalFetch = window.fetch;
-      let submission;
-      window.fetch = function(input, init) {
-        if (init?.method === 'PUT' && String(input).endsWith('/api/compare/session')) submission = JSON.parse(init.body);
-        return originalFetch.call(window, input, init);
-      };
-      try { document.getElementById('submit').click(); } finally { window.fetch = originalFetch; }
-      if (!Array.isArray(submission?.feedback) || 'status' in submission) throw Error('COMPARE_SUBMITTED_STATUS');
-      let fbAppliedB;
-      let fbUnappliedA;
-      for (let i = 0; i < 100; i++) {
-        const saved = await (await fetch(sessionUrl)).json();
-        fbAppliedB = saved.feedback?.find(f => f.summary === 'feedback on applied B');
-        fbUnappliedA = saved.feedback?.find(f => f.summary === 'feedback on unapplied A');
-        if (fbAppliedB && fbUnappliedA) {
-          if (saved.status !== historical.status) throw Error('COMPARE_HISTORICAL_STATUS_LOST');
-          break;
-        }
-        await sleep(50);
-      }
-      if (!fbAppliedB || !fbUnappliedA) throw Error('COMPARE_FEEDBACK_SUBMISSION_NOT_OBSERVED');
+      // Checked and failed-check scratch builds both refuse capture instead of creating a feedback row.
       const stageBApplied = window.rigReviewEditor.stage('b').applied;
-
-      // Bar 1b: A patch Apply whose check FAILs on Build B is refused on Submit with EDIT_SUBMIT_UNCHECKED
+      await assertScratchCommentRefused('a'); // B applied, A inspected: the pair is no longer the inspected source.
       document.querySelector('#mode-build-picker [data-build-side="b"]').click();
       await sleep(80);
       await clickMode('rig');
@@ -969,18 +1003,9 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       await window.rigReviewEditor.mesh.apply();
       await sleep(80);
       const stageBFailedPatch = window.rigReviewEditor.stage('b').applied;
-      await addFormFeedback('b', 'defect', 'feedback on failed-check B');
-      document.getElementById('submit').click();
-      await sleep(200);
-      const failedCheckMessage = document.getElementById('message')?.textContent || '';
-      const failedCheckIsError = document.getElementById('message')?.classList.contains('error') ?? false;
-
-      // Clean up the unsubmitted failed-check feedback item so the session stays valid
-      const deleteButtons = [...document.querySelectorAll('#feedback-list .feedback-item button')];
-      if (deleteButtons.length > 0) {
-        deleteButtons[deleteButtons.length - 1].click();
-        await sleep(60);
-      }
+      await assertScratchCommentRefused('b');
+      if (JSON.stringify((await (await fetch(sessionUrl)).json()).feedback) !== JSON.stringify(submitted.feedback))
+        throw Error('COMPARE_SCRATCH_COMMENT_WROTE_SESSION');
 
       // Bar 2: With environment applied, playing after Gust and after Jolt moves the picked build's pose
       // away from the same run without them (read as a number), while the unpicked build's pose does not change.
@@ -994,7 +1019,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         scrub.value = '0';
         scrub.dispatchEvent(new Event('input', { bubbles: true }));
         for (let i = 0; i < 120; i++) {
-          if (!document.getElementById('add-feedback').disabled && Number(document.getElementById('scrub').value) < 0.01) break;
+          if (inspectionReady() && Number(document.getElementById('scrub').value) < 0.01) break;
           await sleep(25);
         }
         const windBase = document.getElementById('wind-base');
@@ -1016,7 +1041,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
           const v = document.getElementById('reference-video');
           const t = Number(document.getElementById('scrub').value);
           const msg = document.getElementById('message')?.textContent || '';
-          const settled = v.paused && !document.getElementById('add-feedback').disabled && t >= 0.95 && msg.includes('Playback stopped at the last supported decoded reference frame');
+          const settled = v.paused && inspectionReady() && t >= 0.95 && msg.includes('Playback stopped at the last supported decoded reference frame');
           if (settled) break;
           await sleep(25);
         }
@@ -1039,7 +1064,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         scrub.value = '0';
         scrub.dispatchEvent(new Event('input', { bubbles: true }));
         for (let i = 0; i < 120; i++) {
-          if (!document.getElementById('add-feedback').disabled && Number(document.getElementById('scrub').value) < 0.01) break;
+          if (inspectionReady() && Number(document.getElementById('scrub').value) < 0.01) break;
           await sleep(25);
         }
       };
@@ -1049,7 +1074,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
           const v = document.getElementById('reference-video');
           const t = Number(document.getElementById('scrub').value);
           const msg = document.getElementById('message')?.textContent || '';
-          const settled = v.paused && !document.getElementById('add-feedback').disabled && t >= 0.95 && msg.includes('Playback stopped at the last supported decoded reference frame');
+          const settled = v.paused && inspectionReady() && t >= 0.95 && msg.includes('Playback stopped at the last supported decoded reference frame');
           if (settled) break;
           await sleep(25);
         }
@@ -1154,12 +1179,8 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         },
         appliedFeedbackCheck: {
           chestStatusAfterRegionsApply,
-          bFeedbackApplied: fbAppliedB?.context?.applied ?? null,
-          aFeedbackApplied: fbUnappliedA?.context?.applied ?? null,
-          stageBApplied,
+          stageBAppliedCheck: stageBApplied?.check ?? null,
           stageBFailedPatchCheck: stageBFailedPatch?.check ?? null,
-          failedCheckMessage,
-          failedCheckIsError,
         },
         environmentPlayback,
         commentModes,
@@ -1624,21 +1645,8 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       failures.push(`Apply isolation failed: ${JSON.stringify(compareCheck.applyIsolation)}`);
 
     const afc = compareCheck.appliedFeedbackCheck;
-    if (
-      !afc?.bFeedbackApplied ||
-      afc.bFeedbackApplied.schema !== 'rig-review-applied/1' ||
-      afc.bFeedbackApplied.buildId !== afc.stageBApplied?.buildId ||
-      afc.aFeedbackApplied !== null
-    ) {
-      failures.push(`Feedback applied record mismatch: ${JSON.stringify(afc)}`);
-    }
-    if (
-      afc?.stageBFailedPatchCheck?.pass !== false ||
-      !afc.failedCheckIsError ||
-      !afc.failedCheckMessage.includes('EDIT_SUBMIT_UNCHECKED: applied build failed check — check: FAIL (TEXTURE_STRETCH)')
-    ) {
-      failures.push(`Failed check refusal mismatch: ${JSON.stringify(afc)}`);
-    }
+    if (afc?.stageBAppliedCheck?.pass !== true || afc?.stageBFailedPatchCheck?.pass !== false)
+      failures.push(`Scratch check controls did not reach checked and failed states: ${JSON.stringify(afc)}`);
 
     const envPlay = compareCheck.environmentPlayback;
     if (
