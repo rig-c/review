@@ -10,7 +10,6 @@
  * check's output directory is removed after the run; the result is stored so the same schedule on the same build is read
  * back. The client sends `{build, schedule}` only — never a path or a flag. Nothing is written into the package.
  */
-import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { ReviewPackage } from './manifest.ts';
@@ -21,11 +20,11 @@ import { barLine, READOUT_BARS } from './physics-tuning.ts';
 import { CHECK_ENVIRONMENT_SINCE, parseSchedule, ScheduleError, scheduleText } from './environment-schedule.ts';
 import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
 import { isRecord } from './checkpoint-evidence-packet.ts';
+import { sha256 } from './retarget.ts';
 
 const ENVIRONMENT_CHECK_SCHEMA = 'rig-review-environment-check/1';
 export const ENVIRONMENT_CHECK_LIMIT = 64 * 1024;
 const MAX_LINES = 4000;
-const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 export class EnvironmentCheckError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
 type EnvironmentCheckBuild = 'inspected' | 'scratch';

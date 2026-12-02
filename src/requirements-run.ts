@@ -8,7 +8,6 @@
  * its ik and transform constraints, motion.json's animations, and whether a scratch revision exists.
  * The client sends typed requirements only — never a path or a flag. Nothing is written into the package.
  */
-import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { ReviewPackage } from './manifest.ts';
@@ -17,8 +16,8 @@ import { producerInputs, RebuildError } from './rebuild.ts';
 import { parseRequirementsRequest, readRequirements, requirementsCheckArgs, requirementsDocument, requirementsFileText, RequirementsError, REQUIREMENTS_RUN_SCHEMA, type RequirementRow, type RequirementsBuild } from './requirements.ts';
 import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
 import { isRecord } from './checkpoint-evidence-packet.ts';
+import { sha256 } from './retarget.ts';
 
-const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const MAX_LINES = 4000;
 
 export interface RequirementsJob {

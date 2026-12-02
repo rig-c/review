@@ -30,6 +30,7 @@ import {commentsObject, jobSha, jobInteger, parseComments} from './job-api.ts';
 import {PARTS_COMMENTS_VERDICT_SCHEMA, type PartsCommentsVerdict} from './job-contract.ts';
 import {jsonBlock} from './feedback-export.ts';
 import { finite as finiteAtLeast, record } from './value-checks.ts';
+import {refuse} from './correction-handoff.ts';
 
 export const PARTS_VERDICT_SCHEMA = 'rig-review-parts-verdict/4';
 const LEGACY_VERDICT_SCHEMAS = ['rig-review-parts-verdict/1', 'rig-review-parts-verdict/2', 'rig-review-parts-verdict/3'] as const;
@@ -96,8 +97,6 @@ export interface PartsViewPackage {
 }
 
 export interface PartsViewOptions { rig?: string; meshReport?: string; check?: string; verdict?: string; painting?: string; paintingRoot?: string }
-
-const refuse = (code: string, message: string): never => { throw new Error(`${code}: ${message}`); };
 
 /**
  * The file's real path, refused by name when it resolves outside `root`. The same invariant `safeFile` holds for a

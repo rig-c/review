@@ -22,12 +22,12 @@
  * held to the config's own refusals at that place — inside the same root, and at the two places outside the opened
  * folder no symlink at all — and when present it is the record's `source` like a declared one.
  */
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { findPackage, MODELING_PRODUCER_NOT_INSTALLED, PRODUCER_PACKAGE } from './producer.ts';
+import { sha256 } from './retarget.ts';
 
 const HANDOFF_SCHEMA = 'rig-review-handoff/1';
 /** The fixed discovery order, as the refusal names it. */
@@ -211,7 +211,6 @@ export function receiptSpec(bytes: Uint8Array): string | null {
   try { parsed = JSON.parse(Buffer.from(bytes).toString('utf8')); } catch { return null; }
   return isPlainObject(parsed) && typeof parsed.spec === 'string' ? parsed.spec : null;
 }
-const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const inside = (base: string, path: string, allowSelf = false) => { const rel = relative(base, path); return rel === '' ? allowSelf : rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel); };
 const code = (e: unknown) => (e as NodeJS.ErrnoException).code ?? '';
 async function exists(path: string): Promise<boolean> { try { await lstat(path); return true; } catch (e) { if (code(e) === 'ENOENT' || code(e) === 'ENOTDIR') return false; throw e; } }

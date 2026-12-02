@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process';
 import type {VideoInfo} from './reference-frames.ts';
 function fail(code:string,text:string):never {throw new Error(`${code}: ${text}`);}
-function command(binary:string,args:string[],kind:string):Promise<Buffer>{
+export function command(binary:string,args:string[],kind:string):Promise<Buffer>{
  return new Promise((resolve,reject)=>execFile(binary,args,{encoding:'buffer',timeout:60000,maxBuffer:32*1024*1024,windowsHide:true},(error,stdout,stderr)=>{if(error){reject(new Error(`STRIP_${kind}: ${binary}: ${error.message}; ${stderr.toString('utf8').slice(0,1200)}`));return;}resolve(stdout);}));
 }
 export async function probeReference(referencePath:string,binary:string):Promise<VideoInfo>{

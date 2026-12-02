@@ -5,17 +5,15 @@
  * build and compiler reuses its stored result. Only the reading's JSON and frames.json are kept; the rendered frames are
  * removed. Nothing is written into the package (checked again after the run); no path comes from the client.
  */
-import { createHash } from 'node:crypto';
-import { copyFile, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { safeFile, type ReviewPackage } from './manifest.ts';
 import { resolveCompiler, runTool, type InstalledTool } from './producer.ts';
 import { scheduleText, type EnvironmentSchedule } from './environment-schedule.ts';
 import { environmentSchedule, helpHasEnvironment, parseReadingsRequest, READING_FILE, readingLabel, readingResult, READINGS_SCHEMA, READINGS_SINCE, ReadingsError, renderArgs, type ReadingBuild, type ReadingRequest, type ReadingResult, type ReadingsRequest } from './readings.ts';
 import { assertStateOutside as assertStateDirOutside } from './state-dir.ts';
-
-const sha256 = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-async function exists(path: string): Promise<boolean> { try { await lstat(path); return true; } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false; throw e; } }
+import { sha256 } from './retarget.ts';
+import { exists } from './path-exists.ts';
 
 interface ReadingsBuildRun { build: ReadingBuild; id: string; modelHash: string; results: ReadingResult[] }
 export interface ReadingsJob {

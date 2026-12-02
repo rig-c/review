@@ -18,7 +18,7 @@ export const POSE_MAP_SCHEMA = 'rig-pose-map/1';
 /** The map document as sent, at most this many bytes of JSON. */
 const MAX_MAP_BYTES = 32 * 1024;
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
-const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+export const sha256 = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 export class RetargetError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
 const bad = (detail: string): never => { throw new RetargetError('RETARGET_REQUEST_INVALID', detail); };

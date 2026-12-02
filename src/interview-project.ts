@@ -2,13 +2,15 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
-import {coveringChange, sceneAt} from './interview-scene.ts';
+import {coveringChange, date, object, records, sceneAt, text} from './interview-scene.ts';
 import type {
   JobInterviewDiagnostic,
   JobInterviewDiagnostics,
   JobInterviewJson,
   JobInterviewRecord,
 } from './job-contract.ts';
+
+export {object} from './interview-scene.ts';
 
 type RecordData = Record<string, unknown>;
 export interface SetRef {path: string; sha256: string}
@@ -35,13 +37,9 @@ interface InterviewDiagnostic {
 }
 export interface InterviewQuestion {ref: SetRef; set: InterviewSet; editable: boolean; images: Image[]; hasParts: boolean; partsUnavailable?: boolean; scenePicture?: true; missingPicture?: 'rig' | 'scene'; answer?: RecordData}
 export const digest = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
-export const object = (v: unknown): RecordData => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as RecordData : {};
-const records = (v: unknown) => Array.isArray(v) ? v.map(object) : [];
-const date = (v: unknown) => typeof v === 'string' ? Date.parse(v) : NaN;
 export const invalid = (message: string): never => {throw new Error('INTERVIEW_CHOICE_INVALID: ' + message);};
 const invalidOptions = (message: string): never => {throw new Error('INTERVIEW_OPTIONS_INVALID: ' + message);};
 const stale = (message: string): never => {throw new Error('INTERVIEW_OPTIONS_STALE: ' + message);};
-const text = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v);
 const optionStages = ['interview', 'rigging-interview', 'post-interview'];
 
