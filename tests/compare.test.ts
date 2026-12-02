@@ -181,7 +181,7 @@ test.each(['a', 'b'] as const)('#1363 Compare producer pins on %s accept inclusi
       center: {x: 0, y: 0}, zoom: 1, viewport: {width: 100, height: 100},
       visible: {x: -50, y: -50, width: 100, height: 100},
     };
-    const bookmark: InspectionBookmark = {
+    const bookmark = {
       schema: 'rig-review-inspection/1',
       binding: {mode: 'compare', sourceHash, rigs: [p.a.reviewedSource.rig!.sha256, p.b.reviewedSource.rig!.sha256]},
       animation, time, theme: 'dark',
@@ -191,11 +191,11 @@ test.each(['a', 'b'] as const)('#1363 Compare producer pins on %s accept inclusi
         cameras: {rig: null, a: null, b: null, reference: null, [viewport]: camera},
       },
       selection: {inspector: 'view', mode: 'compare', side, reference: reference.sha256},
-    };
+    } satisfies InspectionBookmark;
     return {
       id: `${viewport}-${basis}-${frameStart}-${frameEnd}`,
-      side, frameStart, frameEnd, category: 'quality',
-      target: {kind: 'rig', name: p[side].manifest.id}, summary: 'Inspect the motion',
+      side, frameStart, frameEnd, category: 'quality' as const,
+      target: {kind: 'rig' as const, name: p[side].manifest.id}, summary: 'Inspect the motion',
       context: {
         time, animation, frame: basis === 'producer' ? index : null,
         interval: {frameStart, frameEnd, inclusive: true},
@@ -227,7 +227,7 @@ test.each(['a', 'b'] as const)('#1363 Compare producer pins on %s accept inclusi
   expect(saved.feedback).toEqual(feedback);
   expect(await readCompareSession(p, state)).toEqual(saved);
 
-  const parsePin = (row: ReturnType<typeof pin>) => parseCompareSession({...session, feedback: [row]}, p);
+  const parsePin = (row: unknown) => parseCompareSession({...session, feedback: [row]}, p);
   expect(() => parsePin(pin(2, 1, 1, 0.5))).toThrow('0 <= frameStart <= frameEnd');
   expect(() => parsePin(pin(2, 3, 1, 0.5))).toThrow('COMMENT_CONTEXT_MISMATCH');
   await expect(saveCompareSession(p, {...session, feedback: [...feedback, pin(3, 5, 4, 2)]}, state))
