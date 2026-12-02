@@ -1729,7 +1729,7 @@ function projectRecordComments(rows:readonly CommentRow[]):string {
  });
 }
 /** Comments remain native rows in the draft and feed both act encodings. */
-// @ts-expect-error Extracted from source text by tests/record-answer-comments.test.ts:23,52
+// @ts-ignore TS6133 with noUnusedLocals; tests/record-answer-comments.test.ts extracts this helper from source.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Extracted from source text by tests/record-answer-comments.test.ts:23,52
 function recordCommentWords():string {
  // #1242: a row already sent on its own is not sent again inside a record answer (CONTRACT §1).
