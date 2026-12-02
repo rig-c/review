@@ -201,9 +201,11 @@ test('review dialog actions move once to the act row alongside Send comments wit
 });
 test('Stage 1 Parts has no hidden verdict handler or verdict route',async()=>{
  const source=await mainSource();
- const parts=between(source,'async function startParts(','viewDisposers.push(viewport.bindControls');
- expect(parts).not.toMatch(/button\(['"]save['"]\)\.onclick\s*=\s*(?!\s|null\b)\S/);
- expect(source).not.toContain('/api/stage-parts/verdict');
+ const viewControls=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8');
+ const parts=between(source,'async function startParts(','bindPartsNavigation(stage)');
+ const partsControls=between(viewControls,'export function bindPartsViewControls(','export function bindPartsNavigation(');
+ expect(parts+partsControls).not.toMatch(/button\(['"]save['"]\)\.onclick\s*=\s*(?!\s|null\b)\S/);
+ expect(source+partsControls).not.toContain('/api/stage-parts/verdict');
 });
 test('the left column is a fixed header row and one scrolling body: strip, parts and Settings scroll together',async()=>{
  const html=await indexHtml(),css=await stylesCss(),left=between(html,'<aside class="left-panel">','<main>');
@@ -607,7 +609,7 @@ test('#695 act bar save state: one model renders saved, unsaved, saving, failed 
   bar.setSaveState({kind:'read-only',text:'Read-only view: reopen with rig-review open to edit.',retry:{label:'Send comments',run:()=>retried++}});shown('read-only','Read-only view: reopen with rig-review open to edit.');expect(retry.hidden).toBe(true);
   bar.setSaveState({kind:'failed',text:'Save failed.',retry:{label:'Send comments',run:()=>retried+=10}});expect(retry.hidden).toBe(false);expect(actions.children.filter(node=>node===retry).length).toBe(1);retry.click();expect(retried).toBe(11);
   const snapshot=bar.saveState()!;snapshot.text='changed';expect(bar.saveState()?.text).toBe('Save failed.');
-  const source=await mainSource(),start=source.indexOf(' const state=rigInspector.actBar;',source.indexOf('async function startParts(')),end=source.indexOf(' viewDisposers.push(viewport.bindControls',start);
+  const source=await mainSource(),start=source.indexOf(' const state=rigInspector.actBar;',source.indexOf('async function startParts(')),end=source.indexOf(' bindPartsNavigation(stage)',start);
   expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start);
   const initializeParts=new Function('rigInspector','actReadOnly',new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(start,end)));
   for(const readOnly of [null,'Read-only view: reopen with rig-review open to edit.']){

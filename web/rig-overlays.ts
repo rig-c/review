@@ -1,3 +1,5 @@
+import {type RigOverlayContext} from './rig-stage-context.ts';
+
 /** Inspection graphics from the last successfully drawn public player pose. */
 import {partBounds} from './part-selection.ts';
 import {t} from './i18n.ts';
@@ -366,4 +368,31 @@ export class RigOverlays {
   return {available:this.playerAvailable&&canvasAvailable,needsCapture,meshEdges:this.geometry?.mesh.length??0,meshTriangles:{...(this.geometry?.meshTriangles??{})},boneCount:this.geometry?.joints.length??0,capabilities:{images:this.playerAvailable,mesh:this.playerAvailable&&canvasAvailable,bones:this.playerAvailable&&canvasAvailable},warnings};
  }
  private unavailable(warning:string):OverlaySnapshot{return {available:false,needsCapture:false,meshEdges:0,meshTriangles:{},boneCount:0,capabilities:{images:false,mesh:false,bones:false},warnings:[warning]};}
+}
+
+export function redrawOverlay(stage:RigOverlayContext, fresh:boolean):void {
+ if(stage.managed&&!stage.mayRender())return;
+ if(stage.switchingSide)return;
+ // Fit and editor notifications inside drawRig are followed by its fresh capture.
+ if(stage.rigDifference||!fresh&&stage.inDrawRig)return;
+ if(stage.paired)redrawOtherSide(stage, fresh);
+ const authored=stage.currentAuthoredProjection();
+ stage.animationPanel?.redraw(stage.layers.bones);
+ if(!stage.overlays||!stage.player)return;
+ const project=stage.rigProject(authored);
+ const regions=[...stage.chestRegions(),...(stage.meshPanel?.overlayRegions()??[]),...(stage.cutsPanel?.overlayRegions()??[]),...(stage.clothPanel?.overlayRegions()??[])],circles=[...stage.chestCircles(),...(stage.meshPanel?.overlayCircles()??[])],markers=[...stage.chestMarkers(),...(stage.cutsPanel?.overlayMarkers()??[])];
+ const overlayView={project,settings:stage.layers,regions,circles,markers,meshEdit:stage.meshEditor?.overlay(),weights:stage.weightsView?.overlay(),anchors:stage.bonesPanel?.overlay(),clip:authored?.clip};
+ const value=fresh?stage.overlays.refresh({...overlayView,player: stage.player,frame:stage.heldSceneCamera()?.pose??stage.parts?.frame(stage.toolSide()),selectedSlot:stage.parts?.value()?.slot,bones:(stage.activeSetupBones()??[]).map(name=>({name}))}):stage.overlays.redraw(overlayView);
+ stage.lastOverlay=value;
+ stage.text('layer-state',value.warnings.join(' · ')||'Actual last-drawn mesh edges / bone points');stage.idlePanel?.place(stage.duration);stage.rigFieldsPanel?.place();if(!stage.paired&&!fresh&&value.needsCapture&&!stage.playing&&!stage.seekingControl)stage.drawRig(()=>stage.drawPlayer(stage.player!));
+}
+
+function redrawOtherSide(stage:RigOverlayContext, fresh:boolean):void {
+ const side=stage.editSide==='a'?'b':'a',overlay=stage.pairOverlays[side],rig=stage.pairPlayers[side];
+ if(!overlay||!rig||!stage.pairData)return;
+ const root=stage.el(side+'-root'),scale=stage.pairScales[side];
+ const project=(x:number,y:number)=>({x:parseFloat(root.style.left||'0')+x*scale,y:parseFloat(root.style.top||'0')-y*scale});
+ if(fresh)overlay.refresh({player:rig,frame:stage.parts?.frame(side),selectedSlot:stage.parts?.value()?.side===side?stage.parts.value()?.slot:null,
+  bones:(stage.pairData[side].feedbackCatalog.bones??[]).map(name=>({name})),project,settings:stage.layers});
+ else overlay.redraw({project,settings:stage.layers});
 }

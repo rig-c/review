@@ -1,3 +1,10 @@
+import {rendererStatus} from './renderer-status.ts';
+import {type CameraTarget} from './viewport-controller.ts';
+import {setSourceAttribute,tr,t,setSourceText} from './i18n.ts';
+import {type StageControlContext} from './rig-stage-context.ts';
+import {sharedCommentMarkup,sharedViewToolsMarkup,rigLayerControlsMarkup} from '../src/rig-workspace-markup.ts';
+import {type PartsSubjectData} from './parts-viewport-provider.ts';
+
 /** Local inspection controls; these never write source or review state. */
 export const panelNode=<T extends HTMLElement>(id:string)=>{const found=document.getElementById(id);if(!found)throw new Error(`Missing UI element: ${id}`);return found as T;};
 export const panelMake=<K extends keyof HTMLElementTagNameMap>(tag:K,props:Record<string,unknown>={},...children:(Node|string)[]):HTMLElementTagNameMap[K]=>{const item=document.createElement(tag);Object.assign(item,props);item.append(...children);return item;};
@@ -21,7 +28,6 @@ export const labelledControl=(
  ...(controlFirst?[control,label]:[label,control]),
 );
 export type ThemePreference = 'system' | 'dark' | 'light';
-import {t,setSourceText} from './i18n.ts';
 
 export interface ViewPoint { x:number; y:number }
 export function stageOrientation(width:number,height:number):'horizontal'|'vertical' {return width>=height?'horizontal':'vertical';}
@@ -62,7 +68,6 @@ export const layerShortcuts=Object.freeze([
  Object.freeze({key:'m',id:'layer-mesh',label:'Mesh edges'}),
  Object.freeze({key:'b',id:'layer-bones',label:'Bone points'}),
 ] as const);
-import {rigLayerControlsMarkup} from '../src/rig-workspace-markup.ts';
 /** Mount the canonical rig layer markup; job hosts retain their translation and state binding. */
 export function createRigLayerControls(options:{jobText?:boolean;translate?:(key:string)=>string}={}):HTMLFieldSetElement {
  const host=document.createElement('div');host.innerHTML=rigLayerControlsMarkup;
@@ -353,4 +358,87 @@ export function bindInspectorTabs(changed:()=>void,beforeChange:()=>void=()=>{},
  for(const mode of modes){const click=()=>activate(mode.id,true);mode.button.onclick=click;disposers.push(()=>{if(mode.button.onclick===click)mode.button.onclick=null;});}
  if(row.initialize){active??=tabs[0];if(active)render(active);}else reflect();
  return {select:id=>activate(id,true),restore:id=>activate(id,false),state:()=>active?.id,dispose(){disposed=true;for(const dispose of disposers)dispose();scrolls.clear();}};
+}
+
+export function bindRigReferenceControls(stage:StageControlContext):void {
+  const angleTool = stage.el<HTMLButtonElement>('motion-tools').querySelector<HTMLButtonElement>('[data-proposal="angle"]')!;
+  angleTool.onclick = () => { if (!stage.input('axis-value').disabled) { stage.showInspector('playback'); stage.chooseAxis(); } };
+  stage.select('reference-select').onchange = () => { void stage.showReference(stage.select('reference-select').value); };
+  stage.select('person-select').onchange = () => { stage.selectedPerson = stage.select('person-select').value; stage.lastPoseFrame = -1; stage.renderSequenceFrame(); };
+}
+
+export function bindRigSubjectControls(stage:StageControlContext):void {
+  stage.select('part-set').onchange = () => { try { if(!stage.player)return;stage.player.setSet(stage.select('part-set').value || null);stage.drawRig(()=>stage.drawPlayer(stage.player!));stage.fitCamera(); } catch (error) {stage.text('renderer-state',rendererStatus(null,'failed').label); stage.message(stage.errorText(error), true); } };
+  stage.select('axis-select').onchange = stage.chooseAxis; stage.input('axis-value').oninput = stage.applyAxis;
+  stage.viewDisposers.push(stage.viewport.bindControls(stage.unitScaleMessage));
+}
+
+export function bindPartsViewControls(stage:StageControlContext, subject:PartsSubjectData, unavailable:string, secondaryToolbar:HTMLElement) {
+ for(const tool of stage.screenDom.querySelectorAll<HTMLButtonElement>('[data-workspace-view-tools] button')){tool.hidden=false;tool.disabled=true;setSourceAttribute(tool,'title',unavailable);}
+ stage.input('layer-images').disabled=false;stage.input('layer-mesh').disabled=!subject.items.some(item=>item.mesh);stage.input('layer-bones').disabled=true;
+ describeLayerToggles(stage.screenDom,unavailable);
+ for(const [id,key]of [['layer-images','images'],['layer-mesh','mesh']]as const)stage.input(id).onchange=()=>{stage.layers[key]=stage.input(id).checked;stage.partsSubject?.redraw();};
+ const overlay=panelMake('input',{id:'parts-overlay',type:'checkbox',disabled:!subject.painting}),opacity=panelMake('input',{id:'parts-opacity',type:'range',min:'0',max:'1',step:'0.001',value:'0.5',disabled:!subject.painting});
+ const overlayLabel=panelMake('label',{},overlay,tr('Overlay')),opacityLabel=panelMake('label',{},tr('Part opacity'),opacity);
+ if(!subject.painting)for(const node of [overlayLabel,opacityLabel])setSourceAttribute(node,'title','PARTS_REFERENCE_UNAVAILABLE: supply --painting to compare the original painting');
+ secondaryToolbar.append(overlayLabel,opacityLabel);
+ const previousDraft=subject.previousDraft;
+ if(previousDraft){
+  const paintingOption=stage.option('painting',''),previousOption=stage.option('previous-draft','');
+  paintingOption.disabled=!stage.partsSubject!.paintingDifferenceAvailable();
+  previousOption.title=`${previousDraft.id} · ${previousDraft.revision}`;
+  const operand=panelMake('select',{id:'parts-difference-operand',translate:false},paintingOption,previousOption);
+  const label=panelMake('label',{id:'parts-difference-operand-label',hidden:true},tr('Compare with'),operand);
+  const localizeOptions=()=>{
+   paintingOption.textContent=t('Original painting');
+   previousOption.textContent=t('Previous draft · {0}',[previousDraft.id]);
+  };
+  localizeOptions();stage.viewDisposers.push(stage.onScreenLanguage(localizeOptions));
+  operand.onchange=()=>{
+   const bound=stage.partsSubject;
+   if(!bound||label.hidden)return;
+   void bound.setComparison('difference',operand.value==='previous-draft'?'previous-draft':'painting')
+    .then(drawn=>{if(!drawn&&stage.partsSubject===bound)stage.renderLayout();});
+  };
+  secondaryToolbar.append(label);
+ }
+ overlay.onchange=()=>{stage.partsSubject?.setComparison(overlay.checked?'overlay':'part');if(overlay.checked){stage.view='rig';stage.renderLayout();}};
+ opacity.oninput=()=>stage.partsSubject?.opacity(Number(opacity.value));
+ stage.controls.setDisabled('difference',stage.partsSubject!.differenceAvailable()?null:tr('PARTS_DIFFERENCE_UNAVAILABLE: missing painting_in_rig declaration or painting_in_rig.json sidecar and its bound operand.'));
+ const reference=stage.select('reference-select');reference.replaceChildren(stage.option('',subject.painting?'Original painting':'No references supplied'));reference.disabled=true;
+ stage.el('package-context').removeAttribute('open');stage.el('reference-empty').hidden=!!subject.painting;stage.el('rig-overlay').hidden=true;
+ return {overlay,opacity};
+}
+
+export function bindPartsNavigation(stage:StageControlContext):void {
+ stage.viewDisposers.push(stage.viewport.bindControls(stage.unitScaleMessage),stage.viewport.bindNavigation(undefined,()=>stage.isActive()&&!stage.el('stage-layout').getAttribute('aria-busy')?.includes('true')),bindLayerShortcuts(stage.shortcutDom));
+ const resize=stage.viewport.observeResize();stage.viewDisposers.push(()=>resize.disconnect());
+}
+
+export function unitScaleMessage(stage:StageControlContext, target:CameraTarget):void {stage.message(stage.partsOnly||target==='rig'&&stage.selectedSceneCamera()?'1:1':target!=='reference'?'1:1 · one CSS pixel per model coordinate unit.':'1:1 · one CSS pixel per reference grid unit.');}
+
+export function mountRigViewControls(app:HTMLElement, paired:boolean, button:(id:string)=>HTMLButtonElement,
+ chooseInspectionView:(id:string)=>Promise<void>, beforeSubjectAction:()=>void) {
+ app.querySelector<HTMLElement>('[data-workspace-comment]')!.innerHTML=sharedCommentMarkup;
+ app.querySelector<HTMLElement>('[data-workspace-layers]')!.append(createRigLayerControls());
+ app.querySelector<HTMLElement>('[data-workspace-view-tools]')!.innerHTML=sharedViewToolsMarkup;
+ const controls=createViewControls({layout:'rigStep1',viewSwitch:paired
+  ?{currentMode:'compare',groups:[{modes:[{id:'compare',labelKey:'Side by side',pressed:true}]}]}
+  :inspectionViewSwitch(chooseInspectionView,true)});
+ const cameraControls=app.querySelector<HTMLElement>('[data-workspace-camera]')!;
+ cameraControls.append(controls.syncLabel,controls.zoomGroup!);
+ const play=button('play');
+ cameraControls.insertBefore(play,controls.zoomGroup!);play.hidden=true;
+ const primaryToolbar=app.querySelector<HTMLElement>('.viewbar')!;
+ primaryToolbar.classList.add('workspace-main-toolbar');
+ const secondaryToolbar=document.createElement('div');
+ secondaryToolbar.className='workspace-secondary-toolbar';
+ secondaryToolbar.append(app.querySelector<HTMLElement>('[data-workspace-layers]')!,app.querySelector<HTMLElement>('[data-workspace-view-tools]')!);
+ primaryToolbar.after(secondaryToolbar);
+ for(const event of ['click','change'])secondaryToolbar.addEventListener(event,beforeSubjectAction,true);
+ return {controls,primaryToolbar,secondaryToolbar};
+}
+
+export function describeNativeScale(button:HTMLButtonElement):void {
+ button.title=tr('One CSS pixel per current pane coordinate unit; synchronized panes retain relative zoom.');
 }

@@ -1,4 +1,5 @@
 import {createRigViewControls} from './helpers/rig-view-controls.ts';
+import {rigStagePorts} from './helpers/4b-source-probe.ts';
 import {test,expect} from 'bun:test';
 import {mkdtemp,writeFile,readFile,mkdir,rm,cp} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -275,9 +276,11 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
  const {loadModelDocument}=await import('../src/environment.ts');
  const {PartExplorer,partCatalog,partBounds}=await import('../web/part-selection.ts');
  const {PartThumbnails,pageRegionTable}=await import('../web/part-thumbnails.ts');
- const {createViewportState,createViewportController}=await import('../web/viewport-controller.ts');
- const {createRigViewportProvider}=await import('../web/rig-viewport-provider.ts');
- const {singleEligibility}=await import('../src/comparison-eligibility.ts');
+ const {mountRigStagePanes,bindRigStageViewport,setView:presentSetView,layoutEligibility:presentLayoutEligibility,
+  renderLayout:presentRenderLayout,chooseInspectionView:presentChooseInspectionView}=await import('../web/viewport-pair.ts');
+ const {paintAuthoredRig,drawPlayer:presentDrawPlayer}=await import('../web/scene-plates.ts');
+ const {leaveRigDifference:presentLeaveRigDifference}=await import('../web/parts-viewport-provider.ts');
+ const {leavePreviousBuild:presentLeavePreviousBuild}=await import('../web/previous-build-view.ts');
  const {rendererStatus}=await import('../web/renderer-status.ts');
  const {selectedInspector}=await import('../web/workspace-ui.ts');
  const {bindInspectorTabs}=await import('../web/view-controls.ts');
@@ -776,7 +779,15 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
   };
   let fitCameraHook:(()=>void)|null=null;
   const mainSlice=[
-   sliceBetween('const viewportState=createViewportState();','const disconnectLive=').replace('const {fitCamera,','const {')+'\nconst fitCamera=()=>{viewport.fitCamera();onFitCamera?.();};',
+   sliceBetween('const {editPane,editViewport,editCanvas,viewportState,','// Presenters read the mounted screen'),
+   rigStagePorts(mainSource,[
+    'el','message','paired','partsCanvas','partsOnly','player','assets','referenceSize','view','referenceGeneration',
+    'parts','partsSubject','text','redrawOverlay','previousBuildView','checkpointPair','activeInterviewImage',
+    'activeInterviewImages','rigDifference','rigDifferenceFailure','selectedSceneCamera','heldSceneCamera',
+    'leavePreviousBuild','leaveRigDifference','previousBuildSelection','previousBuildCamera','screenDom',
+    'rigInput','referenceInput','effectiveView','viewport','fitCamera','controls','renderLayout',
+   ]),
+   sliceBetween('const {viewport,installPartsProvider,rigFramingBox}=','const disconnectLive=').replace('const {fitCamera,','const {')+'\nconst fitCamera=()=>{viewport.fitCamera();onFitCamera?.();};',
    // Stage 1 uses the disposer list and layer state on either side of the act setup.
    sliceBetween('let partModel:unknown=null;','const viewDisposers:(()=>void)[]=[];',true).replace('let inspectorTabs:ReturnType<typeof bindInspectorTabs>|null=null;','let inspectorTabs=stageInspectorTabs;'),
    sliceBetween('\nconst layers=','let referenceSize:'),
@@ -899,10 +910,16 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
    partBounds,
    PartThumbnails,
    pageRegionTable,
-   createViewportState,
-   createViewportController,
-   createRigViewportProvider,
-   singleEligibility,
+   mountRigStagePanes,
+   bindRigStageViewport,
+   presentSetView,
+   presentLayoutEligibility,
+   presentRenderLayout,
+   presentChooseInspectionView,
+   presentLeaveRigDifference,
+   presentLeavePreviousBuild,
+   paintAuthoredRig,
+   presentDrawPlayer,
    rendererStatus,
    selectedInspector,
    stageInspectorTabs:inspectorBinding,

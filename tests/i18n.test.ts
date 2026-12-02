@@ -578,7 +578,7 @@ function makeTestDoc(){
 test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comments, checkpoint notes, and finding inputs keep catalogue-matching reviewer text byte-identical in ko while old-code controls fail',async()=>{
  const mainSource=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
  const compareSource=await readFile(new URL('../web/pair-review.ts',import.meta.url),'utf8');
- const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replaceAll('export const','const');
+ const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replace(/^import .*\n/gm,'').replaceAll('export const','const');
 
  // Extract the real standalone proposals renderer and ordered pair feedback renderer.
  const rpStart=mainSource.indexOf('function renderProposals(): void {');
@@ -1747,9 +1747,12 @@ test('#1037 F13 + R3a: rig and parts viewport providers share one zoom readout s
   }
 
   // Interview View switch uses shared view names (no file name) for 1 image and numbered Reference {0} for 2+ images, and preserves control order.
-  const mainSource=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
-  const start=mainSource.indexOf('function syncQuestionImage():void {'),end=mainSource.indexOf('/** Record forms take the record section',start);
+  const paneSource=await readFile(new URL('../web/reference-pane.ts',import.meta.url),'utf8');
+  const declaration='export function syncQuestionImage(';
+  const start=paneSource.indexOf(declaration),end=paneSource.indexOf('\n}',start);
   expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start);
+  const syncSource=new Bun.Transpiler({loader:'ts'}).transformSync(paneSource.slice(start,end+2).replace(declaration,'function syncQuestionImage('));
+  const run=new Function('stage','sourceTextContent','showReference',`${syncSource};syncQuestionImage(stage);`);
   const {doc,root}=makeTestDoc();
   const savedDoc=(globalThis as any).document;
   Object.defineProperty(globalThis,'document',{value:doc,configurable:true});
@@ -1780,8 +1783,8 @@ test('#1037 F13 + R3a: rig and parts viewport providers share one zoom readout s
       unitScaleMessage(){},sourceTextContent:()=>'',message(){},showReference:async()=>{},
       renderLayout(){},workspace:null,fitCamera(){},
      };
-     const run=new Function('scope',`with(scope){${new Bun.Transpiler({loader:'ts'}).transformSync(mainSource.slice(start,end))};return syncQuestionImage;}`)(scope);
-     run();
+     // The fixture supplies picture identities and observes the View switch before image decoding.
+     run(scope,scope.sourceTextContent,scope.showReference);
      const viewSwitch=controls.viewSwitch as unknown as TestElement;
      const viewLabel=viewSwitch.querySelectorAll('*').find((n:TestElement)=>n.id==='view-menu-label')!;
      const itemButtons=viewSwitch.querySelectorAll('button');

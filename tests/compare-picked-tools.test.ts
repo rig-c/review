@@ -166,7 +166,7 @@ test('#1304: Compare populateChestBones keeps selected and disabled-seeded row b
   const chestCode = transpiler.transformSync(
     sliceBetween(workspaceSource, 'function populateChestBones(', 'function editExportSource('),
   );
-  expect(sliceBetween(workspaceSource,'function setEditSide(', 'function bindPairFocus(').includes('populateChestBones();')).toBe(true);
+  expect(sliceBetween(workspaceSource,'function setEditSide(', 'let pairGesture:').includes('populateChestBones();')).toBe(true);
   const nodes = new Map<string, MockElement>();
   const getEl = (id: string): MockElement => {
     let found = nodes.get(id);
@@ -272,7 +272,7 @@ test('#1305: Compare refreshPhysics tells the Idle panel why a side without a pr
   const physicsCode = transpiler.transformSync(
     sliceBetween(workspaceSource, 'function refreshPhysics()', 'let stageDocumentSet='),
   );
-  expect(sliceBetween(workspaceSource,'function setEditSide(', 'function bindPairFocus(').includes('refreshPhysics();')).toBe(true);
+  expect(sliceBetween(workspaceSource,'function setEditSide(', 'let pairGesture:').includes('refreshPhysics();')).toBe(true);
   const makeFns = new Function('scope', `with (scope) { ${physicsCode}; return { refreshPhysics }; }`);
 
   let state: any;

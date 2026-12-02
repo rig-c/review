@@ -1,6 +1,10 @@
+import {captureRigRestStill,rigRestCanvas} from './job-rig-capture.ts';
+import {sourceTextContent,t} from './i18n.ts';
+import {selectedInspector} from './workspace-ui.ts';
+import {type RigDifferenceContext} from './rig-stage-context.ts';
+
 /** Native image policy for the canonical pair. Camera gestures and writes belong to viewport-controller. */
 import {formatZoomReadout,type ViewportState,type ViewportController,type CameraTarget,type ViewportProvider} from './viewport-controller.ts';
-import {t} from './i18n.ts';
 
 interface PartsFrame {w:number;h:number;world?:{box:{x:number;y:number;width:number;height:number};origin:{x:number;y:number};scale:{x:number;y:number}}}
 /** Decode the response already checked by the caller, without retaining an object URL. */
@@ -264,4 +268,38 @@ export function bindPartsSubject(host:{
   async ready(){if(data.painting)host.viewport.state.cameraSync=true;await paint();},
   dispose(){disposed=true;++token;comments?.dispose();images.clear();loaded.clear();assemblyAlpha.clear();},
  };
+}
+
+export function showRigDifference(stage:RigDifferenceContext):void {
+   const reason=rigDifferenceReason(stage);if(reason){stage.message(reason,true);stage.renderLayout();return;}
+   try{
+    const painting=stage.el('reference-content').querySelector<HTMLImageElement>('img')!;
+    const still=captureRigRestStill(stage.assets!,{width:painting.naturalWidth,height:painting.naturalHeight});
+    const result=paintRigDifference(stage.partsCanvas,still,painting);
+    stage.pause();
+    if(!stage.rigDifference)stage.rigDifference={assets:stage.assets!,painting,camera:structuredClone(stage.viewport.state),hidden:new Map(),label:sourceTextContent(stage.el('rig-label')),bookmark:stage.inspectionBookmark()};
+    stage.partsCanvas.id='rig-difference-canvas';stage.el('rig-root').append(stage.partsCanvas);stage.partsCanvas.hidden=false;
+    for(const node of [...stage.el('rig-root').children,...stage.el('rig-viewport').children])if(node instanceof HTMLElement&&node!==stage.partsCanvas&&node!==stage.el('rig-root')&&node!==stage.el('rig-label')&&node!==stage.el('rig-empty')){if(!stage.rigDifference.hidden.has(node))stage.rigDifference.hidden.set(node,node.hidden);node.hidden=true;}
+    stage.viewport.cancelFit();stage.viewport.state.cameraFrames={};stage.viewport.state.cameraCenter=null;stage.viewport.state.referenceCenter=null;stage.viewport.state.activeCamera='rig';
+    stage.text('rig-label','Difference');stage.setView('rig');stage.viewport.fitActiveCamera('rig');
+    stage.message(t('Difference: {0} of {1} pixels differ, compared where the rig draws · rest still vs original painting.',[result.count,result.compared],'en'),false,true);
+   }catch(error){leaveRigDifference(stage);stage.rigDifferenceFailure=stage.errorText(error);stage.message(stage.rigDifferenceFailure,true);stage.renderLayout();}
+}
+
+/** Availability follows the actual loaded image and declared native rig canvas, never a resized reference. */
+export function rigDifferenceReason(stage:RigDifferenceContext):string|null {
+ if(selectedInspector(stage.screenDom)!=='rig')return 'RIG_DIFFERENCE_SETUP_ONLY: Difference is available in Setup.';
+ if(!stage.assets||!stage.player||stage.rigInput.state!=='loaded')return 'RIG_DIFFERENCE_MODEL_UNAVAILABLE: no compiled rig is loaded.';
+ const painting=stage.el('reference-content').querySelector<HTMLImageElement>('img');
+ if(stage.referenceInput.state!=='loaded'||!painting?.naturalWidth)return 'RIG_DIFFERENCE_REFERENCE_UNAVAILABLE: select a loaded original painting image.';
+ try{rigRestCanvas(stage.assets,{width:painting.naturalWidth,height:painting.naturalHeight});}catch{return 'RIG_DIFFERENCE_NATIVE_SCALE: original painting and declared rig canvas must align at native scale.';}
+ return stage.rigDifferenceFailure;
+}
+
+/** Restore the compiled view without carrying image-space zoom, hidden layers or diagnostic pixels into capture. */
+export function leaveRigDifference(stage:RigDifferenceContext):void {
+ const previous=stage.rigDifference;if(!previous)return;stage.rigDifference=null;
+ stage.partsCanvas.remove();for(const [node,hidden]of previous.hidden)node.hidden=hidden;
+ stage.viewport.cancelFit();Object.assign(stage.viewport.state,previous.camera);stage.viewport.state.cameraFrames={};stage.viewport.state.cameraLayout='';
+ stage.text('rig-label',previous.label);
 }

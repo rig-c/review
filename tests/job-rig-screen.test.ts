@@ -10,6 +10,8 @@ import {assertPartsIssueBinding, parsePartsIssue, snapImageRegion} from '../src/
 import {enCatalog} from '../web/catalog-en.ts';
 import {koCatalog} from '../web/catalog-ko.ts';
 import {tr} from '../web/i18n.ts';
+import {bindRigReferenceControls} from '../web/view-controls.ts';
+import type {StageControlContext} from '../web/rig-stage-context.ts';
 // The projector Create applies to act@6 comments: the public job-host export (Create c8382ba5 pins @rig-c/review 2.12.0).
 import {parseCommentsAct, projectComments} from '../src/job-host.ts';
 import legacy from './fixtures/comments-contract-legacy.json';
@@ -210,7 +212,8 @@ test('#784 and #1229 model-less package opens cleanly without asks while checkpo
 
 test('#798 direction comments restore cannot override the inspection draft verdict', async()=>{
  const main=await Bun.file(new URL('../web/main.ts',import.meta.url)).text();
- const start=main.indexOf('function restoreRecordComments('),end=main.indexOf('/** Comments remain native rows',start);
+ const start=main.indexOf('function restoreRecordComments('),end=main.indexOf('function recordCommentsChanged(',start);
+ expect(start).toBeGreaterThanOrEqual(0);expect(end).toBeGreaterThan(start);
  const code=new Bun.Transpiler({loader:'ts'}).transformSync(main.slice(start,end));
  const selector={value:'changes-requested'},saved={publicationId:'publication',sourceHash:'source',status:'approved',comments:[{id:'general',summary:'Inspect the timing'}]};
  const scope={host:{direction:{publicationId:'publication',sourceHash:'source'}},recordCommentKey:'',recordComments:[] as {id:string;summary:string}[],session:{status:'changes-requested'},localStorage:{getItem:()=>JSON.stringify(saved)},select:()=>selector,projectComments};
@@ -251,19 +254,16 @@ test('#798 and #1143 direction keep Comments and gate the angle tool while prese
  expect(main).toContain('if(host?.direction)showRecordComments(true);else if(host?.record&&!data.manifest.model)showRecordComments();');
 });
 
-test('#1143 the angle tool follows current axis availability and opens Playback',async()=>{
- const main=await Bun.file(new URL('../web/main.ts',import.meta.url)).text();
- const bindStart=main.indexOf('  const angleTool = ',main.indexOf('function bind()'));
- const bindEnd=main.indexOf("  select('reference-select').onchange",bindStart);
- expect(bindStart).toBeGreaterThanOrEqual(0);expect(bindEnd).toBeGreaterThan(bindStart);
- const code=new Bun.Transpiler({loader:'ts'}).transformSync(main.slice(bindStart,bindEnd));
+test('#1143 the angle tool follows current axis availability and opens Playback',()=>{
  const calls:string[]=[],axis={disabled:true},angle={onclick:()=>{throw Error('missing angle binding');}};
+ const selects=new Map(['reference-select','person-select'].map(id=>[id,{onchange:null}]));
  const scope={
   el:(id:string)=>{expect(id).toBe('motion-tools');return {querySelector:(selector:string)=>{expect(selector).toBe('[data-proposal="angle"]');return angle;}};},
   input:(id:string)=>{expect(id).toBe('axis-value');return axis;},
   showInspector:(mode:string)=>calls.push(mode),chooseAxis:()=>calls.push('axis'),
+  select:(id:string)=>selects.get(id),
  };
- new Function('scope',`with(scope){${code}}`)(scope);
+ bindRigReferenceControls(scope as unknown as StageControlContext);
  angle.onclick();expect(calls).toEqual([]);
  axis.disabled=false;angle.onclick();expect(calls.splice(0)).toEqual(['playback','axis']);
  axis.disabled=true;angle.onclick();expect(calls).toEqual([]);
