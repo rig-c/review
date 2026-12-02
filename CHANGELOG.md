@@ -1,5 +1,28 @@
 # Changelog
 
+## 5.3.0
+
+A minor. Compare and the owner workspace now open in the one shared rig workspace, and a Build A or Build B pinned comment can carry a frame range. Commands, flags, URLs, `./job-host`, record schemas and acts keep their behavior (#1363).
+
+### Added
+
+* A pinned comment on Build A or Build B may carry an inclusive frame range that contains its frame. Before, the range had to be that single frame. Old records still parse (#1364).
+
+### Changed
+
+* `review compare a b` and `open --compare` open the shared rig workspace instead of a separate Compare page. Reference, Build A and Build B share one viewport and one playhead. Setup and Animate act on the last active rig pane, and a click on Reference moves the camera focus only. The Compare mode tab holds provenance, the synchronization trace, the frame-strip export and the pair's comments. Feedback JSON and Issue Markdown sit beside Send comments on a pair (#1365, #1366, #1367).
+* Owner workspace targets are tabs in the shared header instead of retained frames. A long title is shortened with a tooltip, and a target's status shows only when it is unavailable. With two or more targets the header has no title, and there is one language picker. The page's Content-Security-Policy no longer has `frame-src` (#1368).
+* The local servers share one listener and one route dispatch for producer tools, Parts reads and comment writes. The number of `Bun.serve` sites drops from five to two. Route tests compare status, headers and bytes against the earlier routes (#1369, #1370, #1372, #1373, #1374, #1375).
+* The docs describe Compare as a mode of the workspace and owner targets as tabs (#1371).
+* Internal `src/` and `web/` exports that nothing used were removed or made private. They are outside the supported import surface (docs/STABILITY.md) (#1357, #1360, #1362).
+* The rig screen's bottom panel (inspector instruments and transport) moved out of `web/main.ts` into the modules that already own those tools. Nothing visible changes (#1377).
+* The `@rig-c/parts` dev pin moves to 2.71.0.
+
+### Removed
+
+* Compare's separate frame-range feedback form. A range is entered as Start and End on a pinned comment on pane A or B. A side and range without a pin, named-bone and obscured-slot targets, and feedback on a scratch Apply build are no longer form fields (#1365).
+* The frame-strip export's "entered start–end frames" mode. The feedback-ranges mode and `strip compare --frames` remain (#1365).
+
 ## 5.2.0
 
 A minor. A `current` rig publication can now carry chest landmarks, so the Chest regions / Landmarks editor is seeded on a current-path rig page as it is on a `rig`-selector page. Other selectors, schema identifiers and acts keep their behavior.

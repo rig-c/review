@@ -193,11 +193,12 @@ test('review dialog actions move once to the act row alongside Send comments wit
  expect(composition).not.toContain('review-status');expect(composition).not.toContain("getElementById('save')");expect(composition).toContain('bottom.actHome.append(act)');expect(composition).toContain('actHome:actHome??heading');expect(composition).toContain('dialog.remove()');
  const source=await mainSource(),main=source.slice(0,source.indexOf('async function connectPairPersistence('));
  expect(main).toContain("rigInspector.row.reveal=()=>");expect(main).not.toContain('dialog.showModal()');expect(main).not.toContain("button('write-review')");
- expect(main).toContain("onStatus:value=>{draftStatus=value;renderDraftState();}");expect(main).toContain('rigInspector.actBar.setSaveState(');for(const id of ['review-draft-state','draft-state'])expect(main).not.toMatch(new RegExp(`text\\('${id}'|el\\('${id}'\\)\\.(title|textContent)`));expect(main).toContain("text('review-message', value);");
+ expect(main).toContain("onStatus:value=>{draftStatus=value;renderDraftState();}");expect(main).toContain('rigAct.renderDraftState(recordSubmission);');expect(composition).toContain('actBar.setSaveState(');for(const id of ['review-draft-state','draft-state'])expect(main+composition).not.toMatch(new RegExp(`text\\('${id}'|el\\('${id}'\\)\\.(title|textContent)`));expect(main).toContain("text('review-message', value);");
  for(const gone of ["button('export')","button('export-markdown')","select('review-status')","button('save')"])expect(main).not.toContain(gone);
- const answer=main.slice(main.indexOf('function renderAnswerControls('),main.indexOf('/** Navigation alone crosses'));
+ const answer=between(composition,'function renderAnswerControls(','function renderDraftState(');
  expect(answer).toContain('sendComments.hidden=');
- expect(main).toContain("el('review-draft-recovery').after(sendComments)");
+ expect(main).toContain("mountRigActControls(rigInspector.act,el('review-draft-recovery'))");
+ expect(composition).toContain('recovery.after(sendComments)');
 });
 test('Stage 1 Parts has no hidden verdict handler or verdict route',async()=>{
  const source=await mainSource();
@@ -649,12 +650,27 @@ test('#678 rig caller regions preserve the legacy shell DOM, labels, drawers and
  }finally{setLinkLanguage(link);setLanguagePreference(preference);}
 });
 
+// Execute the shared act with a controlled clock and text sink for the EN/KO headline probes.
+async function bindHeadlineProbe(askHeadline:object,seams:object,options:{waiting?:boolean;commentHost?:()=>boolean;refreshDraftState?:()=>void}={}){
+ const source=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
+ const declaration='export function bindRigAct(',last='renderAnswerControls,renderDraftState};\n}';
+ const start=source.indexOf(declaration),end=source.indexOf(last,start);
+ if(start<0||end<=start)throw new Error('RIG_ACT_HEADLINE_SOURCE_ANCHOR');
+ const script=new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(start+'export '.length,end+last.length));
+ const bind=new Function('seams',`with(seams){${script};return bindRigAct;}`)({t,setSourceAttribute(){},...seams});
+ const state={firstPublicationPrompt:!!options.waiting,pendingAnswers:[],askSentence:'',jobProgress:null};
+ const rigInspector={act:{hidden:true},syncActRow(){},comments:{panel:{querySelector:()=>null}}};
+ const act=bind(rigInspector,{askHeadline},{
+  state,host:()=>null,notice:{classList:{contains:()=>false}},suspended:()=>false,disposed:()=>false,
+  commentHost:options.commentHost??(()=>false),refreshDraftState:options.refreshDraftState??(()=>{}),
+ }) as {renderPendingSubjects(subjects:readonly {kind:string;stage?:string;checkpointId?:string}[]):void;setJobProgress(value:{seq:number;phase:string;at:string;text:string;generation:number;step:{i:number;n:number}}|null):void};
+ return {act,state};
+}
+
 test('#1232 historical verdict subjects leave the existing comment headline in EN/KO',async()=>{
- const source=await mainSource(),start=source.indexOf('function renderPendingSubjects('),end=source.indexOf('function renderAnswerControls(',start);
  const raw={text:'',hidden:false,removeAttribute(){}};
  let statusRefreshes=0,commenting=false;
- const inspector={comments:{panel:{querySelector:()=>null}}};
- const render=new Function('askHeadline','setSourceText','renderDraftState','t','setSourceAttribute','commentHost','rigInspector','let pendingAnswers=[],firstPublicationPrompt=false,partsSubject=null,host=null,askSentence="",jobProgress=null,progressTimer;'+new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(start,end))+';return renderPendingSubjects;')(raw,(_:unknown,text:string)=>{raw.text=text;},()=>{statusRefreshes++;},t,()=>{},()=>commenting,inspector);
+ const {act:{renderPendingSubjects:render}}=await bindHeadlineProbe(raw,{setSourceText(_:unknown,text:string){raw.text=text;}},{commentHost:()=>commenting,refreshDraftState:()=>{statusRefreshes++;}});
  render([]);expect(raw.hidden).toBe(false);expect(t(raw.text,undefined,'en')).toBe('Nothing is waiting for your answer.');expect(t(raw.text,undefined,'ko')).toBe('답변을 기다리는 요청이 없어요.');
  commenting=true;
  const headline="We're looking at the work together. Leave your thoughts as comments.";
@@ -679,19 +695,16 @@ test('#743 workspace owns detached portal lookup, settles redocking, and dispose
 });
 
 test('#904 waiting prompt never guesses a rig subject for model-free record and interview publications',async()=>{
- const source=await mainSource(),start=source.indexOf('function renderPendingSubjects('),end=source.indexOf('function renderAnswerControls(',start);
  for(const subject of [{kind:'interview-picks'},{kind:'checkpoint'},{kind:'signoff'}]){
-  const raw={hidden:true,text:'',removeAttribute(){}};const scope={askHeadline:raw,firstPublicationPrompt:true,pendingAnswers:[],partsSubject:null,host:null,t,askSentence:'',jobProgress:null,progressTimer:undefined,
-   setSourceText:(_:unknown,value:string)=>{raw.text=value;},setSourceAttribute(){},renderDraftState(){}};
-  const render=new Function('scope',`with(scope){${new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(start,end))};return renderPendingSubjects;}`)(scope);
+  const raw={hidden:true,text:'',removeAttribute(){}};
+  const {act:{renderPendingSubjects:render},state}=await bindHeadlineProbe(raw,{setSourceText(_:unknown,value:string){raw.text=value;}},{waiting:true});
   render([]);expect(t(raw.text,undefined,'en')).toBe(enCatalog['job.waiting']);expect(t(raw.text,undefined,'ko')).toBe(koCatalog['job.waiting']);
-  render([subject]);expect(raw.text).not.toBe('Check the rig and motion.');expect(scope.firstPublicationPrompt).toBe(false);
+  render([subject]);expect(raw.text).not.toBe('Check the rig and motion.');expect(state.firstPublicationPrompt).toBe(false);
   render([]);expect(raw.text).toBe('Nothing is waiting for your answer.');
  }
 });
 
 for(const language of ['en','ko'] as const)test('#987 ticks the current age through a historical verdict ask and stops when progress clears ('+language+')',async()=>{
- const source=await mainSource(),start=source.indexOf('function renderPendingSubjects('),end=source.indexOf('function renderAnswerControls(',start);
  const catalog=language==='ko'?koCatalog:enCatalog;
  const at='2026-11-20T00:00:00.000Z',text='Check the parts.';
  let now=Date.parse(at),activeTick:(()=>void)|undefined;
@@ -701,16 +714,13 @@ for(const language of ['en','ko'] as const)test('#987 ticks the current age thro
  const headline={hidden:true,
   setAttribute(key:string,value:string){attributes.set(key,value);},removeAttribute(key:string){attributes.delete(key);},
   replaceChildren(...value:TextPart[]){parts=value;}};
- const scope={askHeadline:headline,askSentence:'',partsSubject:null,host:null,firstPublicationPrompt:false,pendingAnswers:[],jobProgress:null,
-  progressTimer:undefined,suspended:false,disposed:false,
-  rigInspector:{act:{hidden:true},syncActRow(){}},
-  el:()=>({classList:{contains:()=>false}}),
+ const seams={
   Date:{parse:Date.parse,now:()=>now},
   document:{createTextNode:(data:string)=>({data}),createElement:()=>({style:{},textContent:''})},
   setInterval(tick:()=>void){activeTick=tick;return 1;},clearInterval(){activeTick=undefined;},
   t:(key:string,values?:readonly (string|number)[],lang=language)=>t(key,values,lang),
-  setSourceText(_:unknown,value:string){parts=[t(value,undefined,language)];},setSourceAttribute(_:unknown,key:string,value:string){attributes.set(key,value);},renderDraftState(){}};
- const render=new Function('scope',`with(scope){${new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(start,end))};return {renderPendingSubjects,setJobProgress};}`)(scope);
+  setSourceText(_:unknown,value:string){parts=[t(value,undefined,language)];},setSourceAttribute(_:unknown,key:string,value:string){attributes.set(key,value);}};
+ const {act:render}=await bindHeadlineProbe(headline,seams);
  const read=()=>parts.map(part=>typeof part==='string'?part:part.data??part.textContent).join('');
  render.renderPendingSubjects([]);
  render.setJobProgress({seq:1,phase:'build',at,text,generation:0,step:{i:2,n:3}});

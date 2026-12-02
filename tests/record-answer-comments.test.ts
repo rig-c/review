@@ -4,6 +4,8 @@
  * without a browser. */
 import {expect, test} from 'bun:test';
 import {projectComments} from '../src/stage-comment.ts';
+import {bindRigAct} from '../web/inspector-blocks.ts';
+import {rigActBindingSource} from './helpers/rig-act-binding.ts';
 
 type Row = {id: string; summary: string};
 type Page = {
@@ -20,7 +22,7 @@ const slice = (start: string, end: string) => {
 const javascript = new Bun.Transpiler({loader: 'ts'}).transformSync(
   slice('/** #1226: rows sent on their own', 'function renderDraftState(): void {') +
   slice('function renderDraftState(): void {', 'function renderProvenance(') +
-  slice('function recordPictures(', 'function checkpointPairTile('));
+  slice('function recordPictures(', 'function checkpointPairTile(') + rigActBindingSource(source));
 
 /** One page load over a shared localStorage; a second call with the same storage is a reload. */
 function load(storage: Map<string, string>, rows: Row[], restoredAnswer: boolean): Page {
@@ -30,29 +32,31 @@ function load(storage: Map<string, string>, rows: Row[], restoredAnswer: boolean
     record: {}, recordSubmission: () => (submitted ? 'submitted' : undefined), reviewState: () => undefined, verdictAnswered: () => false,
     submitComments: async (feedback: unknown, general: unknown) => {sends.push([feedback, general]); return 'job.saved';},
   };
-  const run = new Function('host', 'rows', 'storage', 'projectComments', `
-    const managed = false, disposed = false;
+  const run = new Function('host', 'rows', 'storage', 'projectComments', 'bindRigAct', `
+    const managed = false, disposed = false, paired = false, suspended = false, partsOnly = false, readOnly = null, persistence = null;
     let session = null, saving = false, commentSending = false, dirty = false;
     let commentSendState = null, draftConflict = false, actReadOnly = null, draftStatus = null, pendingStageComment = null;
-    let recordSaveStateShown = false, recordAnswered = false, sentAloneCache = null, answerInFlightRows = [];
+    let recordAnswered = false, sentAloneCache = null, answerInFlightRows = [];
+    const rigActState = {pendingAnswers: [], recordSaveStateShown: false};
     const rowStoreCache = new Map(), answeredRecordRows = new Map(), submittedDirectionComments = new Set();
     const recordComments = rows.slice();
     const localStorage = {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)};
-    const sendComments = {disabled: false, hidden: false, onclick: null};
-    const rigInspector = {actBar: {setSaveState() {}}};
+    const sendComments = {disabled: false, hidden: false, onclick: null, classList: {toggle() {}}};
+    const rigActControls = {sendComments, rigAsk: {hidden: true}};
+    const rigInspector = {act: {}, syncActRow() {}, actBar: {setSaveState() {}}};
     const commentBinding = () => ({publicationId: 'publication-1', sourceHash: 'source-1'});
     const commentHost = () => true, isSubmittedFeedback = () => false, liveIssueCount = () => 0;
     const comments = {hasPendingComment: () => false, refresh() {}};
     const message = () => {}, jobSubmissionRefusal = error => ({text: String(error), title: ''});
     const el = () => ({classList: {contains: () => false}}), sourceTextContent = () => '';
     const partsIssueComments = () => [], feedbackItemComments = () => [];
-    function renderAnswerControls() {} function updateSavedState() {} function renderProposals() {}
+    function updateSavedState() {} function renderProposals() {}
     ${javascript}
     return {unsent: () => unsentComments().general.map(row => row.id), add: row => recordComments.push(row),
       render: () => renderDraftState(), click: () => sendComments.onclick(),
       answerWords: () => recordCommentWords()};
   `);
-  const page = run(host, rows, storage, projectComments) as Omit<Page, 'sends' | 'answerSaved'>;
+  const page = run(host, rows, storage, projectComments, bindRigAct) as Omit<Page, 'sends' | 'answerSaved'>;
   return {sends, ...page, answerSaved: () => {submitted = true; page.render();}};
 }
 
