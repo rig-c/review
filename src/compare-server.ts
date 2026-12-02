@@ -11,17 +11,14 @@ import { assertReviewUnchanged, serveReference } from './reference.ts';
 import {referenceFrameIndex} from './reference-frame-index.ts';
 import { exportCompareStrip, stripJson } from './strip-export.ts';
 import { readCompareSession, saveCompareSession } from './compare-session.ts';
-import { createRebuilds, RebuildError } from './rebuild.ts';
-import { DENSITY_STRIP_LIMIT } from './density-strip.ts';
+import { createRebuilds } from './rebuild.ts';
 import { createReadings } from './readings-run.ts';
-import { ReadingsError } from './readings.ts';
-import { BONES_CHECK_LIMIT, createBonesCheck } from './bones-check.ts';
+import { createBonesCheck } from './bones-check.ts';
 import { createRequirementsCheck } from './requirements-run.ts';
-import { REQUIREMENTS_LIMIT, RequirementsError } from './requirements.ts';
-import { createEnvironmentCheck, ENVIRONMENT_CHECK_LIMIT, EnvironmentCheckError } from './environment-check.ts';
+import { createEnvironmentCheck } from './environment-check.ts';
 import { createLiveLifecycle, LIVE_PATH, type LiveExitInfo, type LiveLifecycle, type UpgradableServer } from './live-lifecycle.ts';
-import { bodyJson, headers, json, MALFORMED } from './review-route-response.ts';
-import { bindLocalServer } from './server.ts';
+import { bodyJson, headers, json } from './review-route-response.ts';
+import { bindLocalServer, dispatchProducer } from './server.ts';
 
 function serveAsset(req:Request,path:string):Response{
   const file=Bun.file(path),size=file.size;const assetHeaders={...headers,'Content-Security-Policy':"default-src 'none'; script-src 'none'; sandbox",'Content-Type':file.type||'application/octet-stream','Accept-Ranges':'bytes'};
@@ -114,69 +111,16 @@ export async function createCompareRequestContext(p: ComparePackage, options: Co
       const side=sideApi[1] as 'a'|'b',sub=sideApi[2]!,tools=sideTools[side];
       if(req.method==='POST'){
         if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-        if(sub==='/rebuild'){
-          try{const result=await tools.rebuilds.start(await bodyJson(req,64*1024,'REBUILD_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
-          catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
-        }
-        if(sub==='/rebuild/undo'){
-          try{const result=await tools.rebuilds.undo(await bodyJson(req,1024,'REBUILD_BODY_LIMIT: maximum 1 KiB'));return json(result.body,result.status);}
-          catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
-        }
-        if(sub==='/density-strip'){
-          try{const result=await tools.rebuilds.startStrip(await bodyJson(req,DENSITY_STRIP_LIMIT,'DENSITY_STRIP_BODY_LIMIT: maximum 320 KiB'));return json(result.body,result.status);}
-          catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
-        }
-        if(sub==='/density-strip/close'){
-          try{const result=await tools.rebuilds.closeStrip(await bodyJson(req,1024,'DENSITY_STRIP_BODY_LIMIT: maximum 1 KiB'));return json(result.body,result.status);}
-          catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
-        }
-        if(sub==='/bones-check'){
-          try{return json(await tools.bonesCheck.run(await bodyJson(req,BONES_CHECK_LIMIT,'BONES_CHECK_BODY_LIMIT: maximum 64 KiB')));}
-          catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message},MALFORMED.has(e.code)?400:200);throw e;}
-        }
-        if(sub==='/requirements'){
-          try{const result=await tools.requirements.start(await bodyJson(req,REQUIREMENTS_LIMIT,'REQUIREMENTS_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
-          catch(e){if(e instanceof RequirementsError)return json({status:'refused',error:e.message},e.code==='REQUIREMENTS_REQUEST_INVALID'?400:200);throw e;}
-        }
-        if(sub==='/environment-check'){
-          try{const result=await tools.environmentCheck.start(await bodyJson(req,ENVIRONMENT_CHECK_LIMIT,'ENVIRONMENT_CHECK_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
-          catch(e){if(e instanceof EnvironmentCheckError)return json({status:'refused',error:e.message},e.code==='ENVIRONMENT_CHECK_REQUEST_INVALID'?400:200);throw e;}
-        }
-        if(sub==='/readings'){
-          try{const result=await tools.readings.start(await bodyJson(req,64*1024,'READINGS_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
-          catch(e){if(e instanceof ReadingsError)return json({status:'refused',error:e.message},e.code==='READINGS_REQUEST_INVALID'?400:200);throw e;}
-        }
-        return json({error:'Not found'},404);
-      }
-      if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Method not allowed'},405);
-      if(sub==='/rebuild')return json(await tools.rebuilds.describe());
-      if(sub==='/rebuild/history')return json(await tools.rebuilds.history());
-      if(sub==='/density-strip')return json({strip:tools.rebuilds.readStrip()});
-      const stripStatus=/^\/density-strip\/([a-f0-9]{64})(?:\/([a-f0-9]{64}))?$/.exec(sub);
-      if(stripStatus){try{return json(stripStatus[2]?tools.rebuilds.stripJob(stripStatus[1]!,stripStatus[2]):tools.rebuilds.readStrip(stripStatus[1]!));}catch(e){if(e instanceof RebuildError)return json({error:e.message},404);throw e;}}
-      const rebuildStatus=/^\/rebuild\/([a-f0-9]{64})$/.exec(sub);
-      if(rebuildStatus){try{return json(tools.rebuilds.read(rebuildStatus[1]!));}catch(e){if(e instanceof RebuildError)return json({error:e.message},404);throw e;}}
-      if(sub==='/requirements')return json(await tools.requirements.describe());
-      const requirementsStatus=/^\/requirements\/([a-f0-9]{64})$/.exec(sub);
-      if(requirementsStatus){try{return json(tools.requirements.read(requirementsStatus[1]!));}catch(e){if(e instanceof RequirementsError)return json({error:e.message},404);throw e;}}
-      const environmentCheckStatus=/^\/environment-check\/([a-f0-9]{64})$/.exec(sub);
-      if(environmentCheckStatus){try{return json(tools.environmentCheck.read(environmentCheckStatus[1]!));}catch(e){if(e instanceof EnvironmentCheckError)return json({error:e.message},404);throw e;}}
-      const readingsStatus=/^\/readings\/([a-f0-9]{64})$/.exec(sub);
-      if(readingsStatus){try{return json(tools.readings.read(readingsStatus[1]!));}catch(e){if(e instanceof ReadingsError)return json({error:e.message},404);throw e;}}
-      return json({error:'Not found'},404);
+      }else if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Method not allowed'},405);
+      const producer=dispatchProducer(req,'/api'+sub,tools);
+      return producer?await producer:json({error:'Not found'},404);
     }
     if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Method not allowed'},405);
-    const compareRebuildFile=/^\/compare-rebuild\/(a|b)\/([a-f0-9]{64})\/(.+)$/.exec(url.pathname);
-    if(compareRebuildFile){
-      const side=compareRebuildFile[1] as 'a'|'b';
-      let full:string;try{full=await sideTools[side].rebuilds.file(compareRebuildFile[2]!,decodeURIComponent(compareRebuildFile[3]!));}catch(e){return json({error:e instanceof Error?e.message:'Not found'},404);}
-      const file=Bun.file(full);return new Response(req.method==='HEAD'?null:file,{headers:{...headers,'Content-Security-Policy':"default-src 'none'; script-src 'none'; sandbox",'Content-Type':file.type||'application/octet-stream','Content-Length':String(file.size)}});
-    }
-    const compareStripFile=/^\/compare-density-strip\/(a|b)\/([a-f0-9]{64})\/([a-f0-9]{64})\/(.+)$/.exec(url.pathname);
-    if(compareStripFile){
-      const side=compareStripFile[1] as 'a'|'b';
-      let full:string;try{full=await sideTools[side].rebuilds.stripFile(compareStripFile[2]!,compareStripFile[3]!,decodeURIComponent(compareStripFile[4]!));}catch(e){return json({error:e instanceof Error?e.message:'Not found'},404);}
-      const file=Bun.file(full);return new Response(req.method==='HEAD'?null:file,{headers:{...headers,'Content-Security-Policy':"default-src 'none'; script-src 'none'; sandbox",'Content-Type':file.type||'application/octet-stream','Content-Length':String(file.size)}});
+    const sideScratch=/^\/compare-(rebuild|density-strip)\/(a|b)(\/.+)$/.exec(url.pathname);
+    if(sideScratch){
+      const [,family,side,suffix]=sideScratch;
+      const producer=dispatchProducer(req,'/'+family+suffix,sideTools[side as 'a'|'b']);
+      if(producer)return await producer;
     }
     if(url.pathname==='/api/compare/reference-frames'){if(url.search)return json({error:'Reference frame index accepts no parameters'},400);await assertCompareUnchanged(p);await safeCompareReference(p);return json(await frames());}
     if(url.pathname==='/api/compare'){await assertCompareUnchanged(p);return json(p.response);}

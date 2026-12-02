@@ -52,6 +52,92 @@ export interface ReviewRequestContextOptions extends ReviewServerOptions {
   stopServer?: () => void | Promise<void>;
 }
 
+type ProducerTools = {
+  rebuilds: ReturnType<typeof createRebuilds>;
+  readings: ReturnType<typeof createReadings>;
+  bonesCheck: ReturnType<typeof createBonesCheck>;
+  requirements: ReturnType<typeof createRequirementsCheck>;
+  environmentCheck: ReturnType<typeof createEnvironmentCheck>;
+};
+
+type ProducerPost = (req: Request, tools: ProducerTools) => Promise<Response>;
+const producerPosts: Partial<Record<string, ProducerPost>> = {
+  // Apply · Rebuild (#99 regions, #102 {patch}): typed data, never a path; the server runs the installed producer into scratch.
+  async '/api/rebuild'(req, {rebuilds}) {
+    try{const result=await rebuilds.start(await bodyJson(req,64*1024,'REBUILD_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
+    // A refusal is an outcome the page shows verbatim (200), so the managed front passes its text through; only a malformed request is a 400.
+    catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
+  },
+  // #166: undo the last Apply — {from: <the build id on the stage>}; nothing is read from the client but that id.
+  async '/api/rebuild/undo'(req, {rebuilds}) {
+    try{const result=await rebuilds.undo(await bodyJson(req,1024,'REBUILD_BODY_LIMIT: maximum 1 KiB'));return json(result.body,result.status);}
+    catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
+  },
+  // #173: a density strip — 2–5 Mesh-panel patches built side by side, none applied; and closing it (its scratch removed).
+  async '/api/density-strip'(req, {rebuilds}) {
+    try{const result=await rebuilds.startStrip(await bodyJson(req,DENSITY_STRIP_LIMIT,'DENSITY_STRIP_BODY_LIMIT: maximum 320 KiB'));return json(result.body,result.status);}
+    catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
+  },
+  async '/api/density-strip/close'(req, {rebuilds}) {
+    try{const result=await rebuilds.closeStrip(await bodyJson(req,1024,'DENSITY_STRIP_BODY_LIMIT: maximum 1 KiB'));return json(result.body,result.status);}
+    catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
+  },
+  async '/api/bones-check'(req, {bonesCheck}) {
+    try{return json(await bonesCheck.run(await bodyJson(req,BONES_CHECK_LIMIT,'BONES_CHECK_BODY_LIMIT: maximum 64 KiB')));}
+    catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message},MALFORMED.has(e.code)?400:200);throw e;}
+  },
+  async '/api/requirements'(req, {requirements}) {
+    try{const result=await requirements.start(await bodyJson(req,REQUIREMENTS_LIMIT,'REQUIREMENTS_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
+    catch(e){if(e instanceof RequirementsError)return json({status:'refused',error:e.message},e.code==='REQUIREMENTS_REQUEST_INVALID'?400:200);throw e;}
+  },
+  async '/api/environment-check'(req, {environmentCheck}) {
+    try{const result=await environmentCheck.start(await bodyJson(req,ENVIRONMENT_CHECK_LIMIT,'ENVIRONMENT_CHECK_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
+    catch(e){if(e instanceof EnvironmentCheckError)return json({status:'refused',error:e.message},e.code==='ENVIRONMENT_CHECK_REQUEST_INVALID'?400:200);throw e;}
+  },
+  async '/api/readings'(req, {readings}) {
+    try{const result=await readings.start(await bodyJson(req,64*1024,'READINGS_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
+    catch(e){if(e instanceof ReadingsError)return json({status:'refused',error:e.message},e.code==='READINGS_REQUEST_INVALID'?400:200);throw e;}
+  },
+};
+
+async function serveProducerScratch(req: Request, lookup: () => Promise<string>) {
+  let full:string;
+  try{full=await lookup();}catch(e){return json({error:e instanceof Error?e.message:'Not found'},404);}
+  const file=Bun.file(full);return new Response(req.method==='HEAD'?null:file,{headers:{...headers,'Content-Security-Policy':"default-src 'none'; script-src 'none'; sandbox",'Content-Type':file.type||'application/octet-stream','Content-Length':String(file.size)}});
+}
+
+/** Dispatch a canonical producer path with the original request and the caller's selected tools.
+ * If supplied, refusePost runs only for a matched mutation. */
+export function dispatchProducer(
+  req: Request, path: string, tools: ProducerTools, refusePost?: () => Response | undefined,
+): Response | Promise<Response> | undefined {
+  if(req.method==='POST'){
+    const post=producerPosts[path];
+    if(post)return refusePost?.()??post(req,tools);
+    return;
+  }
+  if(req.method!=='GET'&&req.method!=='HEAD')return;
+  const {rebuilds,requirements,environmentCheck,readings}=tools;
+  if(path==='/api/rebuild')return rebuilds.describe().then(data=>json(data));
+  if(path==='/api/rebuild/history')return rebuilds.history().then(data=>json(data));
+  if(path==='/api/density-strip')return json({strip:rebuilds.readStrip()});
+  const stripStatus=/^\/api\/density-strip\/([a-f0-9]{64})(?:\/([a-f0-9]{64}))?$/.exec(path);
+  if(stripStatus){try{return json(stripStatus[2]?rebuilds.stripJob(stripStatus[1]!,stripStatus[2]):rebuilds.readStrip(stripStatus[1]!));}catch(e){if(e instanceof RebuildError)return json({error:e.message},404);throw e;}}
+  const stripFile=/^\/density-strip\/([a-f0-9]{64})\/([a-f0-9]{64})\/(.+)$/.exec(path);
+  if(stripFile)return serveProducerScratch(req,()=>rebuilds.stripFile(stripFile[1]!,stripFile[2]!,decodeURIComponent(stripFile[3]!)));
+  const rebuildStatus=/^\/api\/rebuild\/([a-f0-9]{64})$/.exec(path);
+  if(rebuildStatus){try{return json(rebuilds.read(rebuildStatus[1]!));}catch(e){if(e instanceof RebuildError)return json({error:e.message},404);throw e;}}
+  if(path==='/api/requirements')return requirements.describe().then(data=>json(data));
+  const requirementsStatus=/^\/api\/requirements\/([a-f0-9]{64})$/.exec(path);
+  if(requirementsStatus){try{return json(requirements.read(requirementsStatus[1]!));}catch(e){if(e instanceof RequirementsError)return json({error:e.message},404);throw e;}}
+  const environmentCheckStatus=/^\/api\/environment-check\/([a-f0-9]{64})$/.exec(path);
+  if(environmentCheckStatus){try{return json(environmentCheck.read(environmentCheckStatus[1]!));}catch(e){if(e instanceof EnvironmentCheckError)return json({error:e.message},404);throw e;}}
+  const readingsStatus=/^\/api\/readings\/([a-f0-9]{64})$/.exec(path);
+  if(readingsStatus){try{return json(readings.read(readingsStatus[1]!));}catch(e){if(e instanceof ReadingsError)return json({error:e.message},404);throw e;}}
+  const rebuildFile=/^\/rebuild\/([a-f0-9]{64})\/(.+)$/.exec(path);
+  if(rebuildFile)return serveProducerScratch(req,()=>rebuilds.file(rebuildFile[1]!,decodeURIComponent(rebuildFile[2]!)));
+}
+
 /** Package-scoped routes without a listener. An injected lifecycle belongs to its caller. */
 export async function createReviewRequestContext(p: ReviewPackage | null, options: ReviewRequestContextOptions = {}) {
   const joined = options.joined;
@@ -126,7 +212,7 @@ export async function createReviewRequestContext(p: ReviewPackage | null, option
       }
       return /^\/api\/(?:session|stage-parts|rebuild|density-strip|bones-check|requirements|environment-check|readings|strip|control)(?:\/|$)/.test(path)?json({error:'MODEL_UNAVAILABLE'},409):json({error:'Not found'},404);
     }
-    const {rebuilds,stageParts,readings,bonesCheck,requirements,environmentCheck,control}=services!;
+    const {rebuilds,stageParts,control}=services!;
     if (joined && /^\/api\/stage-parts(?:\/|$)/.test(path)) {
       try {await joined.assertCurrent();}
       catch {return json({error:interviewStale},409);}
@@ -144,49 +230,10 @@ export async function createReviewRequestContext(p: ReviewPackage | null, option
         }));
       }
 
-    // Apply · Rebuild (#99 regions, #102 {patch}): typed data, never a path; the server runs the installed producer into scratch.
-    if(req.method==='POST'&&url.pathname==='/api/rebuild'){
-      if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-      try{const result=await rebuilds.start(await bodyJson(req,64*1024,'REBUILD_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
-      // A refusal is an outcome the page shows verbatim (200), so the managed front passes its text through; only a malformed request is a 400.
-      catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
-    }
-    // #166: undo the last Apply — {from: <the build id on the stage>}; nothing is read from the client but that id.
-    if(req.method==='POST'&&url.pathname==='/api/rebuild/undo'){
-      if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-      try{const result=await rebuilds.undo(await bodyJson(req,1024,'REBUILD_BODY_LIMIT: maximum 1 KiB'));return json(result.body,result.status);}
-      catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
-    }
-    // #173: a density strip — 2–5 Mesh-panel patches built side by side, none applied; and closing it (its scratch removed).
-    if(req.method==='POST'&&url.pathname==='/api/density-strip'){
-      if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-      try{const result=await rebuilds.startStrip(await bodyJson(req,DENSITY_STRIP_LIMIT,'DENSITY_STRIP_BODY_LIMIT: maximum 320 KiB'));return json(result.body,result.status);}
-      catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
-    }
-    if(req.method==='POST'&&url.pathname==='/api/density-strip/close'){
-      if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-      try{const result=await rebuilds.closeStrip(await bodyJson(req,1024,'DENSITY_STRIP_BODY_LIMIT: maximum 1 KiB'));return json(result.body,result.status);}
-      catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message,producerLine:null},MALFORMED.has(e.code)?400:200);throw e;}
-    }
-    if(req.method==='POST'&&url.pathname==='/api/bones-check'){
-      if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-      try{return json(await bonesCheck.run(await bodyJson(req,BONES_CHECK_LIMIT,'BONES_CHECK_BODY_LIMIT: maximum 64 KiB')));}
-      catch(e){if(e instanceof RebuildError)return json({status:'refused',error:e.message},MALFORMED.has(e.code)?400:200);throw e;}
-    }
-    if(req.method==='POST'&&url.pathname==='/api/requirements'){
-      if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-      try{const result=await requirements.start(await bodyJson(req,REQUIREMENTS_LIMIT,'REQUIREMENTS_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
-      catch(e){if(e instanceof RequirementsError)return json({status:'refused',error:e.message},e.code==='REQUIREMENTS_REQUEST_INVALID'?400:200);throw e;}
-    }
-    if(req.method==='POST'&&url.pathname==='/api/environment-check'){
-      if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-      try{const result=await environmentCheck.start(await bodyJson(req,ENVIRONMENT_CHECK_LIMIT,'ENVIRONMENT_CHECK_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
-      catch(e){if(e instanceof EnvironmentCheckError)return json({status:'refused',error:e.message},e.code==='ENVIRONMENT_CHECK_REQUEST_INVALID'?400:200);throw e;}
-    }
-    if(req.method==='POST'&&url.pathname==='/api/readings'){
-      if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-      try{const result=await readings.start(await bodyJson(req,64*1024,'READINGS_BODY_LIMIT: maximum 64 KiB'));return json(result.body,result.status);}
-      catch(e){if(e instanceof ReadingsError)return json({status:'refused',error:e.message},e.code==='READINGS_REQUEST_INVALID'?400:200);throw e;}
+    if(req.method==='POST'){
+      const producer=dispatchProducer(req,path,services!,()=>req.headers.get('origin')!==origin
+        ?json({error:'Same-origin Origin required'},403):undefined);
+      if(producer)return await producer;
     }
     if(req.method==='POST'&&url.pathname==='/api/strip'){
       if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
@@ -196,30 +243,8 @@ export async function createReviewRequestContext(p: ReviewPackage | null, option
       if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Method not allowed'},405);
       if(url.pathname==='/api/review'){await unchanged();return json({manifest:p.manifest,...(p.scene?{scene:p.scene}:{}),...(p.direction?{direction:p.direction}:{}),...(p.setsHash?{setsHash:p.setsHash}:{}),initialAnimation:options.initialAnimation??null,sourceHash:p.sourceHash,reviewedSource:p.reviewedSource,...(referenceBinding(p)?{referenceBinding:referenceBinding(p),explicitReference:{...referenceBinding(p)!.reference,url:'/review-reference'}}:{}),...(p.sourcePainting?{sourcePainting:{...p.sourcePainting,url:'/review-painting'}}:{}),referenceHashes:{...p.referenceHashes,...(referenceBinding(p)?{[referenceBinding(p)!.reference.id]:referenceBinding(p)!.reference.sha256}:{})},report:p.report,feedbackCatalog:p.feedbackCatalog,assetsBase:'/assets/',capabilities:{...(joined?.available?{interview:true}:{}),...(joined?.draft?{preRig:true}:{}),playback:!!p.manifest.model,modeling:false,motion:false,feedback:!joined?.draft,audio:true}});}
       if(url.pathname==='/api/session'){await unchanged();return json(await readSession(p,options.stateDir));}
-      if(url.pathname==='/api/rebuild')return json(await rebuilds.describe());
-      if(url.pathname==='/api/rebuild/history')return json(await rebuilds.history());
-      if(url.pathname==='/api/density-strip')return json({strip:rebuilds.readStrip()});
-      const stripStatus=/^\/api\/density-strip\/([a-f0-9]{64})(?:\/([a-f0-9]{64}))?$/.exec(url.pathname);
-      if(stripStatus){try{return json(stripStatus[2]?rebuilds.stripJob(stripStatus[1]!,stripStatus[2]):rebuilds.readStrip(stripStatus[1]!));}catch(e){if(e instanceof RebuildError)return json({error:e.message},404);throw e;}}
-      const stripFile=/^\/density-strip\/([a-f0-9]{64})\/([a-f0-9]{64})\/(.+)$/.exec(url.pathname);
-      if(stripFile){
-        let full:string;try{full=await rebuilds.stripFile(stripFile[1]!,stripFile[2]!,decodeURIComponent(stripFile[3]!));}catch(e){return json({error:e instanceof Error?e.message:'Not found'},404);}
-        const file=Bun.file(full);return new Response(req.method==='HEAD'?null:file,{headers:{...headers,'Content-Security-Policy':"default-src 'none'; script-src 'none'; sandbox",'Content-Type':file.type||'application/octet-stream','Content-Length':String(file.size)}});
-      }
-      const rebuildStatus=/^\/api\/rebuild\/([a-f0-9]{64})$/.exec(url.pathname);
-      if(rebuildStatus){try{return json(rebuilds.read(rebuildStatus[1]!));}catch(e){if(e instanceof RebuildError)return json({error:e.message},404);throw e;}}
-      if(url.pathname==='/api/requirements')return json(await requirements.describe());
-      const requirementsStatus=/^\/api\/requirements\/([a-f0-9]{64})$/.exec(url.pathname);
-      if(requirementsStatus){try{return json(requirements.read(requirementsStatus[1]!));}catch(e){if(e instanceof RequirementsError)return json({error:e.message},404);throw e;}}
-      const environmentCheckStatus=/^\/api\/environment-check\/([a-f0-9]{64})$/.exec(url.pathname);
-      if(environmentCheckStatus){try{return json(environmentCheck.read(environmentCheckStatus[1]!));}catch(e){if(e instanceof EnvironmentCheckError)return json({error:e.message},404);throw e;}}
-      const readingsStatus=/^\/api\/readings\/([a-f0-9]{64})$/.exec(url.pathname);
-      if(readingsStatus){try{return json(readings.read(readingsStatus[1]!));}catch(e){if(e instanceof ReadingsError)return json({error:e.message},404);throw e;}}
-      const rebuildFile=/^\/rebuild\/([a-f0-9]{64})\/(.+)$/.exec(url.pathname);
-      if(rebuildFile){
-        let full:string;try{full=await rebuilds.file(rebuildFile[1]!,decodeURIComponent(rebuildFile[2]!));}catch(e){return json({error:e instanceof Error?e.message:'Not found'},404);}
-        const file=Bun.file(full);return new Response(req.method==='HEAD'?null:file,{headers:{...headers,'Content-Security-Policy':"default-src 'none'; script-src 'none'; sandbox",'Content-Type':file.type||'application/octet-stream','Content-Length':String(file.size)}});
-      }
+      const producer=dispatchProducer(req,path,services!);
+      if(producer)return await producer;
       if(url.pathname==='/review-reference')return await serveReference(req,await safeSelectedReference(p),referenceBinding(p)!.reference.sha256,headers);
       // #329: the handoff's source painting sits outside the package, so it is served by its pinned hash at one fixed route.
       if(url.pathname==='/review-painting'&&p.sourcePainting&&p.handoff?.source)return await serveReference(req,p.handoff.source,p.sourcePainting.sha256,headers);
