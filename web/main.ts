@@ -4202,8 +4202,8 @@ function pairSideData(side:CompareSide):ReviewResponse {
 }
 function movePairHandles():void {
  const viewport=el('rig-viewport');
- for(const id of ['idle-handles','rig-fields-stage']) {
-  const node=document.getElementById(id);
+ for(const selector of ['#idle-handles','#rig-fields-stage','.animation-stage-picks']) {
+  const node=screenRoot.querySelector(selector);
   if(node&&node.parentElement!==viewport)viewport.append(node);
  }
 }
