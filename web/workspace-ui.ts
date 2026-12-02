@@ -107,6 +107,8 @@ export interface WorkspaceRegions {
  rightPending?:()=>boolean;
  /** False while no subject has mounted its blocks (a job waiting for its first publication): the frame keeps its bottom heading so it does not jump (#904). */
  bottomBound?:()=>boolean;
+ /** Some modes have bottom controls without a tab strip. */
+ bottomHasControls?:()=>boolean;
 }
 const pixels=(value:string)=>parseFloat(value)||0;
 const blockBorders=(style:CSSStyleDeclaration)=>pixels(style.borderTopWidth)+pixels(style.borderBottomWidth);
@@ -183,7 +185,7 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
  // A bottom panel with no view-controller block collapses to nothing; the stage takes the height.
  const controls=(node:HTMLElement):boolean=>[...node.children].some(child=>{const item=child as HTMLElement;if(item.hidden)return false;
   return item.tagName==='BUTTON'&&(item.dataset.blockTarget!==undefined||item.dataset.inspector!==undefined)&&!(item as HTMLButtonElement).disabled||controls(item);});
- const bottomEmpty=()=>!!bottom&&regions?.bottomBound?.()!==false&&!controls(bottom.strip);
+ const bottomEmpty=()=>!!bottom&&regions?.bottomBound?.()!==false&&!regions?.bottomHasControls?.()&&!controls(bottom.strip);
  for(const panel of present){
   const handle=document.createElement('div');handle.className='workspace-separator workspace-'+panel+(sides[panel]?' workspace-side-'+sides[panel]:'');handles[panel]=handle;
   if(sides[panel]==='left')node(panel).after(handle);else if(sides[panel]==='right')node(panel).before(handle);else inspector!.before(handle);

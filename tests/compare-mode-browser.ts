@@ -650,6 +650,10 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       }));
 
       const controls = [...document.querySelectorAll('.zoom-controls :is(#zoom-in,#zoom-out,#fit,#native-one,#view-menu,#zoom-value)')].map(n => n.id);
+      const originalSend = document.getElementById('send-comments');
+      const originalState = document.querySelector('header.topbar #dirty');
+      const syncStatus = document.querySelector('#inspector-compare #sync-status');
+      const timingDetails = syncStatus?.closest('details');
 
       const initialMode = {
         comparePressed: document.querySelector('.mode-switch [data-mode="compare"]')?.getAttribute('aria-pressed'),
@@ -657,8 +661,13 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         visibleFooters: [...document.querySelectorAll('footer,.pane-foot,.stage-footer')].filter(node => node.getClientRects().length).length,
         compareBlocks: ['provenance-full','trace','strip-panel','feedback-list'].every(id => document.getElementById(id)?.closest('#inspector-compare')),
         exportsBesideSend: ['export-json','export-markdown'].every(id =>
-          document.getElementById(id)?.parentElement === document.getElementById('submit')?.parentElement &&
+          document.getElementById(id)?.parentElement === originalSend?.parentElement &&
           document.getElementById(id)?.closest('#workspace-act-row')),
+        headerState: originalState?.textContent.trim(),
+        timingSummaryCollapsed: !!timingDetails && !timingDetails.open &&
+          !!timingDetails.querySelector(':scope > summary')?.textContent.trim() &&
+          !!syncStatus.textContent.trim() && !syncStatus.checkVisibility() &&
+          !!timingDetails.querySelector('#trace'),
         copyInView: !!document.getElementById('copy-view')?.closest('.view-region'),
         sharedCommentCount: document.querySelectorAll('.workspace-main-toolbar #stage-comment').length,
         paneLabels: ['a', 'b'].map(side => document.getElementById(side + '-label').textContent),
@@ -684,6 +693,16 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         const pressedPart = document.querySelector('[data-part-list] button[aria-pressed="true"]');
         return {
           mode: m,
+          actualMode: document.querySelector('header .mode-switch [aria-pressed="true"]')?.dataset.mode,
+          sendCount: document.querySelectorAll('#send-comments').length,
+          retiredSendCount: document.querySelectorAll('[id="submit"]').length,
+          sameSend: !!originalSend && originalSend === document.getElementById('send-comments'),
+          sendVisibleInActRow: !!originalSend?.closest('#workspace-act-row') && originalSend.checkVisibility(),
+          sameHeaderState: !!originalState && originalState === document.querySelector('header.topbar #dirty'),
+          headerStateCount: document.querySelectorAll('#dirty').length,
+          headerStateVisible: !!originalState?.checkVisibility(),
+          retiredStateCount: document.querySelectorAll('[id="save-state"]').length,
+          visibleBlockRows: [...document.querySelectorAll('.workspace-bottom-tabs > .block-row')].filter(row => row.checkVisibility()).length,
           playCount:document.querySelectorAll('#play').length,
           playVisible:!document.getElementById('play').hidden&&document.getElementById('play').getBoundingClientRect().width>0,
           playInMainToolbar:!!document.getElementById('play').closest('.workspace-main-toolbar'),
@@ -965,6 +984,8 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         throw Error('COMPARE_RETIRED_CONTROL_PRESENT');
       const historical = await (await fetch(sessionUrl)).json();
       if (historical.status !== 'approved' || historical.feedback.length !== 1) throw Error('COMPARE_HISTORICAL_STATUS_FIXTURE');
+      if (!originalState.classList.contains('dirty') || originalState.textContent.trim() !== 'Unsubmitted changes')
+        throw Error('COMPARE_HEADER_STATE_NOT_DIRTY');
       const originalFetch = window.fetch;
       let submission, stripRequest, stripResponse;
       window.fetch = function(input, init) {
@@ -989,16 +1010,19 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
           throw Error('COMPARE_COMMENT_BATCH_STRIP ' + JSON.stringify({ stripRequest, samples }));
         if (JSON.stringify((await (await fetch(sessionUrl)).json()).feedback) !== JSON.stringify(historical.feedback))
           throw Error('COMPARE_COMMENT_STRIP_WROTE_SESSION');
-        document.getElementById('submit').click();
+        document.getElementById('send-comments').click();
       } finally { window.fetch = originalFetch; }
       if (submission?.feedback?.length !== 4 || 'status' in submission) throw Error('COMPARE_SUBMITTED_STATUS');
       let submitted;
       for (let i = 0; i < 100; i++) {
         submitted = await (await fetch(sessionUrl)).json();
-        if (submitted.feedback.length === 4) break;
+        if (submitted.feedback.length === 4 && !originalState.classList.contains('dirty') &&
+            originalState.textContent.trim() === 'Submitted') break;
         await sleep(50);
       }
       const ranged = submitted?.feedback.find(f => f.summary === rangedText);
+      if (originalState.classList.contains('dirty') || originalState.textContent.trim() !== 'Submitted')
+        throw Error('COMPARE_HEADER_STATE_NOT_SUBMITTED');
       if (submitted?.status !== historical.status || JSON.stringify(submitted?.feedback[0]) !== JSON.stringify(historical.feedback[0]))
         throw Error('COMPARE_HISTORICAL_FEEDBACK_LOST');
       if (ranged?.side !== 'b' || ranged.context?.comment?.viewport !== 'b' ||
@@ -1719,9 +1743,11 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
 
     if (compareCheck.modeButtons.map((m: any) => m.text).join(' · ') !== 'Setup · Animate · Compare')
       failures.push(`compare mode switch labels mismatch: ${JSON.stringify(compareCheck.modeButtons)}`);
-    if (compareCheck.initialMode.comparePressed !== 'true' || compareCheck.initialMode.legacyPickerPresent || compareCheck.initialMode.visibleFooters !== 0)
+    if (compareCheck.initialMode.comparePressed !== 'true' || compareCheck.initialMode.legacyPickerPresent ||
+        compareCheck.initialMode.visibleFooters !== 0 || compareCheck.initialMode.headerState !== 'Submitted')
       failures.push(`compare initial mode state mismatch: ${JSON.stringify(compareCheck.initialMode)}`);
-    if (!compareCheck.initialMode.compareBlocks || !compareCheck.initialMode.exportsBesideSend || !compareCheck.initialMode.copyInView || compareCheck.initialMode.sharedCommentCount !== 1)
+    if (!compareCheck.initialMode.compareBlocks || !compareCheck.initialMode.exportsBesideSend ||
+        !compareCheck.initialMode.timingSummaryCollapsed || !compareCheck.initialMode.copyInView || compareCheck.initialMode.sharedCommentCount !== 1)
       failures.push(`shared Compare controls or block placement mismatch: ${JSON.stringify(compareCheck.initialMode)}`);
     if (JSON.stringify(compareCheck.controls) !== JSON.stringify(['zoom-in', 'zoom-out', 'fit', 'native-one', 'view-menu', 'zoom-value']))
       failures.push(`compare zoom controls order mismatch: ${JSON.stringify(compareCheck.controls)}`);
@@ -1733,6 +1759,11 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
         failures.push(`Build ${side.toUpperCase()} pane does not show its title, frame and time: ${JSON.stringify(label)}`);
     }
     for (const step of compareCheck.switches) {
+      if (step.actualMode !== step.mode || step.sendCount !== 1 || step.retiredSendCount !== 0 ||
+          !step.sameSend || !step.sendVisibleInActRow || !step.sameHeaderState || step.headerStateCount !== 1 ||
+          !step.headerStateVisible || step.retiredStateCount !== 0 ||
+          (step.mode === 'compare' && step.visibleBlockRows !== 0))
+        failures.push(`mode switch ${step.mode} Compare shell mismatch: ${JSON.stringify(step)}`);
       if (step.playCount !== 1 || !step.playInMainToolbar || step.playVisible !== (step.mode === 'playback'))
         failures.push(`mode switch ${step.mode} play control ownership/visibility mismatch: ${JSON.stringify(step)}`);
       if (step.sentinel !== 'no-reload-1')

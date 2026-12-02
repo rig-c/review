@@ -517,7 +517,7 @@ try {
   stateDir = join(root, 'compare-state'); ownerURL = '';
   const compared = await cli(['open', inputs[0]!, '--compare', inputs[1]!, '--reference', join(inputs[0]!, 'browser-reference.mp4'), '--animation', 'pair-inspect', '--view-only', '--control']);
   ownerURL = new URL(compared.stdout.trim()).href;
-  const compareActSelectors = ['#save-state', '#export-json', '#export-markdown', '#submit'];
+  const compareActSelectors = ['#export-json', '#export-markdown', '#send-comments'];
   await page.evaluate(`window.__comparePriorDocument=document`);
   let compareLoader: string | undefined;
   expectedDeparture=await page.evaluate(`({origin:location.origin,paths:[location.pathname,...[...document.querySelectorAll('.owner-stage>iframe')].map(frame=>new URL(frame.src).pathname)]})`);
@@ -587,7 +587,8 @@ try {
   await inside(0, `(()=>{
     const row=document.querySelector('#workspace-act-row');
     const nodes=${JSON.stringify(compareActSelectors)}.map(selector=>row.querySelector(selector));
-    window.__ownerCompareOriginalActs={row, nodes, handlers:nodes.map(node=>node?.onclick)};
+    const state=document.querySelector('header.topbar #dirty');
+    window.__ownerCompareOriginalActs={row, nodes, state, handlers:nodes.map(node=>node?.onclick)};
   })()`);
   const compareActsIntact = `(()=>{
     const row=document.querySelector('#workspace-act-row'),saved=window.__ownerCompareOriginalActs;
@@ -599,7 +600,10 @@ try {
         node===saved.nodes[index] && node.onclick===saved.handlers[index] && node.getClientRects().length &&
         (node.tagName!=='BUTTON' || typeof node.onclick==='function')))issues.push(selector);
     }
-    const send=row.querySelector('#submit');
+    const state=document.querySelector('header.topbar #dirty');
+    if(!state || state!==saved.state || document.querySelectorAll('#dirty').length!==1 ||
+       row.contains(state) || document.querySelector('[id="save-state"]'))issues.push('header save state');
+    const send=row.querySelector('#send-comments');
     for(const id of ['export-json','export-markdown'])if(row.querySelector('#'+id)?.parentElement!==send?.parentElement)issues.push(id+' beside Send');
     return issues;
   })()`;

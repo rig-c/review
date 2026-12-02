@@ -144,7 +144,7 @@ let partsOnly=host?.subject==='parts'||screenRoot.dataset.reviewScreen==='parts'
 let firstPublicationPrompt=!!host?.waiting;
 const app=el('app');app.innerHTML=rigWorkspaceMarkup+rigFeedbackMarkup;
 if(paired){
- const panel=panelMake('section',{id:'inspector-compare',hidden:true});panel.dataset.inspectorPanel='compare';
+ const panel=panelMake('section',{id:'inspector-compare',hidden:true},panelMake('div',{className:'block-row',hidden:true}));panel.dataset.inspectorPanel='compare';
  app.querySelector('#inspector-playback')!.after(panel);
 }
 /** #1041: the right panel is communication with the AI: the pending question, Comments and (later) record forms.
@@ -201,13 +201,13 @@ if(paired){
  for(const id of ['animation-select','frame-label','frame-number','frame-jump','frame-scrub','package-context','block-tab-report-panel']){
   app.querySelector<HTMLElement>('#'+id)?.setAttribute('hidden','');
  }
- mountPairReview(el('inspector-compare'),act,app.querySelector('.view-region-body')!,el('transport'),app.querySelector('.status-readouts')!,el('strip-panel'));
 }
 const rigAsk=panelMake('button',{className:'workspace-act-ask',id:'workspace-pending-ask',hidden:true});rigAsk.type='button';
 const askHeadline=panelMake('span',{id:'workspace-ask-headline',className:'workspace-act-ask',hidden:true});
 rigInspector.act.prepend(askHeadline,rigAsk);
 // #1226: Send comments sits in the act bar, leftmost of the answers; it sends a comment-only act that answers no ask.
 const sendComments=panelMake('button',{id:'send-comments',type:'button',hidden:true});setSourceText(sendComments,'Send comments');el('review-draft-recovery').after(sendComments);
+if(paired)mountPairReview(el('inspector-compare'),sendComments,app.querySelector('.view-region-body')!,el('transport'),app.querySelector('.status-readouts')!,el('strip-panel'));
 let commentSendState:'idle'|'sent'='idle';let commentSending=false;
 const rowStoreCache=new Map<string,{key:string;rows:Record<string,string>}>();
 let pendingAnswers:readonly {kind:string;stage?:string}[]=[];
@@ -570,6 +570,7 @@ function restoreLocalSentRows<Row extends Feedback|PartsIssue>(rows:Row[],type:'
   }
 }
 function renderDraftState(): void {
+  if(typeof paired!=='undefined'&&paired)return;
   const recordSubmission=host?.recordSubmission?.();
   // #1242: the rows an answered record act carried are not sent again by Send comments.
   if(typeof commitAnswerCarried==='function'&&host?.record){
@@ -1787,7 +1788,7 @@ function bindWorkspace(hasModel=false,empty=false):void {
   const followCommenting=()=>{const now=commenting();if(now===wasCommenting)return;wasCommenting=now;if(now)workspace?.refresh();else workspace?.concealCommunication();};
   const commentWatch=new MutationObserver(followCommenting);
   commentWatch.observe(communicationPanel,{childList:true,subtree:true});commentWatch.observe(el('stage-comment'),{attributes:true,attributeFilter:['aria-pressed']});
-  workspace=bindWorkspaceUI({root:screenRoot,regions:{layout,left:screenRoot.querySelector<HTMLElement>('.left-panel')!,main:el('stage-layout').parentElement!,stage:el('stage-layout'),bottom:screenRoot.querySelector<HTMLElement>('.inspector')!,right:communicationPanel,columns:{left:'rightWidth',right:'communicationWidth'},rightPending:communicationPending,bottomBound:()=>inspectorBlocks!==null},language:shell.language!,bottomPanel:rigInspector,changed:fitCamera,defaultTheme:theme=>appearance?.set(theme),currentTheme:()=>appearance?.get()});
+  workspace=bindWorkspaceUI({root:screenRoot,regions:{layout,left:screenRoot.querySelector<HTMLElement>('.left-panel')!,main:el('stage-layout').parentElement!,stage:el('stage-layout'),bottom:screenRoot.querySelector<HTMLElement>('.inspector')!,right:communicationPanel,columns:{left:'rightWidth',right:'communicationWidth'},rightPending:communicationPending,bottomBound:()=>inspectorBlocks!==null,bottomHasControls:()=>paired&&selectedInspector(screenRoot)==='compare'},language:shell.language!,bottomPanel:rigInspector,changed:fitCamera,defaultTheme:theme=>appearance?.set(theme),currentTheme:()=>appearance?.get()});
   viewport.state.cameraSync=workspace.defaults().defaultCameraSync;input('camera-sync').checked=viewport.state.cameraSync;input('idle-repeat').checked=workspace.defaults().defaultIdleRepeat;
   appearance=bindAppearance(select('settings-theme'),workspace.defaults().theme);
   }
@@ -1797,7 +1798,8 @@ function bindWorkspace(hasModel=false,empty=false):void {
   const comments=rigInspector.comments.panel;comments.hidden=false;
   comments.querySelector('.review-dialog-header')?.after(el('comments-list-host'));
   communicationPanel.append(comments);
-  inspectorBlocks=bindInspectorBlocks({sections:[el('inspector-rig'),el('inspector-playback')],available:host?.record&&(!host.record.hasPicture||!hasModel&&!partsOnly)?['feedback']:undefined,bottom:{strip:rigInspector.strip},changed:()=>{if(!paired&&!checkpointPair)syncQuestionImage();workspace?.refresh();persistence?.save();}});
+  inspectorBlocks=bindInspectorBlocks({sections:[el('inspector-rig'),el('inspector-playback')].concat(paired?[el('inspector-compare')]:[]),available:host?.record&&(!host.record.hasPicture||!hasModel&&!partsOnly)?['feedback']:undefined,bottom:{strip:rigInspector.strip},changed:()=>{if(!paired&&!checkpointPair)syncQuestionImage();workspace?.refresh();persistence?.save();}});
+  if(paired)inspectorBlocks.activate('compare');
   workspace?.refresh();
 }
 async function start(): Promise<void> {
@@ -2492,6 +2494,7 @@ function renderAskHeadline(sentence=askSentence):void {
 }
 /** Keep the retired ask opener hidden and update Send comments. */
 function renderAnswerControls():void {
+ if(typeof paired!=='undefined'&&paired)return;
  const subjects=pendingAnswers;
  const blocked=saving||draftConflict||!!actReadOnly||!!host?.unavailable||
   (typeof persistence!=='undefined'&&!!persistence?.restoring());
@@ -4672,7 +4675,7 @@ async function startOrderedPair():Promise<void> {
   repeat:canRepeatIdle,presented:presentOrderedPose,redraw:redrawOverlay,labels:pairPaneLabels,
   clear:()=>{for(const overlay of Object.values(pairOverlays))overlay.clear();},
  });
- pairReview=bindPairReview({data:source,initial,el,button,api,text,message,download,
+ pairReview=bindPairReview({data:source,initial,el,button,sendComments,api,text,message,download,
   readOnly:()=>readOnly,conflicting:()=>draftConflict,refreshComments:()=>comments?.refresh(),saveDraft:()=>persistence?.save(),
   submitted:value=>persistence?.submitted(value),
  });

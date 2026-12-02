@@ -7,7 +7,7 @@ import {setSourceText,tr} from './i18n.ts';
 type PairReviewHost={
  data:CompareResponse;initial:CompareSession;
  el:<T extends HTMLElement=HTMLElement>(id:string)=>T;
- button:(id:string)=>HTMLButtonElement;
+ button:(id:string)=>HTMLButtonElement;sendComments:HTMLButtonElement;
  api:<T>(path:string,init?:RequestInit)=>Promise<T>;
  text:(id:string,value:string)=>void;message:(value:string,error?:boolean)=>void;
  download:(name:string,content:string,mime:string)=>void;
@@ -17,14 +17,14 @@ type PairReviewHost={
 
 /** Compare's ordered feedback and exports use the existing session and act row. */
 export function bindPairReview(host:PairReviewHost) {
- const {data,el,button,api,text,message,download}=host;
+ const {data,el,button,sendComments,api,text,message,download}=host;
  const describe=(value:unknown)=>value instanceof Error?value.message:String(value);
  let session=host.initial,submittedBaseline=structuredClone(session),saving=false,dirty=false;
  function renderPairSubmissionState():void {
-  text('save-state',dirty?'Unsubmitted changes':session.updatedAt?'Submitted':'Not submitted');
-  el('save-state').classList.toggle('dirty',dirty);
-  button('submit').disabled=saving||host.conflicting()||!!host.readOnly()||session.feedbackWarnings.length>0;
-  button('submit').title=tr(host.readOnly()??(session.feedbackWarnings.length?'Delete feedback with validation warnings, then add it again with a valid target.':''));
+  text('dirty',dirty?'Unsubmitted changes':session.updatedAt?'Submitted':'Not submitted');
+  el('dirty').classList.toggle('dirty',dirty);
+  sendComments.disabled=saving||host.conflicting()||!!host.readOnly()||session.feedbackWarnings.length>0;
+  sendComments.title=tr(host.readOnly()??(session.feedbackWarnings.length?'Delete feedback with validation warnings, then add it again with a valid target.':''));
  }
 function provenance(): void {
   const brief = el('provenance-brief'); brief.replaceChildren();
@@ -62,7 +62,7 @@ function issue(feedback: CompareFeedback) {
   const {schema,id,revision,sourceHash,binding,feedback}=value;
   return JSON.stringify({schema,id,revision,sourceHash,binding,feedback});
  }
- button('submit').onclick=async()=>{
+ sendComments.onclick=async()=>{
   const readOnly=host.readOnly();
   if(readOnly){message(readOnly,true);return;}
   if(host.conflicting()){message('Resolve the saved local draft conflict before submitting.',true);return;}
@@ -99,14 +99,14 @@ function issue(feedback: CompareFeedback) {
   markPairDraftChanged,renderPairSubmissionState};
 }
 
-export function mountPairReview(panel:HTMLElement,act:HTMLElement,view:HTMLElement,transport:HTMLElement,readouts:HTMLElement,strip:HTMLElement):void {
+export function mountPairReview(panel:HTMLElement,sendComments:HTMLButtonElement,view:HTMLElement,transport:HTMLElement,readouts:HTMLElement,strip:HTMLElement):void {
  const provenance=panelMake('section',{className:'provenance'},panelMake('h2',{},'Source provenance'),
   panelMake('div',{id:'provenance-brief'}),panelMake('details',{},
    panelMake('summary',{},'Both builds, versions and reference video hash'),panelMake('pre',{id:'provenance-full'})));
- const status=panelMake('section',{},panelMake('output',{id:'sync-status'},'Presentation pending'),
-  panelMake('p',{id:'sync-warning',className:'hint'}),panelMake('p',{id:'domain',className:'hint'}),
+ const status=panelMake('section',{},panelMake('p',{id:'domain',className:'hint'}),
   panelMake('p',{id:'clock-source',className:'hint'}),panelMake('details',{className:'trace'},
-   panelMake('summary',{},'Synchronization trace'),panelMake('pre',{id:'trace'},'No frame presented yet.')));
+   panelMake('summary',{},'Synchronization trace'),panelMake('output',{id:'sync-status'},'Presentation pending'),
+   panelMake('p',{id:'sync-warning',className:'hint'}),panelMake('pre',{id:'trace'},'No frame presented yet.')));
  strip.className='trace';
  strip.querySelector('label[for="strip-reference"]')!.remove();
  strip.querySelector('#strip-reference')!.remove();
@@ -115,10 +115,10 @@ export function mountPairReview(panel:HTMLElement,act:HTMLElement,view:HTMLEleme
  panel.append(provenance,status,strip,panelMake('p',{id:'feedback-warnings',className:'hint',hidden:true}),
   panelMake('p',{id:'feedback-applied-check',className:'hint',hidden:true}),panelMake('div',{id:'feedback-list'}));
  const copy=actionButton('Copy view link',null);copy.id='copy-view';view.prepend(copy);
- for(const [id,label] of [['export-json','Feedback JSON'],['export-markdown','Issue Markdown'],['submit','Send comments']] as const){
-  const action=actionButton(label,null);action.id=id;if(id==='submit')action.classList.add('primary');act.append(action);
+ for(const [id,label] of [['export-json','Feedback JSON'],['export-markdown','Issue Markdown']] as const){
+  const action=actionButton(label,null);action.id=id;sendComments.before(action);
  }
- act.prepend(panelMake('span',{id:'save-state',className:'hint'},'Loading…'));
+ sendComments.hidden=false;sendComments.disabled=true;sendComments.classList.add('primary');
  const frame=panelMake('div',{className:'transport'});
  const basis=panelMake('select',{id:'frame-basis'},panelMake('option',{value:'a'},'A explicit samples'),panelMake('option',{value:'b'},'B explicit samples'));
  const frameInput=panelMake('input',{id:'frame-input',type:'number',min:'0',step:'1',disabled:true});
