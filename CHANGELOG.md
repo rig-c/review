@@ -15,6 +15,7 @@ A minor. Compare and the owner workspace now open in the one shared rig workspac
 * The local servers share one listener and one route dispatch for producer tools, Parts reads and comment writes. The number of `Bun.serve` sites drops from five to two. Route tests compare status, headers and bytes against the earlier routes (#1369, #1370, #1372, #1373, #1374, #1375).
 * The docs describe Compare as a mode of the workspace and owner targets as tabs (#1371).
 * Internal `src/` and `web/` exports that nothing used were removed or made private. They are outside the supported import surface (docs/STABILITY.md) (#1357, #1360, #1362).
+* The rig screen's bottom panel (inspector instruments and transport) moved out of `web/main.ts` into the modules that already own those tools. Nothing visible changes (#1377).
 * The `@rig-c/parts` dev pin moves to 2.71.0.
 
 ### Removed
