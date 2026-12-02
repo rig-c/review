@@ -33,7 +33,7 @@ import { CanvasRenderer, loadModel, RigPlayer, type BoneAdjust, type ModelAssets
 import {bindSceneCamera,renderSceneCameraFrame,sceneCameraProjection,ComposedTakeError,SCENE_CAMERA_REPORT_MAX_BYTES,type BoundSceneCamera,type SceneCameraFrame} from '@rig-c/play/composed-take';
 import {createViewportController,createViewportState,type CameraTarget} from './viewport-controller.ts';
 import {authoredPaneProjection,createRigViewportProvider,rigPanCarry} from './rig-viewport-provider.ts';
-import {mountViewportPair,activeViewportElement} from './viewport-pair.ts';
+import {mountViewportPair,pairedViewportId,activeViewportElement} from './viewport-pair.ts';
 import {createPreviousBuildView} from './previous-build-view.ts';
 import {rendererStatus} from './renderer-status.ts';
 import {panelMake,createRigLayerControls,createViewControls,inspectionViewSwitch,actionButton,bindAppearance,syncStageLayout,bindInspectorTabs,initialIdleAnimation,automaticIdlePreview,idlePreviewOnOpen,bookmarkCameraKept,bindLayerShortcuts,describeLayerToggles,type ViewSwitchGroup} from './view-controls.ts';
@@ -121,7 +121,7 @@ interface PoseReference { schema: 'rig-review-pose/1'; coordinateSystem: 'image-
 interface SequenceJoint { state: 'observed' | 'occluded' | 'missing' | 'inferred'; at?: [number, number]; score?: number }
 interface PoseSequence { spec: 'rig-pose-sequence/1'; space: { units: 'picture-px'; origin: 'top-left'; y: 'down' }; width: number; height: number; source?: string; frames: { t: number; people: { id: string; joints: Record<string, SequenceJoint> }[] }[]; camera?: { s: number; tx: number; ty: number; inliers: number }[]; cameraSource?: unknown }
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
-  if(paired&&/^rig-(?:pane|viewport|root|overlay|label|empty)$/.test(id))id=editSide+id.slice(3);
+  if(paired)id=pairedViewportId(id,editSide);
   const node = id==='app'?screenRoot:screenRoot.querySelector<HTMLElement>('#'+id)??workspace?.element(id);
   if (!node) throw new Error(`Missing UI element: ${id}`);
   return node as T;
