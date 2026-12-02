@@ -79,9 +79,9 @@ export const ROWS: readonly CopyRow[] = [
     paths: /^web\/.*\.html$/u, expected: ['web/index.html'],
     plantIn: 'web/planted.html', plant: '<!doctype html>',
   }},
-  {name: 'Bun.serve files exact set', step: '801', ceiling: 4, exactSet: {
+  {name: 'Bun.serve files exact set', step: '801', ceiling: 3, exactSet: {
     paths: /^src\/.*\.ts$/u, pattern: /\bBun\.serve\s*(?:<[^;{}]*>)?\s*\(/gu,
-    expected: ['src/server.ts', 'src/parts-server.ts', 'src/open-workspace.ts', 'src/job-front.ts'],
+    expected: ['src/server.ts', 'src/open-workspace.ts', 'src/job-front.ts'],
     plantIn: 'src/planted.ts', plant: 'Bun.serve({});',
   }},
   {name: 'import.meta.main scripts exact set', step: '801', ceiling: 10, exactSet: {
