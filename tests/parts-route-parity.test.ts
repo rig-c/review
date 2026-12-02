@@ -423,7 +423,7 @@ test('Stage Parts over direct and registered single, joined and A/B HTTP routes'
 
 function published(session: JobSession, origin: string, id: string, label: string) {
   const display = session.displayPublication(id);
-  const lane = {origin, prefix: display.routes.apiBase.slice(0, -'/api/'.length), label, base: stagePath};
+  const lane: Lane = {origin, prefix: display.routes.apiBase.slice(0, -'/api/'.length), label, base: stagePath};
   expect(display.routes.apiBase).toBe('/jobs/' + session.jobId + '/publications/' + id + '/instances/' + display.publication.instanceKey + '/api/');
   const retained = session.retainedSourceV3(id);
   expect(display.publication.source.sourceHash).toBe(retained.source.sourceHash);
