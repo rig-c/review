@@ -440,7 +440,11 @@ test('#839 record parts pictures keep ordinary inspector eligibility without com
   const create=h.dom.document.createElement;h.dom.document.createElement=(tag:string)=>{const node=create(tag);node.style.setProperty=()=>{};return node;};
   const ready=await h.screen.prepare(f.display,new AbortController().signal);h.screen.commit(ready!);await h.screen.painted(ready!,new AbortController().signal);
   const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
-  const gate=source.slice(source.indexOf('function bindWorkspace('),source.indexOf('\nasync function start():'));
+  const inspectorSource=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
+  const bindStart=inspectorSource.indexOf('export function bindRigInspectorBlocks('),bindEnd=inspectorSource.indexOf('export function disablePartsInspectorBlocks(',bindStart);
+  expect(bindStart).toBeGreaterThanOrEqual(0);expect(bindEnd).toBeGreaterThan(bindStart);
+  const blockBinding=inspectorSource.slice(bindStart,bindEnd).replace('export function','function');
+  const gate=blockBinding+source.slice(source.indexOf('function bindWorkspace('),source.indexOf('\nasync function start():'));
   const parts=source.slice(source.indexOf('async function startParts('),source.indexOf(" const base=host?'/api/stage-parts'"))+'\n}';
   const opened=await rigHost()!.read('/api/review','GET') as {subject:string};
   expect(opened.subject).toBe('parts');expect(f.workspace.result.kind).toBe('option-set');

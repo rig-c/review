@@ -176,14 +176,17 @@ test('actual single camera adapters synchronize normalized views by default, the
 
 test('a report marker selects its declared bone or slot in the existing rig selection',async()=>{
  const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
- const start=source.indexOf('function selectReportTarget('),end=source.indexOf('function chooseReportEvent(',start);
+ const report=await readFile(new URL('../web/report-view.ts',import.meta.url),'utf8');
+ const start=report.indexOf('function selectReportTarget('),end=report.indexOf('function chooseReportEvent(',start);
  expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start);
- const code=new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(start,end));
+ const stageSelection=source.match(/selectTarget:(target=>\{if\(target\.kind==='bone'\)[^\n]+\}),/);
+ expect(stageSelection).not.toBeNull();
+ const code=new Bun.Transpiler({loader:'ts'}).transformSync('const selectTarget='+stageSelection![1]+';'+report.slice(start,end));
  const selected:unknown[]=[];
  const scope={
   selectedReportEvent:{targets:[{kind:'bone',name:'elbow'},{kind:'slot',name:'shirt'}]},
   selectedReportTarget:undefined as number|undefined,eventSelection,feedbackTargetNames,
-  data:{feedbackCatalog:{rig:'actual-rig',bones:['elbow'],slots:['shirt']}},
+  catalog:()=>({rig:'actual-rig',bones:['elbow'],slots:['shirt']}),
   animationPanel:{select:(target:unknown)=>selected.push(target)},
   parts:{value:()=>({mode:'solo'}),select:(target:unknown)=>selected.push(target)},
  };

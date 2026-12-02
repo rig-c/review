@@ -37,30 +37,30 @@ import {createPreviousBuildView} from './previous-build-view.ts';
 import {rendererStatus} from './renderer-status.ts';
 import {panelMake,createRigLayerControls,createViewControls,inspectionViewSwitch,actionButton,bindAppearance,syncStageLayout,bindInspectorTabs,initialIdleAnimation,automaticIdlePreview,idlePreviewOnOpen,bookmarkCameraKept,bindLayerShortcuts,describeLayerToggles,type ViewSwitchGroup} from './view-controls.ts';
 import {RigOverlays,type OverlayCircle,type OverlayRegion,type OverlaySnapshot} from './rig-overlays.ts';
-import {bindMeshPanel,type MeshPanel} from './mesh-panel.ts';
-import {bindDensityStrip,bindDensityStripJobs,type DensityStripPanel,type DensityStripViewLike} from './density-strip-panel.ts';
+import {type MeshPanel} from './mesh-panel.ts';
+import {bindDensityStripJobs,type DensityStripPanel,type DensityStripViewLike} from './density-strip-panel.ts';
 import {assertMeshPatch,countsText,meshApplyOutcome,meshPatchOps,triangleAgreement,type MeshEntry} from '../src/mesh-entry.ts';
-import {chestOverlayPolygons,chestInputIds,chestRegionRows,chestRowId,evaluateChestForm} from './chest-regions-tool.ts';
-import {bindChestEditor,canvasToCrop,chestField as readChestField,chestCircles as readChestCircles,exportChest as exportChestFiles,chestMarkers as readChestMarkers,chestPoseOffset,LANDMARKS,posedChestMapping,type ChestEditor} from './chest-editor.ts';
-import {bindMeshEditor,exportMesh as exportMeshFiles,meshEditSource,sha256Hex,type MeshEditor} from './mesh-editor.ts';
-import {bindWeightsView,setupPoseMesh,type WeightsView} from './weights-view.ts';
+import {chestOverlayPolygons,evaluateChestForm} from './chest-regions-tool.ts';
+import {bindChestForm,createChestPartBinding,populateChestBones as fillChestBones,renderChestForm,chestPartForNotice,canvasToCrop,chestField as readChestField,chestCircles as readChestCircles,exportChest as exportChestFiles,chestMarkers as readChestMarkers,chestPoseOffset,posedChestMapping,type ChestEditor} from './chest-editor.ts';
+import {exportMesh as exportMeshFiles,meshEditSource,sha256Hex,type MeshEditor} from './mesh-editor.ts';
+import {setupPoseMesh,type WeightsView} from './weights-view.ts';
 import {readSetupPose,modelBoneNames} from './setup-pose.ts';
-import {bindBonesPanel,requestBonesCheck,type BonesPanel,type BonesCheckView} from './bones-panel.ts';
-import {bindCutsPanel,type CutsPanel} from './cuts-panel.ts';
-import {bindClothPanel,type ClothPanel} from './cloth-panel.ts';
+import {requestBonesCheck,type BonesPanel,type BonesCheckView} from './bones-panel.ts';
+import {type CutsPanel} from './cuts-panel.ts';
+import {type ClothPanel} from './cloth-panel.ts';
 import {
   stageChanged as updateDensityPending,type StageChange,type AppliedAnimation,type AppliedRetarget,type RetargetJobView,
   writeRebuildDraft, stageApplyMeshDelta, stageApplyPatch, stageResetRebuild, stageUndoApply, stageApplyAnimation, stageLoadStripRow, stageResetAnimation, stageApplyRebuild, stageApplyRetarget, stageStripBack,type StageJobScreen,
-  createHandoffRefresh,createJobUiState,directJobUiSink,bindRequirementsCatalog,bindMeshFolds,bindPanelRebuilds,preparePanelPatch,appliedStatus as setAppliedStatus,inspectedCheckView as readInspectedCheck,renderApplied as renderAppliedPanel,renderAppliedBlocks as reconcileAppliedBlocks,retargetStage,type AppliedHistoryView,type UndoView,type AnyJobView,MESH_DELTA_APPLIED_SOURCE,chestPartFields,chestStatusForPart,chestSeed,designatedRegions,noContourReason,seedLandmarks,makePatch,pickBustPart,pickPart,runReadingsRequest,seedFields,type AppliedDelta,type AppliedPatch,type AppliedRecord,type ConfigPatch,type PatchJobView,type RebuildRefusal,type RebuildStatusView,
+  createHandoffRefresh,createJobUiState,directJobUiSink,bindRequirementsCatalog,bindMeshFolds,bindPanelRebuilds,preparePanelPatch,appliedStatus as setAppliedStatus,inspectedCheckView as readInspectedCheck,renderApplied as renderAppliedPanel,renderAppliedBlocks as reconcileAppliedBlocks,retargetStage,type AppliedHistoryView,type UndoView,type AnyJobView,MESH_DELTA_APPLIED_SOURCE,chestStatusForPart,chestSeed,noContourReason,seedLandmarks,makePatch,runReadingsRequest,seedFields,type AppliedDelta,type AppliedPatch,type AppliedRecord,type ConfigPatch,type PatchJobView,type RebuildRefusal,type RebuildStatusView,
 } from './rebuild-client.ts';
-import {bindRetargetPanel,type PoseMap,type RetargetPanel} from './retarget-panel.ts';
+import {type PoseMap,type RetargetPanel} from './retarget-panel.ts';
 import type {RetargetFlags} from '../src/retarget.ts';
 import type {MeshEditDocument} from '../src/mesh-edit.ts';
 import {cropWorldMapping,type CropWorldMapping} from '../src/chest-regions.ts';
 import {mountWorkspaceShell,mountStatusBar,bindWorkspaceUI,bindHeaderModeAvailability,selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
 import {applyDomI18n,getLanguage,setSourceAttribute,setSourceText,sourceAttribute,sourceTextContent,onLanguageChange,t,tr} from './i18n.ts';
-import {holdScrubBox,releaseScrubBox,scrubBox} from './scrub-box.ts';
-import {mountRigInspector,bindInspectorBlocks,activeBlocksUI,restoreActiveBlocksUI,type InspectorBlocks} from './inspector-blocks.ts';
+import {holdScrubBox,releaseScrubBox} from './scrub-box.ts';
+import {mountRigInspector,mountCompareInspector,bindRigInspectorBlocks,disablePartsInspectorBlocks,bindRigInspectorTools,rigTransportControls,createRigSound,renderRigTransport,renderRigFrameTransport,renderInspectorDropNotices,activeBlocksUI,restoreActiveBlocksUI,type InspectorBlocks} from './inspector-blocks.ts';
 import {connectControl} from './control.ts';
 import {connectLiveWindow} from './live-connection.ts';
 import {pageInstanceAccess,readOnlyReason,type InstanceAccess} from './instance-access.ts';
@@ -72,26 +72,25 @@ import {initialReviewSelection} from '../src/open-selection.ts';
 import type {ReferenceBinding} from '../src/reference.ts';
 import type { Checkpoint, Json, Reference, ReviewedSource, ReviewManifest } from '../src/manifest.ts';
 import type { Feedback, ReviewSession } from '../src/session.ts';
-import type { ReportEvent, ReportSeeds } from '../src/report.ts';
-import { frameAtTime, lastFrame as lastProducerFrame, rigPaneLabel, timeAtFrame, transportClock, type StageClock } from '../src/frame-clock.ts';
+import type { ReportSeeds } from '../src/report.ts';
+import { frameAtTime, timeAtFrame, transportClock, type StageClock } from '../src/frame-clock.ts';
 import { feedbackLastFrame, feedbackTargetNames, type FeedbackCatalog } from '../src/feedback-validation.ts';
-import { eventCoordinates, eventSeekTime, eventSelection, eventTimingLabel, reportCounts, targetLabel } from './report-view.ts';
+import { createReportView } from './report-view.ts';
 import type { StripInterval, StripRequest } from '../src/strip.ts';
-import {createWindModel,dragImpulse,environmentFor,windReadout,RUNTIME_START_READOUT,joltPacket,loadModelDocument,environmentContext,environmentJson,type JoltStep,type WindSnapshot} from '../src/environment.ts';
-import {tuningRows,readoutRows,type InspectedCheckView} from '../src/physics-tuning.ts';
-import {bindReadingsPanel,readingsContext as buildReadingsContext,type ReadingsJobView,type ReadingsPanel,type ReadingsRefusal} from './readings-panel.ts';
-import {readingSeekTime,type ReadingsContext} from '../src/readings.ts';
-import {bindEnvironmentInputs,checkAnimation as selectCheckAnimation,windClockOnMove,resetWindClock,type ClipMove,bindEnvironmentCheck,scheduleContext,worldExport,type StageWorld,type WorldExport} from './environment-world.ts';
-import {bindRequirementsPanel,runRequirementsRequest,type RequirementsJobView,type RequirementsPanel,type RequirementsRefusal} from './requirements-panel.ts';
+import {createWindModel,dragImpulse,environmentFor,loadModelDocument,environmentContext,environmentJson,type JoltStep,type WindSnapshot} from '../src/environment.ts';
+import {readoutRows,type InspectedCheckView} from '../src/physics-tuning.ts';
+import {createReadingSeek,createReadingTickPlacement,readingsContext as buildReadingsContext,type ReadingsJobView,type ReadingsPanel,type ReadingsRefusal} from './readings-panel.ts';
+import {type ReadingsContext} from '../src/readings.ts';
+import {bindEnvironmentInputs,createEnvironmentPanel,checkAnimation as selectCheckAnimation,windClockOnMove,resetWindClock,type ClipMove,bindEnvironmentCheck,scheduleContext,worldExport,type StageWorld,type WorldExport} from './environment-world.ts';
+import {runRequirementsRequest,type RequirementsJobView,type RequirementsPanel,type RequirementsRefusal} from './requirements-panel.ts';
 import type {RequirementsRequest} from '../src/requirements.ts';
 import {patchRoute} from '../src/retune-route.ts';
 import {appliedCheckRefusal,type CheckSummary} from '../src/applied-context.ts';
-import {dropNoticeForPanel,type RebuildPanelKind} from '../src/applied-blocks.ts';
-import {bindPhysicsPanel,type PhysicsPanel} from './physics-panel.ts';
-import {bindIdlePanel,type BoneSetup,type IdlePanel} from './idle-panel.ts';
+import {refreshPhysicsRows,type PhysicsPanel} from './physics-panel.ts';
+import {refreshIdleRows,type BoneSetup,type IdlePanel} from './idle-panel.ts';
 import {composeStageAdjust,PhysicsPreview} from './preview.ts';
 import {advancePlayback,cueDue,requestDecodedReferenceTime} from './playback-clock.ts';
-import {bindRigFieldsPanel,type RigFieldsPanel} from './rig-fields-panel.ts';
+import {type RigFieldsPanel} from './rig-fields-panel.ts';
 import {CLICK_SLOP_PX} from './stage-pick.ts';
 import {TURN_BONE} from '../src/rig-fields.ts';
 import {type LocalChannel} from '../src/idle-tracks.ts';
@@ -174,10 +173,7 @@ const entryParams=screenUrl.searchParams;
 let partsOnly=host?.subject==='parts'||screenRoot.dataset.reviewScreen==='parts';
 let firstPublicationPrompt=!!host?.waiting;
 const app=el('app');app.innerHTML=rigWorkspaceMarkup+rigFeedbackMarkup;
-if(paired){
- const panel=panelMake('section',{id:'inspector-compare',hidden:true},panelMake('div',{className:'block-row',hidden:true}));panel.dataset.inspectorPanel='compare';
- app.querySelector('#inspector-playback')!.after(panel);
-}
+if(paired)mountCompareInspector(app);
 /** #1041: the right panel is communication with the AI: the pending question, Comments and (later) record forms.
  * The bottom panel keeps the controllers tied to the view. */
 const communicationPanel=panelMake('aside',{id:'workspace-communication',className:'workspace-communication',hidden:true});
@@ -411,11 +407,10 @@ let sequenceSvg: SVGSVGElement | null = null;
 let selectedPerson = '';
 let lastPoseFrame = -1;
 const audioPlaying = new Set<HTMLAudioElement>();
-const reportPageSize = 8;
-let reportPage = 0;
-let selectedReportEvent: ReportEvent | null = null;
-let selectedReportTime: number | undefined;
-let selectedReportTarget: number | undefined;
+const reportView=createReportView({el,select,button,option,text,reportSource:()=>data.report,assetUrl:path=>assetUrl(path),
+ catalog:()=>data.feedbackCatalog,pause,seekMarker,hasPlayback:()=>!!(player||video||sequence),message,
+ selectTarget:target=>{if(target.kind==='bone')animationPanel?.select(target);else parts?.select({side:'single',slot:target.name,mode:parts.value()?.mode??'context'});},
+});
 // Animate's Environment block: the wind clock advances only with the steps the player takes.
 const wind=createWindModel();
 let joltQueue:JoltStep[]=[],environmentNote='';
@@ -444,7 +439,7 @@ const physicsPreview=new PhysicsPreview();
 let physicsPanel:PhysicsPanel|null=null,inspectedDocument:unknown=null,inspectedDocumentReason:string|null=null,stageCheck:{lines:string[];check:CheckSummary|null}|null=null;
 /** Animate · Readings (#108): the block, the last finished job (its ticks and worst lines), and the run in flight. */
 let requirementsPanel:RequirementsPanel|null=null,retargetPanel:RetargetPanel|null=null;
-let readingsPanel:ReadingsPanel|null=null,readingsJob:ReadingsJobView|null=null,readingsBusy=false,readingsTickKey='';
+let readingsPanel:ReadingsPanel|null=null,readingsJob:ReadingsJobView|null=null,readingsBusy=false;
 
 function message(value: string, error = false, footerOnly = false, diagnostic?: string): void {
   if(disposed)return;
@@ -990,42 +985,19 @@ async function showReference(id: string, bound?:{name:string;src:string}): Promi
 }
 
 function renderTransport(): void {
-  if(paired)return;
-  refreshAnimationInspection();
-  const end = duration > 0 ? ` / ${duration.toFixed(4)}` : '';
-  text('time-label', sequence&&!previousBuildView?.active() ? `Source ${(time + sequence.frames[0]!.t).toFixed(4)} ↔ ${time.toFixed(4)}${end} s` : `${time.toFixed(4)}${end} s`);
-  input('scrub').max = String(Math.max(duration, .001)); input('scrub').value = String(time); input('scrub').disabled = duration <= 0;
-  button('play').disabled = (!player && !video && !sequence) || duration <= 0;
-  renderFrameTransport();
-  renderReadingTicks();
-  idlePanel?.place(duration);physicsPanel?.refreshPreview();
+ if(paired)return;
+ refreshAnimationInspection();
+ renderRigTransport({input,play:button('play'),text,time,duration,sourceStart:sequence&&!previousBuildView?.active()?sequence.frames[0]!.t:undefined,hasPlayback:!!(player||video||sequence)});
+ renderFrameTransport();renderReadingTicks();idlePanel?.place(duration);physicsPanel?.refreshPreview();
 }
-
-/** Re-lay the reading ticks only when what places them changes (renderTransport runs every played frame). */
-function renderReadingTicks(force = false): void {
-  if (!readingsPanel) return;
-  const box = scrubBox(input('scrub')), key = `${readingsJob?.id ?? ''}|${readingsJob?.runs.map(r => r.results.length).join(',')}|${animation}|${duration}|${box.left},${box.top},${box.width}`;
-  if (!force && key === readingsTickKey) return;
-  readingsTickKey = key; readingsPanel.ticks(readingsJob, animation, duration);
-}
+const placeReadingTicks=createReadingTickPlacement(()=>input('scrub'),()=>readingsPanel);
+const renderReadingTicks=(force=false)=>placeReadingTicks(readingsJob,animation,duration,force);
 
 function feedbackAnimation(): string | null { return player && player.current !== animation ? null : animation || null; }
 
 function renderFrameTransport(): void {
-  const active = activeTransportClock(), clock = active?.clock ?? null;
-  const last = lastProducerFrame(clock), frame = frameAtTime(clock, active?.time??time);
-  text('rig-label', host?.direction&&data.direction ? `Take · ${formatSeconds(data.direction.take.duration)} s` : rigPaneLabel({ hasPlayer: !!player, animation: player?.current ?? animation, time, frame }));
-  el('frame-controls').hidden = last === null;
-  if (!clock) { text('frame-label', data.report?.clock ? data.report.animation ? 'Frame unknown · report and current clip do not match' : 'Frame unknown · report animation not supplied' : 'rate unknown'); return; }
-  if (last === null) { text('frame-label', 'F? / ? · frame range unknown'); return; }
-  text('frame-label', `F${frame === null ? '?' : frame} / ${last}${frame === null ? ' · Out of range' : ''}`);
-  text('frame-clock-label', (clock.kind === 'uniform' ? `${clock.fps} fps · frame0 ${formatSeconds(clock.frame0)} s` : `frameTimes · ${clock.frameTimes.length} explicit times`) + (active?.source === 'stage' ? " · this build's report" : ''));
-  input('frame-number').max = String(last);
-  if (document.activeElement !== input('frame-number')) input('frame-number').value = frame === null ? '' : String(frame);
-  input('frame-scrub').max = String(last); input('frame-scrub').hidden = frame === null;
-  if (frame !== null) input('frame-scrub').value = String(frame);
-  input('frame-scrub').disabled = last === 0;
-  el('frame-outside').hidden = frame !== null;
+ renderRigFrameTransport({el,input,text,active:activeTransportClock(),time,hasPlayer:!!player,animation:player?.current??animation,
+  takeDuration:host?.direction&&data.direction?data.direction.take.duration:undefined,report:data.report});
 }
 
 function activeTransportClock() {
@@ -1181,96 +1153,8 @@ function seek(value: number, move?: ClipMove): void {
 function stopAudio(): void { for (const audio of audioPlaying) audio.pause(); audioPlaying.clear(); }
 function pause(): void { hiddenControlPlayback=false;if(pairTransport){void pairTransport.pause();return;}++playbackIntent;desiredPlay=false;suspendedPreview=false;idleHeld=true; heldPhysicsFailed=false; playing = false; lastFrame = 0; playbackCarry = 0; player?.hold(true); player?.resume(); video?.pause(); stopAudio(); button('play').textContent = '▶'; button('play').setAttribute('aria-label', 'Play'); }
 
-async function audition(clipId: string): Promise<void> {
-  const clip = data.manifest.audio.clips.find(item => item.id === clipId); if (!clip) return;
-  const audio = new Audio(assetUrl(clip.path)); audio.volume = Number(input('audio-volume').value); audioPlaying.add(audio);
-  audio.onended = () => audioPlaying.delete(audio); audio.onerror = () => { audioPlaying.delete(audio); message(`Could not open audio: ${clip.label ?? clip.id}`, true); };
-  try { await audio.play(); } catch (error) { audioPlaying.delete(audio); message(`Audio playback was refused: ${errorText(error)}`, true); }
-}
-
-function activeCues() { return data.manifest.audio.cues.filter(cue => !cue.animation || cue.animation === animation); }
-function renderCues(): void {
-  const area = el('cues'); area.replaceChildren();
-  for (const cue of activeCues()) {
-    const clip = data.manifest.audio.clips.find(item => item.id === cue.clip);
-    const row = document.createElement('div'); row.className = 'cue';
-    const label = document.createElement('span'); label.textContent = `◇ ${cue.id} · ${cue.time.toFixed(2)} s → ${clip?.label ?? cue.clip}`;
-    const jump = actionButton('Go to cue', () => { pause(); seek(cue.time); });
-    const play = actionButton('Audition', () => { void audition(cue.clip); }, !clip);
-    row.append(label, jump, play); area.append(row);
-  }
-  if (!activeCues().length) area.textContent = 'No linked sound cues.';
-  input('sync-audio').disabled = !data.manifest.audio.clips.length;
-}
-
-function reportEvents(): ReportEvent[] {
-  const field = select('report-category').value;
-  return data.report?.categories.filter(category => field === 'all' || category.field === field).flatMap(category => category.events) ?? [];
-}
-
-function initReport(): void {
-  const report = data.report;
-  el('report-browser').hidden = !report; el('report-unavailable').hidden = !!report;
-  if (!report) { text('report-summary', 'Not supplied'); return; }
-  const counts = reportCounts(report); text('report-summary', `${counts.events} events · ${counts.empty.length} explicitly empty categories`);
-  const source = el<HTMLAnchorElement>('report-source-link'); source.hidden = false; source.href = assetUrl(report.path);
-  const filter = select('report-category'); filter.replaceChildren(option('all', 'All events'));
-  for (const category of report.categories) filter.append(option(category.field, `${category.field} · ${category.state === 'empty' ? 'none' : category.events.length}`));
-  const empty = el('report-empty-categories'); empty.replaceChildren();
-  for (const field of counts.empty) { const label = document.createElement('span'); label.textContent = `${field}: none`; empty.append(label); }
-  el('report-missing').hidden = !counts.missing.length;
-  text('report-missing', counts.missing.length ? `Fields not supplied: ${counts.missing.join(', ')} (not classified as none)` : '');
-  renderReportEvents();
-}
-
-function renderReportEvents(): void {
-  const events = reportEvents();
-  const pages = Math.ceil(events.length / reportPageSize); reportPage = Math.max(0, Math.min(reportPage, Math.max(0, pages - 1)));
-  const start = reportPage * reportPageSize, rows = events.slice(start, start + reportPageSize);
-  text('report-page', rows.length ? `${start + 1}–${start + rows.length} / ${events.length}` : '0 / 0');
-  button('report-previous').disabled = reportPage === 0; button('report-next').disabled = reportPage >= pages - 1;
-  const list = el('report-events'); list.replaceChildren();
-  for (const event of rows) {
-    const row = document.createElement('li'), item = document.createElement('button'); item.type = 'button'; item.setAttribute('aria-current', String(event.id === selectedReportEvent?.id));
-    const title = document.createElement('strong'); title.textContent = `${event.field} · ${eventCoordinates(event)}`;
-    const targets = document.createElement('small'); targets.textContent = event.targets.length ? event.targets.map(targetLabel).join(' · ') : 'No bone/slot mapping';
-    const timing = document.createElement('small'); timing.textContent = eventTimingLabel(event); if (!event.seek) timing.className = 'no-time';
-    item.append(title, targets, timing); item.onclick = () => chooseReportEvent(event); row.append(item); list.append(row);
-  }
-  if (!rows.length) { const empty = document.createElement('li'); empty.className = 'hint'; empty.textContent = select('report-category').value === 'all' ? 'No events supplied.' : 'none · explicitly supplied empty event array'; list.append(empty); }
-}
-
-function selectReportTarget(): void {
-  if (!selectedReportEvent) return;
-  const {target}=eventSelection(selectedReportEvent,selectedReportTarget);
-  if (!target || !feedbackTargetNames(data.feedbackCatalog,target.kind)?.includes(target.name)) return;
-  if (target.kind==='bone') animationPanel?.select(target);
-  else parts?.select({side:'single',slot:target.name,mode:parts.value()?.mode??'context'});
-}
-
-function chooseReportEvent(event: ReportEvent): void {
-  pause(); selectedReportEvent = event; selectedReportTime = undefined; selectedReportTarget = undefined;
-  const selection = eventSelection(event);
-  const times = select('report-time'); times.replaceChildren();
-  for (const [index, value] of selection.exactTimes.entries()) times.append(option(String(index), `${index + 1}. ${value} s`));
-  times.hidden = !selection.exactTimes.length; el('report-time-label').hidden = times.hidden;
-  const targets = select('report-target'); targets.replaceChildren(option('', 'Select target'));
-  for (const [index, target] of selection.targets.entries()) targets.append(option(String(index), targetLabel(target)));
-  el('report-target-control').hidden = selection.targets.length <= 1;
-  renderReportSelection(); renderReportEvents();
-  if (event.seek) seekReportEvent();
-  selectReportTarget();
-}
-
-function renderReportSelection(): void {
-  const event = selectedReportEvent; el('report-selection').hidden = !event; if (!event) return;
-  text('report-selection-heading', `${event.field} · ${eventCoordinates(event)}`);
-  const exact = eventSeekTime(event, selectedReportTime);
-  text('report-timing', event.times?.length ? `${eventTimingLabel(event)} · Preserves ${event.times.length} discrete times. Gaps are not expanded into a continuous interval.` : eventTimingLabel(event));
-  button('report-seek').disabled = exact === null;
-  text('report-provenance', `Source ${event.source.path}${event.source.pointer}${Object.keys(event.provenance).length ? ' · Original identifiers: ' + JSON.stringify(event.provenance) : ''}`);
-  text('report-details', JSON.stringify({ source: event.source, frames: event.frames, times: event.times, timeInterval: event.timeInterval, durationSeconds: event.durationSeconds, targets: event.targets, provenance: event.provenance, details: event.details }, null, 2));
-}
+const {audition,activeCues,renderCues}=createRigSound({audio:()=>data.manifest.audio,animation:()=>animation,assetUrl:path=>assetUrl(path),
+ el,input,audioPlaying,message,pause,seek,errorText});
 
 /**
  * The timeline-marker seek: report events and reading ticks (#108) both land here — pause, switch to the marker's
@@ -1284,33 +1168,9 @@ function seekMarker(clip: string | undefined, exact: number, what: string): bool
   seek(exact);
   return true;
 }
-function seekReportEvent(): void {
-  const event = selectedReportEvent; if (!event) return;
-  const exact = eventSeekTime(event, selectedReportTime); if (exact === null) return;
-  if (!seekMarker(data.report?.animation, exact, 'Report')) return;
-  message((player || video || sequence) ? `Selected report time ${exact} s.` : `Report time ${exact} s · no playback reference; time display only.`);
-}
-/** A reading tick or worst line: its frame's time (frame / fps of the reading's set) in the reading's animation. */
-function seekReading(clip: string, frame: number, exact: number | null, label: string): void {
- if(pairTransport){
-  if(exact===null){message(`${label}: F${frame} has no time; no seek was performed.`,true);return;}
-  const at=pairTransport.ready?readingSeekTime(exact,clipDuration(clip)):exact;
-  if(!Number.isFinite(at)||at<0||at>duration){
-   void pairTransport.pause();
-   message(`Explicit time ${formatSeconds(at)} s is outside the current range of ${formatSeconds(duration)} s. No substitute time was used.`,true);
-   return;
-  }
-  void pairTransport.seekTo(at).then(()=>{
-   if(!screenDom.getElementById('message')?.classList.contains('error'))message(`Reading · ${label} → F${frame} · ${exact.toFixed(4)} s`);
-  });
-  return;
- }
-  if (exact === null) { message(`${label}: F${frame} has no time (the reading's set states no fps); no seek was performed.`, true); return; }
-  // The clip's last sample can sit a rounding hair past the runtime duration; that tick is the clip's end — the end of
-  // the reading's clip, the one the seek switches to (#186), not the clip drawn now.
-  const at = readingSeekTime(exact, clipDuration(clip));
-  if (seekMarker(clip, at, 'Reading')) message(`Reading · ${label} → F${frame} · ${exact.toFixed(4)} s`);
-}
+const seekReading=createReadingSeek({pair:()=>pairTransport,duration:()=>duration,clipDuration,seekMarker,message,
+ hasMessageError:()=>!!screenDom.getElementById('message')?.classList.contains('error')});
+
 
 function tick(now: number): void {
   if(!isActive()&&(!hiddenControlPlayback||disposed))return;
@@ -1718,8 +1578,7 @@ function sealedRecordRigReadOnly():string|null {return host?.record&&data?.recor
 
 function bind(): void {
   button('strip-export').onclick = () => { void exportStrip(); };
-  button('chest-export').onclick = () => { void exportChest(); };
-  for (const event of ['input', 'change']) el('chest-regions').addEventListener(event, renderChest);
+  bindChestForm({el,button,render:renderChest,exportChest});
   // A discarded local draft restores the form after its button's own handler; re-read the tool then.
   for (const id of ['draft-recovery', 'review-draft-recovery']) el(id).addEventListener('click', () => { renderChest(); restoreEnvironment(); physicsPanel?.restore(); bonesPanel?.restore(); cutsPanel?.restore(); clothPanel?.restore(); idlePanel?.restore(); rigFieldsPanel?.restore(); syncCorrectionStage(); });
   for (const id of ['strip-scope', ...paired?[]:['strip-reference'], 'strip-format']) select(id).onchange = () => stripStatus('Selection changed. Check the ranges, animation and reference video before downloading.');
@@ -1727,31 +1586,13 @@ function bind(): void {
   angleTool.onclick = () => { if (!input('axis-value').disabled) { showInspector('playback'); chooseAxis(); } };
   select('reference-select').onchange = () => { void showReference(select('reference-select').value); };
   select('person-select').onchange = () => { selectedPerson = select('person-select').value; lastPoseFrame = -1; renderSequenceFrame(); };
-  select('animation-select').onchange = () => {
-    const wasPlaying = playing;
-    chooseAnimation(select('animation-select').value);
-    if (wasPlaying) void playPreview();
-  };
+  const transportControls=rigTransportControls({input,select,button,play:button('play'),text,playing:()=>playing,animation:()=>animation,chooseAnimation,
+   playPreview,pause,seek,seekFrame,audioPlaying,stopAudio,syncPlayerLoop,renderIdle,canRepeatIdle});
+  transportControls.bindAnimation();
   select('part-set').onchange = () => { try { if(!player)return;player.setSet(select('part-set').value || null);drawRig(()=>drawPlayer(player!));fitCamera(); } catch (error) {text('renderer-state',rendererStatus(null,'failed').label); message(errorText(error), true); } };
   select('axis-select').onchange = chooseAxis; input('axis-value').oninput = applyAxis;
   viewDisposers.push(viewport.bindControls(unitScaleMessage));
-  input('scrub').oninput = () => { pause(); seek(Number(input('scrub').value)); };
-  input('frame-number').onfocus = pause;
-  input('frame-number').onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); const value = input('frame-number').value.trim(); seekFrame(value ? Number(value) : NaN); } };
-  button('frame-jump').onclick = () => { const value = input('frame-number').value.trim(); seekFrame(value ? Number(value) : NaN); };
-  input('frame-scrub').oninput = () => seekFrame(Number(input('frame-scrub').value));
-  button('play').onclick = () => {
-    if (playing) { pause(); return; }
-    void playPreview();
-  };
-  input('audio-volume').oninput = () => { text('audio-volume-label', `${Math.round(Number(input('audio-volume').value) * 100)}%`); for (const audio of audioPlaying) audio.volume = Number(input('audio-volume').value); };
-  input('sync-audio').onchange = () => { if (!input('sync-audio').checked) stopAudio(); };
-  select('report-category').onchange = () => { reportPage = 0; renderReportEvents(); };
-  button('report-previous').onclick = () => { reportPage--; renderReportEvents(); };
-  button('report-next').onclick = () => { reportPage++; renderReportEvents(); };
-  button('report-seek').onclick = seekReportEvent;
-  select('report-time').onchange = () => { selectedReportTime = Number(select('report-time').value); renderReportSelection(); seekReportEvent(); };
-  select('report-target').onchange = () => { const value = select('report-target').value; selectedReportTarget = value ? Number(value) : undefined; selectReportTarget(); };
+  transportControls.bindTime();reportView.bind();
   // Saved browser defaults seed a new inspection; explicit links and source drafts restore over them.
   directionPanel=bindDirectionPanel(el('stage-layout'),()=>{
     const inspected=!!inspectedModel&&(!stageSource||stageSource.url===inspectedModel.url);
@@ -1767,67 +1608,54 @@ function bind(): void {
   if(paired){
    for(const side of ['a','b'] as const)pairOverlays[side]=new RigOverlays({canvas:el(side+'-overlay'),rigRoot:el(side+'-root')});
   }else overlays=new RigOverlays({canvas:el<HTMLCanvasElement>('rig-overlay'),rigRoot:el('rig-root')});
-  chestEditor=bindChestEditor({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>activeChestMapping(),
+  bindRigInspectorTools({el,disposeWithScreen:dispose=>viewDisposers.push(dispose),unavailable:sealedRecordRigReadOnly,renderReadingTicks:()=>renderReadingTicks(),
+   chestEditor:bind=>chestEditor=bind({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>activeChestMapping(),
    job:host?(readOnly||host.direction?'read-only':{
     hasPublishedSpec:()=>!!host?.chestLandmarks?.length,
     seeds:()=>inspectionSourceState==='ready'&&stageModelHash===data.reviewedSource.rig?.sha256&&chestMapping.available?host?.chestLandmarks??[]:[],
     selection:()=>{const part=parts?.value();return part?{slot:part.slot,skin:part.identity?.skin??null,attachment:part.identity?.attachment??null}:null;},
     download:edit=>download('chest-landmarks.json',JSON.stringify(edit,null,2)+'\n','application/json'),
    }):undefined,
-   changed:()=>{renderChest();if(host)renderEditDraftState();},download:()=>{void exportChest();},apply:()=>{void applyRebuild();},reset:()=>{void resetRebuild();},message,inspector:()=>selectedInspector(screenDom)});viewDisposers.push(()=>chestEditor?.dispose());
-  const editRefusal=sealedRecordRigReadOnly();
-  if(editRefusal)chestEditor.unavailable(editRefusal);
-  meshEditor=bindMeshEditor({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),readOnly:!!editRefusal,source:meshSource,pause,editContext,
+   changed:()=>{renderChest();if(host)renderEditDraftState();},download:()=>{void exportChest();},apply:()=>{void applyRebuild();},reset:()=>{void resetRebuild();},message,inspector:()=>selectedInspector(screenDom)}),
+   meshEditor:(bind,editRefusal)=>meshEditor=bind({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),readOnly:!!editRefusal,source:meshSource,pause,editContext,
    job:host?(host.record||host.direction||!host.access.capability?'read-only':{slots:()=>data.feedbackCatalog.slots??[],modelHash:()=>inspectionSourceState==='ready'&&chestMapping.available?stageModelHash:null}):undefined,changed:()=>{if(host)renderEditDraftState();redrawOverlay(false);},download:doc=>{void exportMesh(doc);},
-   apply:(doc,line)=>applyMeshDelta(doc,line),applied:()=>appliedOnStage?.schema==='rig-review-applied/3',resetBuild:()=>resetRebuild(stageWorld()),message,confirm:text=>window.confirm(tr(text)),token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()});viewDisposers.push(()=>meshEditor?.dispose());
-  weightsView=bindWeightsView({root:screenDom,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,inspector:()=>selectedInspector(screenDom),slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,
+   apply:(doc,line)=>applyMeshDelta(doc,line),applied:()=>appliedOnStage?.schema==='rig-review-applied/3',resetBuild:()=>resetRebuild(stageWorld()),message,confirm:text=>window.confirm(tr(text)),token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
+   weightsView:bind=>weightsView=bind({root:screenDom,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,inspector:()=>selectedInspector(screenDom),slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,
    model:()=>hasStageModel()?partModel??undefined:null,setup:slot=>assets?setupPoseMesh(assets,partModel,slot,document.createElement('div')):null,changed:()=>redrawOverlay(false),
-   token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()});
-  viewDisposers.push(()=>weightsView?.dispose());weightsView.refresh();
-  bonesPanel=bindBonesPanel({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
-   check:checkBones,editContext,apply:async ops=>{await applyBones(ops);},reset:resetBonesBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()});
-  viewDisposers.push(()=>bonesPanel?.dispose());
-  // #115: cuts, patches and limb joints on the stage; Apply runs rig-parts build through the patch runner.
-  cutsPanel=bindCutsPanel({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
-   apply:applyCuts,reset:resetCutsBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim(),route:path=>access.route(path)});
-  viewDisposers.push(()=>cutsPanel?.dispose());
-  // #111: the cloth recipe per tag; Apply runs rig-parts propose --cloth --write-config, then builds what it wrote.
-  clothPanel=bindClothPanel({el,root:inputRoot,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
-   apply:applyCloth,reset:resetClothBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()});
-  viewDisposers.push(()=>clothPanel?.dispose());
-  physicsPanel=bindPhysicsPanel({el,root:inputRoot,preview:edits=>{const before=JSON.stringify(physicsPreview.read()),next=physicsPreview.sync(player,edits);if(player?.current&&!playing&&before!==JSON.stringify(next)){player.repose();drawRig(()=>drawPlayer(player!));}return physicsPreview.read();},previewRead:()=>physicsPreview.read(),apply:async ops=>{await applyPhysics(ops);},reset:resetPhysicsBuild,pane:editPane,saved:()=>persistence?.save(),
-   bonePoints:bones=>{if(!player)return null;const project=rigProject(),pane=el('rig-pane').getBoundingClientRect(),view=el('rig-root').parentElement!.getBoundingClientRect(),out=new Map<string,{x:number;y:number}>();for(const name of bones){try{const b=player.bone(name),p=project(b.x,b.y);out.set(name,{x:p.x+view.left-pane.left,y:p.y+view.top-pane.top});}catch{/* a bone this model lacks is not pickable */}}return out;}});
-  viewDisposers.push(()=>physicsPanel?.dispose());
-  meshPanel=bindMeshPanel({el,pane:editPane,project:()=>player?rigProject():null,mapping:()=>chestMapping,bones:()=>activeSetupBones()??[],
+   token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
+   bonesPanel:bind=>bonesPanel=bind({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
+   check:checkBones,editContext,apply:async ops=>{await applyBones(ops);},reset:resetBonesBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
+   cutsPanel:bind=>cutsPanel=bind({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
+   apply:applyCuts,reset:resetCutsBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim(),route:path=>access.route(path)}),
+   clothPanel:bind=>clothPanel=bind({el,root:inputRoot,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
+   apply:applyCloth,reset:resetClothBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
+   physicsPanel:bind=>physicsPanel=bind({el,root:inputRoot,preview:edits=>{const before=JSON.stringify(physicsPreview.read()),next=physicsPreview.sync(player,edits);if(player?.current&&!playing&&before!==JSON.stringify(next)){player.repose();drawRig(()=>drawPlayer(player!));}return physicsPreview.read();},previewRead:()=>physicsPreview.read(),apply:async ops=>{await applyPhysics(ops);},reset:resetPhysicsBuild,pane:editPane,saved:()=>persistence?.save(),
+   bonePoints:bones=>{if(!player)return null;const project=rigProject(),pane=el('rig-pane').getBoundingClientRect(),view=el('rig-root').parentElement!.getBoundingClientRect(),out=new Map<string,{x:number;y:number}>();for(const name of bones){try{const b=player.bone(name),p=project(b.x,b.y);out.set(name,{x:p.x+view.left-pane.left,y:p.y+view.top-pane.top});}catch{/* a bone this model lacks is not pickable */}}return out;}}),
+   meshPanel:bind=>meshPanel=bind({el,pane:editPane,project:()=>player?rigProject():null,mapping:()=>chestMapping,bones:()=>activeSetupBones()??[],
    apply:async(part,entry)=>{await applyMesh(part,entry);},reset:resetMeshBuild,folds:async()=>{await meshFolds();},changed:()=>{redrawOverlay(false);densityStrip?.changed();},saved:()=>persistence?.save(),
-   token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()});
-  viewDisposers.push(()=>meshPanel?.dispose());
-  // #173: the density strip beside the Mesh panel's density field.
-  densityStrip=bindDensityStrip({part:()=>meshPanel?.part()??null,entry:()=>meshPanel?.entry()??null,build:buildDensityStrip,load:async i=>{await stageLoadStripRow(stageJobs(), i);},back:()=>stageStripBack(stageJobs()),close:closeDensityStrip});
-  idlePanel=bindIdlePanel({el,root:inputRoot,apply:async(ops,keys)=>{await applyIdle(ops,keys);},reset:resetIdleBuild,pane:editPane,saved:()=>persistence?.save(),
+   token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
+   densityStrip:bind=>densityStrip=bind({part:()=>meshPanel?.part()??null,entry:()=>meshPanel?.entry()??null,build:buildDensityStrip,load:async i=>{await stageLoadStripRow(stageJobs(), i);},back:()=>stageStripBack(stageJobs()),close:closeDensityStrip}),
+   idlePanel:bind=>idlePanel=bind({el,root:inputRoot,apply:async(ops,keys)=>{await applyIdle(ops,keys);},reset:resetIdleBuild,pane:editPane,saved:()=>persistence?.save(),
    preview:fn=>{idleAdjust=fn;setAdjust();},
-   bonePoints:bones=>{if(!player)return null;const project=rigProject(),out=new Map<string,{x:number;y:number}>();for(const name of bones){try{const b=player.bone(name);out.set(name,project(b.x,b.y));}catch{/* a bone this model lacks has no handle */}}return out;}});
-  viewDisposers.push(()=>idlePanel?.dispose());
-  rigFieldsPanel=bindRigFieldsPanel({el,root:inputRoot,active:isActive,apply:async ops=>{await applyRigFields(ops);},reset:resetRigFieldsBuild,reading:async(bone,relative)=>{await runReadings({readings:[{kind:'angle-range',bone,relative}]});},
+   bonePoints:bones=>{if(!player)return null;const project=rigProject(),out=new Map<string,{x:number;y:number}>();for(const name of bones){try{const b=player.bone(name);out.set(name,project(b.x,b.y));}catch{/* a bone this model lacks has no handle */}}return out;}}),
+   rigFieldsPanel:bind=>rigFieldsPanel=bind({el,root:inputRoot,active:isActive,apply:async ops=>{await applyRigFields(ops);},reset:resetRigFieldsBuild,reading:async(bone,relative)=>{await runReadings({readings:[{kind:'angle-range',bone,relative}]});},
    part:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,inspector:()=>selectedInspector(screenDom),pause,saved:()=>persistence?.save(),
    toPane:(x,y)=>{if(!player||!chestMapping.available)return null;const w=chestMapping.toWorld(x,y);return rigProject()(w.x,w.y);},
    toRig:(x,y)=>player&&chestMapping.available?canvasToCrop(rigProject(),chestMapping.toWorld,{x,y}):null,
    slotBox:slot=>{const frame=player?.posedFrame();if(!frame)return null;try{const b=partBounds(frame,slot);if(!b)return null;const project=rigProject(),a=project(b.x,b.y),c=project(b.x+b.width,b.y+b.height);return {left:Math.min(a.x,c.x),right:Math.max(a.x,c.x),top:Math.min(a.y,c.y),bottom:Math.max(a.y,c.y)};}catch{return null;}},
    dial:fn=>{dialAdjust=fn as BoneAdjust|null;setAdjust();},
-   hasTurn:()=>{if(!player)return false;try{player.bone(TURN_BONE);return true;}catch{return false;}}});
-  viewDisposers.push(()=>rigFieldsPanel?.dispose());
-  readingsPanel=bindReadingsPanel({el,run:()=>{void runReadings();},seek:seekReading});
-  retargetPanel=bindRetargetPanel({el,editContext,apply:body=>applyRetarget(body),reset:()=>{void resetRebuild(stageWorld());},seek:seekReading});
-  requirementsPanel=bindRequirementsPanel({el,editContext,check:runRequirements,seek:seekReading,animation:()=>animation,slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,hash:sha256Hex});
-  const tickResize=new ResizeObserver(()=>renderReadingTicks());tickResize.observe(el('transport'));viewDisposers.push(()=>tickResize.disconnect());
+   hasTurn:()=>{if(!player)return false;try{player.bone(TURN_BONE);return true;}catch{return false;}}}),
+   readingsPanel:bind=>readingsPanel=bind({el,run:()=>{void runReadings();},seek:seekReading}),
+   retargetPanel:bind=>retargetPanel=bind({el,editContext,apply:body=>applyRetarget(body),reset:()=>{void resetRebuild(stageWorld());},seek:seekReading}),
+   requirementsPanel:bind=>requirementsPanel=bind({el,editContext,check:runRequirements,seek:seekReading,animation:()=>animation,slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,hash:sha256Hex}),
+  });
   const carry=paired?(target:CameraTarget)=>target==='reference'?undefined:{threshold:CLICK_SLOP_PX,move:(dx:number,dy:number)=>{
    for(const side of ['a','b'] as const){const impulse=dragImpulse(dx,dy,pairScales[side]);if(impulse)pairPlayers[side]?.moved(impulse);}
   }}:rigPanCarry({player:()=>player},viewport.state,()=>drawnSceneCamera?.frame.zoom??1);
   viewDisposers.push(viewport.bindNavigation(carry,panOnly=>isActive()&&(!comments?.active()||!!panOnly)));
   for(const [id,key] of [['layer-images','images'],['layer-mesh','mesh'],['layer-bones','bones']] as const)input(id).onchange=()=>{layers[key]=input(id).checked;redrawOverlay(false);};
   viewDisposers.push(bindLayerShortcuts(shortcutDom));describeLayerToggles(screenDom,el('layer-state').textContent??'');
-  input('idle-repeat').onchange=()=>{syncPlayerLoop();renderIdle();if(animation==='idle'&&canRepeatIdle())void playPreview();};
-  bindEnvironment();
+  transportControls.bindRepeat();environmentPanel.bind();
   for(const id of ['proposal-panel','checkpoint-detail'])el(id).addEventListener('focusin',pause);
   bindInspector();
   if(!paired)document.addEventListener('visibilitychange',()=>{if(!isActive())return;if(document.hidden){const resume=playing;pause();suspendedPreview=resume;}else if(suspendedPreview){suspendedPreview=false;void playPreview();}},{signal:lifecycle.signal});
@@ -1860,7 +1688,7 @@ function bindWorkspace(hasModel=false,empty=false):void {
   const comments=rigInspector.comments.panel;comments.hidden=false;
   comments.querySelector('.review-dialog-header')?.after(el('comments-list-host'));
   communicationPanel.append(comments);
-  inspectorBlocks=bindInspectorBlocks({root:screenDom,sections:[el('inspector-rig'),el('inspector-playback')].concat(paired?[el('inspector-compare')]:[]),available:host?.record&&(!host.record.hasPicture||!hasModel&&!partsOnly)?['feedback']:undefined,bottom:{strip:rigInspector.strip},changed:()=>{if(!paired&&!checkpointPair)syncQuestionImage();workspace?.refresh();persistence?.save();}});
+  inspectorBlocks=bindRigInspectorBlocks({root:screenDom,el,paired,recordHasPicture:host?.record?.hasPicture,hasModel,partsOnly,strip:rigInspector.strip,changed:()=>{if(!paired&&!checkpointPair)syncQuestionImage();workspace?.refresh();persistence?.save();}});
   if(paired)inspectorBlocks.activate('compare');
   workspace?.refresh();
 }
@@ -1928,7 +1756,7 @@ async function start(): Promise<void> {
     // Checkpoints and reference fold away when the package supplies neither.
     (el('package-context') as HTMLDetailsElement).open = data.manifest.checkpoints.length > 0 || data.manifest.references.length > 0;
     const sourceFiles = el('source-files'); for (const file of data.manifest.authoring) { const a = document.createElement('a'); a.href = assetUrl(file.path); a.textContent = file.label; a.className = 'source-link'; a.target = '_blank'; a.rel = 'noopener'; sourceFiles.append(a); } if (!data.manifest.authoring.length) sourceFiles.textContent = 'No source files supplied';sourceFiles.parentElement!.hidden=!data.manifest.authoring.length;
-    populateChestBones(); bind(); parts=new PartExplorer(el('workspace-left'),el('selected-part'),previous=>{if(rigDifference){leaveRigDifference();renderLayout();}const part=parts?.value();if(!stageCorrectionRebinding&&(previous?.side!==part?.side||previous?.slot!==part?.slot||previous?.mode!==part?.mode))stageDraftRequestToken++;if(player&&inspectionSourceState==='ready')animationPanel?.capture(player,parts?.frame(toolSide()));else animationPanel?.capture(null,undefined);weightsView?.refresh();redrawOverlay(true);meshEditor?.selectionChanged();if(stageCorrectionPart&&!stageCorrectionRebinding&&(part?.slot??null)!==stageCorrectionPart){stageCorrectionPart=null;screenDom.getElementById('stage-draft-label')?.remove();}animationPanel?.fromParts(part?.slot??null);meshPanel?.select(part?.slot??null);if(host)chestEditor?.sync();else if(part&&!stageCorrectionRebinding)void openStageCorrection({part:part.slot,instrument:'selection'});requirementsPanel?.selectionChanged();renderDropNotices();if(part){viewport.state.activeCamera='rig';if(view==='reference')setView('rig');if(selectedInspector(screenDom)!=='playback')showInspector('rig');renderCameraControls();}if(!viewport.state.cameraRestoring&&(previous?.side!==part?.side||previous?.slot!==part?.slot))cameraAction(()=>fitActiveCamera(part?'rig':availableCamera()));persistence?.save();}); bindAnimationInspection(); updateStripControls(); renderCheckpoints(); renderProposals(); renderProvenance(); updateSavedState(); renderCues(); initReport();
+    populateChestBones(); bind(); parts=new PartExplorer(el('workspace-left'),el('selected-part'),previous=>{if(rigDifference){leaveRigDifference();renderLayout();}const part=parts?.value();if(!stageCorrectionRebinding&&(previous?.side!==part?.side||previous?.slot!==part?.slot||previous?.mode!==part?.mode))stageDraftRequestToken++;if(player&&inspectionSourceState==='ready')animationPanel?.capture(player,parts?.frame(toolSide()));else animationPanel?.capture(null,undefined);weightsView?.refresh();redrawOverlay(true);meshEditor?.selectionChanged();if(stageCorrectionPart&&!stageCorrectionRebinding&&(part?.slot??null)!==stageCorrectionPart){stageCorrectionPart=null;screenDom.getElementById('stage-draft-label')?.remove();}animationPanel?.fromParts(part?.slot??null);meshPanel?.select(part?.slot??null);if(host)chestEditor?.sync();else if(part&&!stageCorrectionRebinding)void openStageCorrection({part:part.slot,instrument:'selection'});requirementsPanel?.selectionChanged();renderDropNotices();if(part){viewport.state.activeCamera='rig';if(view==='reference')setView('rig');if(selectedInspector(screenDom)!=='playback')showInspector('rig');renderCameraControls();}if(!viewport.state.cameraRestoring&&(previous?.side!==part?.side||previous?.slot!==part?.slot))cameraAction(()=>fitActiveCamera(part?'rig':availableCamera()));persistence?.save();}); bindAnimationInspection(); updateStripControls(); renderCheckpoints(); renderProposals(); renderProvenance(); updateSavedState(); renderCues(); reportView.init();
     if(!host&&!data.capabilities.preRig)renderPendingSubjects([]);
     const requestedId = entryParams.get('checkpoint'),initial=initialReviewSelection(data.manifest,requestedId,data.explicitReference?.id,data.initialAnimation??undefined),first=initial.checkpoint;
     rigInput=data.manifest.model?{state:'pending'}:{state:'absent'};renderLayout();
@@ -2006,7 +1834,7 @@ async function startParts(opened:PartsSubjectEntry,saved:PartsSubjectSession,wri
  renderPartsProvenance();viewDisposers.push(onScreenLanguage(renderPartsProvenance));
  text('provenance-full',JSON.stringify({subject:'parts',sourceHash:subject.sourceHash,painting:subject.painting,images:subject.items.map(({name,imageHash})=>({name,imageHash}))},null,2));
  text('source-files',`source ${subject.sourceHash}`);const provenanceHint=screenDom.querySelector<HTMLElement>('.provenance>.hint');if(provenanceHint)setSourceText(provenanceHint,'Source files remain unchanged.');
- for(const tab of screenDom.querySelectorAll<HTMLButtonElement>('[data-block-target]'))if(!['selected-part','feedback'].includes(tab.dataset.blockTarget??'')){tab.disabled=true;setSourceAttribute(tab,'title',unavailable);}
+ disablePartsInspectorBlocks(screenDom,unavailable);
  for(const tool of screenDom.querySelectorAll<HTMLButtonElement>('[data-workspace-view-tools] button')){tool.hidden=false;tool.disabled=true;setSourceAttribute(tool,'title',unavailable);}
  input('layer-images').disabled=false;input('layer-mesh').disabled=!subject.items.some(item=>item.mesh);input('layer-bones').disabled=true;
  describeLayerToggles(screenDom,unavailable);
@@ -2950,7 +2778,7 @@ async function setupPersistence(keepCameraOnResume=false):Promise<boolean> {
  let restoredChestFormPart:string|null=null;
  inspectionOpening=true;try{
  persistence=await connectInspectionPersistence({...persistenceOptions,scope:'single:'+data.manifest.id+':'+data.sourceHash,binding:inspectionBinding(),baseline:submittedBaseline!,session:()=>session,reviewDirty:()=>dirty,restoreSession:(value,isDirty)=>{session=value;dirty=isDirty;renderProposals();renderCheckpoint();renderCheckpoints();renderProvenance();updateSavedState();},bookmark:navigationBookmark,restoreBookmark:(b,s)=>restoreInspection(b,s,session.feedback.some(f=>isTimeOnlyFeedback(f)&&JSON.stringify((f.context as any).comment.bookmark)===JSON.stringify(b)),keepCameraOnResume||bookmarkCameraKept(inspectionOpening,!!host)),
- ui:()=>({chestFormPart,...(host?{chestLandmarkDraft:chestEditor?.jobDraftText()??null}:{}),inspectorScroll:workspace?.scroll()??'{}',...(inspectorBlocks?activeBlocksUI(inspectorBlocks.state()):{}),reportCategory:select('report-category').value,reportPage,reportEvent:selectedReportEvent?.id??null,reportTime:selectedReportTime??null,reportTarget:selectedReportTarget??null}),restoreUI:value=>{restoredChestFormPart=typeof value.chestFormPart==='string'?value.chestFormPart:null;if(typeof value.reportCategory==='string'&&[...select('report-category').options].some(o=>o.value===value.reportCategory))select('report-category').value=value.reportCategory;if(typeof value.reportPage==='number'&&Number.isSafeInteger(value.reportPage)&&value.reportPage>=0)reportPage=value.reportPage;selectedReportEvent=typeof value.reportEvent==='string'?data.report?.categories.flatMap(c=>c.events).find(e=>e.id===value.reportEvent)??null:null;selectedReportTime=typeof value.reportTime==='number'?value.reportTime:undefined;selectedReportTarget=typeof value.reportTarget==='number'?value.reportTarget:undefined;renderReportEvents();renderReportSelection();inspectorBlocks?.restore(restoreActiveBlocksUI(value));workspace?.restoreScroll(value.inspectorScroll);},afterInputs:draft=>{
+ ui:()=>({chestFormPart,...(host?{chestLandmarkDraft:chestEditor?.jobDraftText()??null}:{}),inspectorScroll:workspace?.scroll()??'{}',...(inspectorBlocks?activeBlocksUI(inspectorBlocks.state()):{}),...reportView.state()}),restoreUI:value=>{restoredChestFormPart=typeof value.chestFormPart==='string'?value.chestFormPart:null;reportView.restore(value);inspectorBlocks?.restore(restoreActiveBlocksUI(value));workspace?.restoreScroll(value.inspectorScroll);},afterInputs:draft=>{
   if(host){
    const saved=draft?.ui.chestLandmarkDraft;
    chestEditor?.restoreJobDraft(typeof saved==='string'?saved:null);
@@ -2971,18 +2799,7 @@ function chestRegions():OverlayRegion[]{
 function chestCircles():OverlayCircle[]{return readChestCircles(activeChestMapping(),chestEditor,chestField);}
 function chestMarkers(){return readChestMarkers(activeChestMapping(),chestEditor,input);}
 function populateChestBones():void {
- const bones=activeSetupBones();
- const list=screenDom.getElementById('lm-bones');if(list){list.replaceChildren();for(const name of bones??[])list.append(option(name,name));}
- const part=stageCorrectionPart??chestFormPart,seeded=rebuildStatus&&part?chestSeed(chestStatusForPart(rebuildStatus,part)):null;
- for(const row of chestRegionRows){
-  const id=chestRowId(row,'bone'),nameId=chestRowId(row,'name'),node=select(id),current=node.value,seededRow=seeded?.rows.find(r=>r.row===row);
-  const rowName=input(nameId).value.trim(),seededName=(seededRow?.fields[nameId]??'').trim();
-  const keep=current||(node.disabled&&rowName&&rowName===seededName?(seededRow?.fields[id]??'').trim():'');
-  node.replaceChildren(option('',bones?'Select bone':'No model bones'));
-  for(const name of bones??[])node.append(option(name,name));
-  if(bones&&keep&&bones.includes(keep))node.value=keep;
-  node.disabled=!bones;
- }
+ fillChestBones({root:screenDom,select,input,option,bones:activeSetupBones(),status:rebuildStatus,part:stageCorrectionPart??chestFormPart});
 }
 function updateChestMapping():void {
  const root=activeSetupBones()?.[0];let at:{x:number;y:number}|null=null;
@@ -2991,11 +2808,7 @@ function updateChestMapping():void {
  renderChest();
 }
 function renderChest():void {
- for(const id of ['chest-crop-w','chest-crop-h']){const node=input(id);node.readOnly=chestMapping.available;if(chestMapping.available)node.value=String(id==='chest-crop-w'?chestMapping.crop.w:chestMapping.crop.h);}
- text('chest-mapping',chestMapping.available?`Crop → rig world from the model: ${chestMapping.basis}.`:`${chestMapping.reason}. No overlay is drawn; enter the crop size to export.`);
- el('chest-mapping').classList.toggle('error',!chestMapping.available);
- const value=chestEvaluation();text('chest-status',value.ok?`${value.document.mesh.value.contour.regions.map(r=>`${r.name} → ${r.bone}`).join(' · ')} · valid for export`:value.error);
- el('chest-status').classList.toggle('error',!value.ok);
+ renderChestForm({input,el,text,chestMapping,evaluate:chestEvaluation});
  chestEditor?.sync();meshEditor?.sync();weightsView?.sync();bonesPanel?.sync();cutsPanel?.sync();clothPanel?.sync();renderDropNotices();redrawOverlay(false);
 }
 function editExportSource(){return {sourceHash:data.sourceHash,reviewedSource:data.reviewedSource,mapping:chestMapping};}
@@ -3014,14 +2827,10 @@ function stepEnvironment(dt:number):void {
 }
 /** A standing world already in force is not set again: `environment` clears the player's seek replay cache (#935: a paused seek applies it). */
 function applyEnvironment():void {if(paired&&pairMode()==='compare')return;if(player&&environmentApplied()){const next=environmentFor(wind.read(),gravityValue()),now=player.environment();if(String(next.wind)!==String(now.wind)||String(next.gravity)!==String(now.gravity))player.environment(next);}renderEnvironment();}
-function renderEnvironment():void {
- if(!player)return;
- const reading=wind.read();
- text('wind-readout',(environmentApplied()?windReadout(reading,gravityValue()):RUNTIME_START_READOUT)+environmentNote);
- const gust=button('wind-gust');gust.disabled=reading.gusting;if(gust.getAttribute('aria-pressed')!==String(reading.gusting))gust.setAttribute('aria-pressed',String(reading.gusting));setSourceText(gust,reading.gusting?'Gusting…':'Gust');
- text('wind-base-label',input('wind-base').value);text('gravity-label',gravityValue().toFixed(2));
- renderSchedule();
-}
+const environmentPanel=createEnvironmentPanel({input,button,text,wind,hasPlayer:()=>!!player,playing:()=>playing,note:()=>environmentNote,
+ environmentApplied,gravityValue,useWorld,animation:()=>animation,checkAnimation,worldFor,clearNote:()=>{environmentNote='';},save:()=>persistence?.save(),syncEnvironmentInputs,errorText,queueJolts:steps=>joltQueue.push(...steps),
+ resetPhysics,undoApply,restartWindClock,seek,applyEnvironment,download,runEnvironmentCheck,message});
+function renderEnvironment():void {environmentPanel.render();}
 function clipDuration(name:string):number{return assets?.animations.find(item=>item.name===name)?.duration??data.manifest.animations.find(item=>item.id===name)?.duration??0;}
 function checkAnimation():string{return selectCheckAnimation(assets?.animations,()=>animation);}
 let worldCache:{key:string;value:WorldExport|{error:string}}|null=null;
@@ -3034,12 +2843,6 @@ function worldFor(name:string):WorldExport|{error:string} {
 function restartWindClock(at=0):void {joltQueue=resetWindClock(wind,joltQueue,at);}
 /** #183: every clip restart restarts the wind clock while the schedule is watched. #935: a paused seek sets it to the seek's time. */
 function clipMoved(move:ClipMove):void {const at=player?windClockOnMove(move,useWorld(),playing):null;if(at!==null){restartWindClock(at);applyEnvironment();}}
-let scheduleShown='';
-function renderSchedule():void {
- const world=worldFor(animation),check=checkAnimation(),checked=check!==animation?worldFor(check):null;
- const shown='error' in world?world.error:`${world.summary}${useWorld()?' · used for readings and Apply':''}${checked&&!('error' in checked)&&checked.sha256!==world.sha256?` · check reads ${check}'s: ${checked.summary}`:''}`;
- if(shown!==scheduleShown){scheduleShown=shown;text('environment-schedule',shown);}
-}
 function feedbackSchedule(){if(!player||!environmentApplied())return null;const world=worldFor(animation);return 'error' in world?null:scheduleContext(world,useWorld());}
 let environmentCheckBusy=false;
 /** Check under this world: `rig-parts check --environment` on the build on the stage, beside that build's default-world check. */
@@ -3061,32 +2864,6 @@ function bindStageEnvironmentCheck(side?:PairSide){
  });
 }
 function runEnvironmentCheck(){return (paired?pairEnvironmentChecks[editSide]:rigEnvironmentCheck)();}
-/** Every control change engages the environment; until then the player stands at the runtime start values. */
-function engage(change:()=>void):void {
- try{change();input('environment-applied').checked=true;environmentNote='';applyEnvironment();persistence?.save();}
- catch(error){message(`Environment unchanged: ${errorText(error)}`,true);syncEnvironmentInputs();}
-}
-function bindEnvironment():void {
- input('wind-base').oninput=()=>engage(()=>wind.setBase(Number(input('wind-base').value)));
- input('wind-breeze').onchange=()=>engage(()=>wind.setBreeze(input('wind-breeze').checked));
- input('wind-repeat').onchange=()=>engage(()=>wind.setRepeat(input('wind-repeat').checked));
- input('wind-gust-peak').onchange=()=>engage(()=>wind.setGustPeak(Number(input('wind-gust-peak').value)));
- input('wind-gust-duration').onchange=()=>engage(()=>wind.setGustDuration(Number(input('wind-gust-duration').value)));
- input('gravity').oninput=()=>engage(()=>{environmentFor(wind.read(),gravityValue());});
- button('wind-gust').onclick=()=>engage(()=>wind.triggerGust());
- button('jolt').onclick=()=>{if(!player)return;joltQueue.push(...joltPacket(wind.read().time));if(!playing)message('Jolt queued · it reaches the physics on the next steps; press Play.');};
- button('physics-reset').onclick=resetPhysics;
- button('applied-undo').onclick=()=>{void undoApply();};
- input('environment-use').onchange=()=>{
-  if(!input('environment-use').checked){message('Use for readings is off: readings send the standing wind and gravity, Apply\'s check reads the default world.');renderSchedule();return;}
-  const world=worldFor(animation);
-  if('error' in world){input('environment-use').checked=false;message(world.error,true);renderSchedule();return;}
-  // The watched world starts where the schedule does: a fresh wind clock at the clip's first frame.
-  restartWindClock();seek(0);applyEnvironment();message(`Use for readings: ${world.summary} · the wind clock restarts with the clip.`);
- };
- button('environment-export').onclick=()=>{const world=worldFor(animation);if('error' in world){message(world.error,true);return;}download('rigc-environment.json',world.text,'application/json');message(`Exported ${world.summary}. The download is the bytes readings, Apply and feedback carry; the package is unchanged.`);};
- button('environment-check').onclick=()=>{void runEnvironmentCheck();};
-}
 /** Reset: the runtime's start values, then the player's reopen-then-step to the current time, so the physics history is cleared. */
 function resetPhysics():void {
  if(!player)return;
@@ -3112,22 +2889,9 @@ function enableEnvironment(modelUrl:string,fetcher:typeof fetch):void {
  if(!rig){inspectedDocumentReason='PHYSICS_TUNING_UNAVAILABLE: no reviewed rig identity';refreshPhysics();return;}
  void loadModelDocument(modelUrl,rig.sha256,fetcher).then(loaded=>{if(loaded.ok)inspectedDocument=loaded.document;else inspectedDocumentReason=`PHYSICS_TUNING_UNAVAILABLE: ${loaded.reason}`;refreshPhysics();},error=>{inspectedDocumentReason=`PHYSICS_TUNING_UNAVAILABLE: ${errorText(error)}`;refreshPhysics();});
 }
-/** The panel's rows: the inspected model's constraints against the handoff config's (both must be read). */
 function refreshPhysics():void {
- if(!physicsPanel)return;
- if(inspectedDocumentReason){physicsPanel.load({available:false,reason:inspectedDocumentReason},[]);return;}
- if(!inspectedDocument)return;
- if(!rebuildStatus){text('physics-panel-state','Reading the producer handoff…');text('idle-tracks-state','Reading the producer handoff…');return;}
- if(!rebuildStatus.inputs||!rebuildStatus.producer){physicsPanel.load({available:false,reason:rebuildStatus.reason??'PHYSICS_TUNING_UNAVAILABLE: no producer handoff'},[]);refreshIdle();return;}
- const bones=(inspectedDocument as {bones?:unknown}).bones,list=Array.isArray(bones)?bones.filter((b):b is {name:string;parent?:string}=>!!b&&typeof (b as {name?:unknown}).name==='string'):[];
- physicsPanel.load(tuningRows(rebuildStatus.constraints??null,inspectedDocument),list);
- refreshIdle();
-}
-/** The Idle tracks panel (#104): the config's idle and its keying from `GET /api/rebuild`, the drawn model's bone setups. */
-function refreshIdle():void {
- if(!idlePanel||!rebuildStatus)return;
- idlePanel.load(rebuildStatus.idle??null,rebuildStatus.inputs?null:rebuildStatus.reason??'IDLE_TRACKS_UNAVAILABLE: no producer handoff');
- if(!stageDocumentSet&&inspectedDocument)idlePanel.model(boneSetup(inspectedDocument));
+ refreshPhysicsRows({physicsPanel,inspectedDocumentReason,inspectedDocument,rebuildStatus,text,
+  refreshIdle:()=>refreshIdleRows(idlePanel,rebuildStatus,()=>!stageDocumentSet&&inspectedDocument?boneSetup(inspectedDocument):null)});
 }
 let stageDocumentSet=false;
 /** A model document's bone setups as play poses them before the timelines (absent channels are play's defaults). */
@@ -3155,25 +2919,8 @@ async function applyMeshDelta(doc:MeshEditDocument,line:(text:string)=>void):Pro
  return stageApplyMeshDelta(stageJobs(),doc,line);
 }
 let chestFormPart:string|null=null;
-const chestPartDrafts=new Map<string,Record<string,{value:string;checked?:boolean}>>();
-/** Rebinding is explicit: defaults and both modes belong to the new part, while reopening the same part keeps edits. */
-function rebindChestPart(status:RebuildStatusView,part:string):void {
- if(chestFormPart===part)return;
- const next=chestPartFields(status,part);
- const ids=[...chestInputIds,...LANDMARKS.flatMap(({key})=>['x','y'].map(axis=>`lm-${key}-${axis}`)),'lm-alpha','lm-clearance','lm-bone_r','lm-bone_l','bust-mode'];
- if(chestFormPart)chestPartDrafts.set(chestFormPart,Object.fromEntries(ids.flatMap(id=>{const node=screenDom.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;return node?[[id,{value:node.value,...(node instanceof HTMLInputElement?{checked:node.checked}:{})}]]:[];})));
- for(const id of ids){const node=screenDom.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;if(!node)continue;
-  if(node instanceof HTMLInputElement){node.value=node.defaultValue;node.checked=node.defaultChecked;}
-  else if(node instanceof HTMLTextAreaElement)node.value=node.defaultValue;
-  else node.value=[...node.options].find(option=>option.defaultSelected)?.value??node.options[0]?.value??'';
- }
- for(const [id,value] of Object.entries(next.fields)){const node=screenDom.getElementById(id) as HTMLInputElement|HTMLSelectElement|null;if(!node)continue;if(node instanceof HTMLInputElement&&node.type==='checkbox')node.checked=value==='true';else node.value=value;}
- input('bust-mode').value=next.mode;
- const saved=chestPartDrafts.get(part);if(saved)for(const [id,field] of Object.entries(saved)){const node=screenDom.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;if(node){node.value=field.value;if(node instanceof HTMLInputElement&&field.checked!==undefined)node.checked=field.checked;}}
- chestFormPart=part;chestEditor?.rebind();
- const refusal=next.seed.refusals.join(' · ');chestEditor?.notify(refusal||null,!!refusal,next.seed.refusals);
- el('chest-regions').dispatchEvent(new Event('input',{bubbles:true}));
-}
+const rebindChestPart=createChestPartBinding({root:screenDom,input,el,currentPart:()=>chestFormPart,
+ setPart:part=>{chestFormPart=part;},editor:()=>chestEditor});
 /** `GET /api/rebuild`: whether Apply can run, and the producer config's regions to start an untouched editor from. */
 async function loadRebuildStatus():Promise<RebuildStatusView|null> {
  if(paired)return loadPairRebuildStatus(editSide);
@@ -3220,25 +2967,10 @@ async function refreshApplied():Promise<void> {
  try{appliedHistory=await api<AppliedHistoryView>('/api/rebuild/history');}catch{return;}
  renderApplied();
 }
-function chestPartForNotice():string|null {
- if(!rebuildStatus)return null;
- if(chestEditor?.mode()==='landmarks'){
-  const read=chestEditor.landmarks();
-  return 'derived' in read?pickBustPart(rebuildStatus,read.derived.regions):pickBustPart(rebuildStatus,[]);
- }
- const designated=designatedRegions(chestField,rebuildStatus?chestSeed(chestStatusForPart(rebuildStatus,chestFormPart)):null);
- return 'regions' in designated?pickPart(rebuildStatus,designated.regions):rebuildStatus.parts.length===1?rebuildStatus.parts[0]!.name:null;
-}
 function renderDropNotices():void {
- const slot=parts?.value()?.slot??stageDraftSelection?.slot??null,meshPart=meshPanel?.part()??slot,chestPart=chestPartForNotice();
- for(const node of screenDom.querySelectorAll<HTMLElement>('[data-rebuild-drop]')){
-  const panel=node.dataset.rebuildDrop as RebuildPanelKind;
-  const part=panel==='mesh'?meshPart:panel==='mesh-edit'?slot:panel==='chest'?chestPart:null;
-  let notice='';let isError=false;
-  try{notice=dropNoticeForPanel(appliedOnStage,panel,{part,handoff:rebuildStatus});}
-  catch(error){notice=errorText(error);isError=true;}
-  node.textContent=notice;node.hidden=!notice;node.classList.toggle('error',isError);
- }
+ const slot=parts?.value()?.slot??stageDraftSelection?.slot??null;
+ renderInspectorDropNotices({root:screenDom,slot,meshPart:meshPanel?.part()??slot,
+  chestPart:chestPartForNotice(rebuildStatus,chestEditor,chestField,chestFormPart),appliedOnStage,rebuildStatus,errorText});
 }
 let readoutStage:AppliedRecord|AppliedPatch|AppliedDelta|AppliedRetarget|AppliedAnimation|null=null;
 const rigStageJobState={
