@@ -323,6 +323,8 @@ body:has(.workspace-drawer[data-panel=inspectorHeight][open]:not(:modal)) .view-
 .animation-view-buttons button[aria-pressed=true],.animation-zoom-buttons button[aria-pressed=true],.animation-pose-buttons button[aria-pressed=true],.animation-tree button[aria-pressed=true]{color:var(--pass);border-color:var(--pass)}
 .animation-editor-bar{display:flex;align-items:center;gap:var(--space-2);margin:0 0 0 auto;padding:0;border:0;background:transparent;font-size:var(--font-size-meta);min-width:0;flex:1 1 auto;justify-content:flex-end;flex-wrap:wrap}
 .animation-editor-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--space-1);margin:0;min-width:0;flex:1 1 auto}
+/* Pair: let the shared actions wrap in the space after the pose tools. */
+body:has(>#app[data-review-screen=compare]) .animation-editor-bar{flex-basis:min-content;max-width:100%}
 .animation-preview-badge{padding:var(--space-1) var(--space-1);border:1px solid var(--warn);border-radius:var(--radius-small);color:var(--warn);font:var(--font-size-meta) var(--font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:36px;max-width:95px;flex:0 1 auto}
 .animation-ops-summary{font:var(--font-size-meta) var(--font-sans);color:var(--fg-muted);white-space:nowrap;flex:none}
 .workspace-layout:has(>.parts-explorer) .animation-preview-badge,.workspace-layout:has(>.parts-explorer) .animation-ops-summary{display:none}
@@ -348,13 +350,16 @@ body:has(.workspace-drawer[data-panel=inspectorHeight][open]:not(:modal)) .view-
 .animation-insert-bar button,.animation-key-detail button{line-height:1;white-space:nowrap;flex:none;height:var(--control-compact);padding:0 var(--space-2);font-size:var(--font-size-compact)}
 .animation-key-title{font:var(--font-weight-emphasis) var(--font-size-meta) var(--font-mono);color:var(--fg-strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:110px;max-width:190px;flex:0 1 auto}
 .animation-key-channels{display:inline-flex;align-items:center;gap:var(--space-2);flex:none}
-.workspace-layout:has(>.parts-explorer) .animation-key-inspector{gap:var(--space-1);padding:0 var(--space-1)}
-.workspace-layout:has(>.parts-explorer) .animation-insert-bar,.workspace-layout:has(>.parts-explorer) .animation-key-detail{gap:var(--space-1)}
-.workspace-layout:has(>.parts-explorer) .animation-insert-bar{padding-right:var(--space-1)}
-.workspace-layout:has(>.parts-explorer) .animation-insert-bar select{max-width:98px}
-.workspace-layout:has(>.parts-explorer) .animation-insert-bar input[type=number],.workspace-layout:has(>.parts-explorer) .animation-key-detail input[type=number]{width:42px}
-.workspace-layout:has(>.parts-explorer) .animation-key-title{min-width:0;max-width:84px}
-.workspace-layout:has(>.parts-explorer) .animation-key-channels{gap:var(--space-1)}
+/* Reuse the compact Key Bar in pair, including when the inspector is in its drawer. */
+:is(.workspace-layout:has(>.parts-explorer),:where(body:has(>#app[data-review-screen=compare]))) .animation-key-inspector{gap:var(--space-1);padding:0 var(--space-1)}
+:is(.workspace-layout:has(>.parts-explorer),:where(body:has(>#app[data-review-screen=compare]))) :is(.animation-insert-bar,.animation-key-detail,.animation-key-channels){gap:var(--space-1)}
+:is(.workspace-layout:has(>.parts-explorer),:where(body:has(>#app[data-review-screen=compare]))) .animation-insert-bar{padding-right:var(--space-1)}
+:is(.workspace-layout:has(>.parts-explorer),:where(body:has(>#app[data-review-screen=compare]))) .animation-insert-bar select{max-width:98px}
+:is(.workspace-layout:has(>.parts-explorer),:where(body:has(>#app[data-review-screen=compare]))) :is(.animation-insert-bar,.animation-key-detail) input[type=number]{width:42px}
+:is(.workspace-layout:has(>.parts-explorer),:where(body:has(>#app[data-review-screen=compare]))) .animation-key-title{min-width:0;max-width:84px}
+body:has(>#app[data-review-screen=compare]) .animation-key-inspector{flex-wrap:wrap;height:auto;max-height:none;overflow:visible}
+body:has(>#app[data-review-screen=compare]) :is(.animation-insert-bar,.animation-key-detail,.animation-key-channels){flex-wrap:wrap;max-width:100%}
+body:has(>#app[data-review-screen=compare]) .animation-key-detail{overflow:visible}
 .animation-key-empty{margin:0;white-space:normal;overflow-wrap:anywhere;text-overflow:clip;font-size:var(--font-size-meta);min-width:0;flex:1 1 auto;line-height:12px}
 .animation-lanes{position:relative;overflow:auto;height:186px;min-height:88px;max-height:560px;border:0;border-block:1px solid var(--border);border-radius:0;background:var(--code-bg);overscroll-behavior:contain;user-select:none;-webkit-user-select:none;flex:none}
 .animation-ruler{position:sticky;top:0;z-index:6;display:grid;grid-template-columns:190px minmax(340px,1fr);height:20px;min-height:20px;align-items:center;background:var(--rv-bar);border-bottom:1px solid var(--border-strong);user-select:none;-webkit-user-select:none}

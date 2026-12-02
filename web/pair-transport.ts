@@ -37,6 +37,7 @@ export function bindPairTransport(host:PairTransportHost) {
  let ready=false,seeking=false,disposed=false,idleHeld=true,loopRestarting=false,suspendedPreview=false;
  let seekAbort:AbortController|null=null,videoCallback:number|null=null,fallbackCallback:number|null=null,latestSeek=0;
  let referenceFrames:VideoInfo|null=null,requestedProducer:{side:Side;frame:number;time:number}|null=null,endStopReason:string|null=null;
+ let frameIndexReady:Promise<void>|undefined;
  const presentation=new ComparePresentation(),rendererBadges={a:new RendererBadge(),b:new RendererBadge()};
  const associations:Record<Side,Map<number,number|null>>={a:new Map(),b:new Map()};
  let pairInputs:PairInputs={a:{state:'pending'},b:{state:'pending'},reference:{state:'pending'},domain:null};
@@ -162,22 +163,29 @@ function seekReferenceFrame(target: number, signal: AbortSignal,selected:VideoFr
   });
 }
 
-async function seekTo(target: number,producer:{side:Side;frame:number;time:number}|null=null,endReason:string|null=null,continuing=false): Promise<void> {
+async function seekTo(target: number,producer:{side:Side;frame:number;time:number}|null=null,endReason:string|null=null,continuing=false,legacyBookmark?:AbortSignal): Promise<void> {
   if (!domain || !players.a || !players.b || !ready) return;
+  if(legacyBookmark){await frameIndexReady;if(legacyBookmark.aborted||disposed)return;}
   if(!continuing)idleHeld=true;
   let selected:VideoFrame|null=null;
-  try { requireCommonTime(target, domain);if(referenceFrames&&typeof video.requestVideoFrameCallback==='function')selected=inspectionReferenceFrame(referenceFrames,target,domain); } catch (error) { message(describe(error), true); return; }
+  try { requireCommonTime(target, domain);if(!legacyBookmark&&referenceFrames&&typeof video.requestVideoFrameCallback==='function')selected=inspectionReferenceFrame(referenceFrames,target,domain); } catch (error) { message(describe(error), true); return; }
   const reportInspection=host.beginInspectionStatus?.()??message;
   stop(); seekAbort?.abort(); seekAbort = new AbortController(); const signal = seekAbort.signal, generation = ++latestSeek; seeking = true; invalidateTrace('Synchronizing reference video and both rigs');
   try {
     const sample=await seekReferenceFrame(target,signal,selected);
     if(signal.aborted||generation!==latestSeek)throw new DOMException('Reference seek superseded','AbortError');
+    if(legacyBookmark?.aborted)return;
     if(sample.time<domain.start||sample.time>domain.end)throw new ReferenceSelectionUnavailable('the presented reference timestamp is outside the shared clip domain; choose a supported time');
     const seekMode=host.seekMode(sample.time,continuing);
     const inspected=presentation.inspect(sample,inspectionPlayer('a',seekMode),inspectionPlayer('b',seekMode),domain,()=>performance.now());
     const value=inspected.inspection!;
     if (generation !== latestSeek || signal.aborted) return;
     requestedProducer=producer;endStopReason=endReason;seeking = false; lastPresented = { time: value.reference, source: value.source }; renderTrace(value);renderPresentation(inspected);
+    // Old bookmarks store a media cursor. Restore it only inside the frame the decoder actually presented.
+    if(legacyBookmark&&referenceFrames&&sample.source==='video-frame'&&video.currentTime===target){
+     const shown=referenceFrameAtTime(referenceFrames,sample.time);
+     if(shown&&shown.time<=target&&target<(referenceFrames.frames[shown.index+1]?.time??referenceFrames.duration))input('scrub').value=String(target);
+    }
     if(endReason!==null)message(endReason);
     else reportInspection('Inspecting both rigs at the actual reference video time.');
   } catch (error) { if (!signal.aborted && generation === latestSeek){if(error instanceof ReferenceSelectionUnavailable){stop();invalidateTrace(describe(error));message(describe(error),true);}else failPair(error);} }
@@ -244,7 +252,7 @@ async function restartIdle():Promise<void> {
   ready=true;input('scrub').max=String(domain.end);input('time-input').max=String(domain.end);
   text('domain',`Shared range 0–${formatSeconds(domain.end)} s · Neither side is independently clamped or looped`);
   input('scrub').disabled=false;input('time-input').disabled=false;button('seek').disabled=false;button('play').disabled=domain.end===0;
-  void loadFrameIndex();
+  frameIndexReady=loadFrameIndex();
  }
  function reportError(error:unknown):void {message(describe(error),true);}
  select('frame-basis').onchange=frameControls;

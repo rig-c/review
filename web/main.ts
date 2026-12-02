@@ -4213,6 +4213,12 @@ function captureEditorInputs():ReturnType<typeof captureInputs>{
   'environment-applied','environment-use','wind-base','wind-breeze','wind-repeat','wind-gust-peak','wind-gust-duration','gravity'])delete fields[id];
  return fields;
 }
+function projectPairParts():void {
+ const mode=pairMode(),side=editSide,label=side.toUpperCase();
+ parts?.setVisibleSide(mode==='compare'?null:side);
+ parts?.setStatusHint(mode==='compare'||readOnly?null:t('Setup and Animate tools target Build {0} ({1}): Apply rebuilds only Build {2} in scratch; supplied source art and compiled packages on disk are never modified.',
+  [label,pairData![side].manifest.title,label],'en'));
+}
 function setEditSide(next:PairSide):void {
  if(next===editSide||switchingSide||!sideBuilds[next]||pairGesture!==null)return;
  const previous=editSide,definition=pairData![next];
@@ -4247,7 +4253,7 @@ function setEditSide(next:PairSide):void {
   else void loadRequirements();
   writeRebuildDraft(el('rebuild-applied'),appliedOnStage);renderApplied();renderStrip();void refreshDensityStrip(next);
  }finally{switchingSide=false;}
- parts?.setVisibleSide(pairMode()==='compare'?null:next);
+ projectPairParts();
  if(oldPlayer?.current&&!pairTransport?.playing){oldPlayer.seek(pairTransport?.time??time);oldPlayer.draw();parts?.present(previous);}
  applyEnvironment();
  setAdjust(pairMode()!=='compare'&&environmentApplied());redrawOverlay(true);pairJobsUI.enter(next);persistence?.save();
@@ -4276,19 +4282,27 @@ function renderOrderedLayout():void {
  controls.setDisabled('compare',state?.reasons.compare??null);
  syncStageLayout(stage);fitCamera();
 }
+let pairWorldActive=false;
 function refreshPairMode():void {
  const mode=pairMode(),transport=pairTransport;
- if(player){
-  player.environment(null);
-  player.adjust=mode==='compare'?turnAdjust:composeStageAdjust(idleAdjust,dialAdjust,turnAdjust,animAdjust);
-  if(mode!=='compare')applyEnvironment();
+ button('play').hidden=mode!=='animate';
+ const worldActive=mode!=='compare',boundaryChanged=pairWorldActive!==worldActive;
+ pairWorldActive=worldActive;
+ if(boundaryChanged){
+  pairStepped=false;
+  if(player){
+   player.environment(null);
+   player.adjust=worldActive?composeStageAdjust(idleAdjust,dialAdjust,turnAdjust,animAdjust):turnAdjust;
+   if(worldActive)applyEnvironment();else renderEnvironment();
+   const held=transport?.time;
+   if(player.current&&!transport?.playing&&held!=null){
+    player.seek(held);player.draw();parts?.present(editSide);
+   }
+  }
  }
- if(transport&&!transport.seeking&&!viewport.state.cameraRestoring){
-  const held=transport.time;
-  if(held!==null&&(mode==='compare'||!transport.playing))void transport.seekTo(held);
- }
- parts?.setVisibleSide(mode==='compare'?null:editSide);
- refreshAnimationInspection();persistence?.save();
+ projectPairParts();refreshAnimationInspection();
+ if(boundaryChanged){presentOrderedPose();redrawOverlay(true);}
+ persistence?.save();
 }
 function pairPaneLabels(trace:CompareTrace|null):void {
  if(!pairData)return;
@@ -4462,7 +4476,10 @@ async function restorePairBookmark(bookmark:InspectionBookmark,signal:AbortSigna
    const mode=selection.mode??(selection.inspector==='rig'?'setup':selection.inspector==='playback'?'animate':'compare');
    showInspector(mode==='setup'?'rig':mode==='animate'?'playback':'compare',false);
    turnPad?.restore(selection.turn);parts?.select(selection.part??null);
-   if(value.time!==null){await transport.seekTo(value.time);if(signal.aborted||!transport.trace)throw new Error('Saved reference inspection could not settle');}
+   if(value.time!==null){
+    await transport.seekTo(value.time,null,null,false,selection.mode===undefined?signal:undefined);
+    if(signal.aborted||!transport.trace)throw new Error('Saved reference inspection could not settle');
+   }
    appearance?.set(value.theme);applyPairLayers(value.layers);
    for(const target of ['a','b','reference'] as const){
     const camera=value.view.cameras[target],frame=paneFrame(target,true);
@@ -4663,7 +4680,6 @@ async function startOrderedPair():Promise<void> {
  const endTime=duration.toFixed(4);
  // Reserve the longest tabular time readout even when a seek briefly clears it.
  el('time').style.inlineSize=`${2*endTime.length+5}ch`;
- button('play').hidden=!pairTransport.ready;
  const initialSide=pairPlayers.a?'a':pairPlayers.b?'b':'a';
  editSide=initialSide;player=pairPlayers[initialSide]??null;assets=pairAssets[initialSide]??null;data=pairSideData(source[initialSide]);
  overlays=pairOverlays[initialSide]??null;
