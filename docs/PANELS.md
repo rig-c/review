@@ -25,8 +25,8 @@ source provenance and frame-strip export in single review) and enters pin mode; 
 in the act row beneath the top bar saves standalone comments locally
 ([Local comment sends](REVIEW_PACKAGE.md#local-comment-sends)), submits a pair
 session (beside **Feedback JSON** and **Issue Markdown** on a pair), or sends a
-comment-only act in a live job (#1239, #1314). Escape or turning **Comment · C (n)**
-off leaves comment mode; the local draft keeps saving as you edit, and the act
+comment-only act in a live job (#1239, #1314). Turning **Comment · C (n)** off
+leaves comment mode and Escape cancels an active drag or composer; the local draft keeps saving as you edit, and the act
 row and footer show its state. (Until #835 and #1041, **Write review** opened a
 modal `#review-dialog`, and until 5.0.0, #1314 and #1321, **Submit review**
 wrote a package review decision.)
@@ -218,7 +218,7 @@ held, or on key repeat; Space stays pan and Enter stays frame entry. A disabled
 toggle shows why as a tooltip, and the footer shows the same layer status. The
 footer also gathers the message, player, layout, renderer, idle, remote control
 and draft state; **View region** opens the numeric view (with **Copy view link** on a pair). Side by side,
-Reference and Rig (plus Difference in Setup) are in the **View** menu at the right end of the view bar,
+Reference, Rig and Difference (enabled in Setup) are in the **View** menu at the right end of the view bar,
 labelled with the current choice; a pair offers Side by side.
 
 The side and bottom panels are resizable. The separators are thin (4px)

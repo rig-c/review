@@ -243,7 +243,7 @@ source hash. Status is not another feedback input or approval action.
 Animate retains its existing transport and timeline. Time navigation does not
 write motion; typed keyed edits go through the installed producer's scratch
 build path. Compare drives both builds from the shared reference video playhead,
-adding seconds and Review frame seek controls to the transport (#1363).
+adding a seconds seek to the transport and a Review frame row below it (#1363).
 
 ### C13 Read-only context blocks
 
@@ -286,7 +286,7 @@ or ownership beyond the existing cards:
 - #725: a joined Create project opens at its current stage, including an
   interview-stage project with no build yet.
 
-B (#722): superseded before 5.0.0 when #1251 and #1328 retired the interview answer forms and panel.
+B (#722): superseded in 5.0.0 (#1251 in 4.22.0, #1328 in 5.0.0), which retired the interview answer forms and panel.
 F (#734): hub/owner single-entry adoption shipped in [2.13.0](../CHANGELOG.md#2130); hub removed in [4.0.0](../CHANGELOG.md#400).
 #756: shipped in [2.13.0](../CHANGELOG.md#2130); remaining job window removed in [4.0.0](../CHANGELOG.md#400).
 
