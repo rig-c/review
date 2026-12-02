@@ -62,7 +62,7 @@ export const layerShortcuts=Object.freeze([
  Object.freeze({key:'m',id:'layer-mesh',label:'Mesh edges'}),
  Object.freeze({key:'b',id:'layer-bones',label:'Bone points'}),
 ] as const);
-import {rigLayerControlsMarkup} from '../src/compare-html.ts';
+import {rigLayerControlsMarkup} from '../src/rig-workspace-markup.ts';
 /** Mount the canonical rig layer markup; job hosts retain their translation and state binding. */
 export function createRigLayerControls(options:{jobText?:boolean;translate?:(key:string)=>string}={}):HTMLFieldSetElement {
  const host=document.createElement('div');host.innerHTML=rigLayerControlsMarkup;

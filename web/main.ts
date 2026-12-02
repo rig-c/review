@@ -13,7 +13,8 @@ import type {JobRigMeshHost,JobRigMeshScreen} from './job-rig-screen.ts';
 import {settleAnimationFrames} from './workspace-layout.ts';
 import {captureRigRestStill,rigRestCanvas} from './job-rig-capture.ts';
 import {createPartsViewportProvider,bindPartsSubject,paintRigDifference,loadViewportImage,type PartsSubjectEntry,type PartsSubjectSession} from './parts-viewport-provider.ts';
-import {rigWorkspaceMarkup,rigFeedbackMarkup,sharedViewToolsMarkup,sharedCommentMarkup,renderCompareHtml} from '../src/compare-html.ts';
+import {rigWorkspaceMarkup,rigReviewDialogMarkup as rigFeedbackMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/rig-workspace-markup.ts';
+import {renderCompareHtml} from '../src/compare-html.ts';
 import {bindDirectionPanel} from './direction-panel.ts';
 import {bindWorkspaceVisibility} from './workspace-visibility.ts';
 import type {DirectionInspection} from '../src/direction-inspection.ts';
@@ -87,7 +88,7 @@ import {dropNoticeForPanel,type RebuildPanelKind} from '../src/applied-blocks.ts
 import {bindPhysicsPanel,type PhysicsPanel} from './physics-panel.ts';
 import {bindIdlePanel,type BoneSetup,type IdlePanel} from './idle-panel.ts';
 import {composeStageAdjust,PhysicsPreview} from './preview.ts';
-import {advancePlayback,cueDue} from './playback-clock.ts';
+import {advancePlayback,cueDue,requestDecodedReferenceTime} from './playback-clock.ts';
 import {bindRigFieldsPanel,type RigFieldsPanel} from './rig-fields-panel.ts';
 import {TURN_BONE} from '../src/rig-fields.ts';
 import {type LocalChannel} from '../src/idle-tracks.ts';
@@ -2586,14 +2587,14 @@ async function decodedControlTime(media:HTMLVideoElement,target:number,signal:Ab
  if(signal.aborted)throw new Error('CONTROL_SUPERSEDED');
  if(!media.seeking&&media.currentTime===target&&controlledVideoSample?.media===media&&controlledVideoSample.position===target)return controlledVideoSample.time;
  return await new Promise<number>((resolve,reject)=>{
-  let actual:number|null=null,done=false,handle:number|null=null;
-  const cleanup=()=>{clearTimeout(timer);media.removeEventListener('seeked',onSeek);signal.removeEventListener('abort',abort);if(handle!==null)media.cancelVideoFrameCallback(handle);};
+  let actual:number|null=null,done=false,cancelFrame:(()=>void)|undefined;
+  const cleanup=()=>{clearTimeout(timer);media.removeEventListener('seeked',onSeek);signal.removeEventListener('abort',abort);cancelFrame?.();};
   const finish=()=>{if(!done||actual===null)return;cleanup();if(signal.aborted){reject(new Error('CONTROL_SUPERSEDED'));return;}resolve(actual);};
   const onSeek=()=>{done=true;if(typeof media.requestVideoFrameCallback!=='function')actual=media.currentTime;finish();};
   const abort=()=>{cleanup();reject(new Error('CONTROL_SUPERSEDED'));};
   const timer=setTimeout(()=>{cleanup();reject(new Error('CONTROL_REFERENCE_TIMEOUT'));},10000);
   media.addEventListener('seeked',onSeek);signal.addEventListener('abort',abort,{once:true});
-  if(typeof media.requestVideoFrameCallback==='function')handle=media.requestVideoFrameCallback((_n,m)=>{handle=null;actual=m.mediaTime;finish();});
+  if(typeof media.requestVideoFrameCallback==='function')cancelFrame=requestDecodedReferenceTime(media,time=>{actual=time;finish();});
   media.currentTime=target;
  });
 }

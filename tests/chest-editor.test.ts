@@ -1,4 +1,4 @@
-import { rigWorkspaceMarkup, rigReviewDialogMarkup, sharedViewToolsMarkup } from '../src/compare-html.ts';
+import { rigWorkspaceMarkup, rigReviewDialogMarkup, sharedViewToolsMarkup } from '../src/rig-workspace-markup.ts';
 import {expect,test} from 'bun:test';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';

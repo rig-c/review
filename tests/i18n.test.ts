@@ -1,6 +1,7 @@
 import { setSourceText, applyDomI18n, getLanguage, getLanguagePreference, getLinkLanguage, languageFromSearch, resolveLanguage, setLanguagePreference, setSourceAttribute, setLinkLanguage, sourceTextContent, t, tr } from '../web/i18n.ts';
 import { WEB_STRING_EXEMPTIONS, assertCatalogParity, checkKoreanDomI18n, checkWebHardcodedStrings, classifyKoreanDomString } from './helpers/i18n-test-helpers.ts';
-import {rigWorkspaceMarkup,rigReviewDialogMarkup,rigLayerControlsMarkup,sharedViewToolsMarkup,sharedCommentMarkup,legacyCompareHeaderContent} from '../src/compare-html.ts';
+import {rigWorkspaceMarkup,rigReviewDialogMarkup,rigLayerControlsMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/rig-workspace-markup.ts';
+import {legacyCompareHeaderContent} from '../src/compare-html.ts';
 import {entryHtml} from '../src/build.ts';
 import {compareWorkspaceMarkup} from '../web/compare-markup.ts';
 import {expect,test} from 'bun:test';

@@ -1,13 +1,14 @@
 import {CameraNode,openCompareCamera} from './helpers/compare-camera-687.ts';
 import {createRigViewControls} from './helpers/rig-view-controls.ts';
 import { createViewControls, labelledControl, actionButton, stageOrientation, syncStageLayout, idleAvailable, initialIdleAnimation, themePreference, automaticIdlePreview, idlePreviewOnOpen, bookmarkCameraKept, bindLayerShortcuts, describeLayerToggles, layerShortcuts, textEntryFocused } from '../web/view-controls.ts';
-import { rigWorkspaceMarkup, rigLayerControlsMarkup } from '../src/compare-html.ts';
+import { rigWorkspaceMarkup, rigLayerControlsMarkup } from '../src/rig-workspace-markup.ts';
 import {createViewportController,createViewportState} from '../web/viewport-controller.ts';
 import {createRigViewportProvider,type RigViewportHost} from '../web/rig-viewport-provider.ts';
 import type {ModelAssets,PoseBounds,PosedFrame,RigPlayer,SlotFilter} from '@rig-c/play';
 import {singleCameraWiring} from './helpers/viewport-387-wiring.ts';
 import {cameraFrame,cameraSignature,cameraFromSignature,assertCameraView,boundsFitSignature,dragSignature,zoomSignature} from '../web/camera-view.ts';
 import {initialReviewSelection} from '../src/open-selection.ts';
+import {requestDecodedReferenceTime} from '../web/playback-clock.ts';
 import {test,expect} from 'bun:test';
 test('orientation follows available center rectangle, with stable square tie',()=>{expect(stageOrientation(900,600)).toBe('horizontal');expect(stageOrientation(600,900)).toBe('vertical');expect(stageOrientation(600,600)).toBe('horizontal');});
 test('only actual exact idle can preview; explicit inspection wins startup',()=>{expect(idleAvailable(['idle','walk'],'walk')).toBe(false);expect(idleAvailable(['idle_variant'],'idle')).toBe(false);expect(idleAvailable(['idle'],'idle')).toBe(true);expect(initialIdleAnimation(['walk','idle'],'walk',false)).toBe('idle');expect(initialIdleAnimation(['walk','idle'],'walk',true)).toBe('walk');expect(initialIdleAnimation(['walk'],'walk',false)).toBe('walk');expect(initialIdleAnimation([],null,false)).toBe(null);});
@@ -133,11 +134,11 @@ test('actual single video inspection acknowledges decoded PTS, repeats that actu
  }
  const script=`function reposePreview(){}
 function clipMoved(){}
-function open(video,hasPlayer){const activeScene=()=>undefined;let time=.1,duration=2,controlledVideoSample=null,axisInspection=false;const player=hasPlayer?{current:'inspect',time:.1,seek(value){this.time=value;},draw(){}}:null;let draws=0;const drawRig=action=>{action();draws++;},renderSequenceFrame=()=>{},renderTransport=()=>{},message=()=>{},errorText=error=>error instanceof Error?error.message:String(error);${functions};return {seek:(target,preserveSeconds=false)=>inspectControlTime(target,new AbortController().signal,preserveSeconds),state:()=>({time,pose:player?.time??null,draws}),abort:()=>{const controller=new AbortController();controller.abort();return inspectControlTime(.6,controller.signal);}};}`;
+function open(video,hasPlayer){const activeScene=()=>undefined;let time=.1,duration=2,controlledVideoSample=null,axisInspection=false;const player=hasPlayer?{current:'inspect',time:.1,seek(value){this.time=value;},draw(){}}:null;let draws=0;const drawRig=action=>{action();draws++;},renderSequenceFrame=()=>{},renderTransport=()=>{},message=()=>{},errorText=error=>error instanceof Error?error.message:String(error);${functions};return {seek:(target,preserveSeconds=false,signal=new AbortController().signal)=>inspectControlTime(target,signal,preserveSeconds),state:()=>({time,pose:player?.time??null,draws}),abort:()=>{const controller=new AbortController();controller.abort();return inspectControlTime(.6,controller.signal);}};}`;
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(script);
- type App={seek(value:number,preserveSeconds?:boolean):Promise<void>;state():{time:number;pose:number|null;draws:number};abort():Promise<void>};
+ type App={seek(value:number,preserveSeconds?:boolean,signal?:AbortSignal):Promise<void>;state():{time:number;pose:number|null;draws:number};abort():Promise<void>};
  for(const hasPlayer of [true,false]){
-  const media=new Media(),app=new Function('video','hasPlayer',code+';return open(video,hasPlayer);')(media,hasPlayer) as App;
+  const media=new Media(),app=new Function('video','hasPlayer','requestDecodedReferenceTime',code+';return open(video,hasPlayer);')(media,hasPlayer,requestDecodedReferenceTime) as App;
   await app.seek(.3);expect(app.state()).toMatchObject({time:.25,pose:hasPlayer ? .25 : null});expect(media.currentTime).toBe(.3);expect(media.pending).toBe(0);
   const requests=media.requests;await app.seek(.3);expect(media.requests).toBe(requests);expect(app.state().time).toBe(.25);expect(app.state().pose).toBe(hasPlayer ? .25 : null);
   await expect(app.seek(1)).rejects.toThrow('CONTROL_TIME_OUTSIDE_DOMAIN');expect(media.currentTime).toBe(.3);expect(app.state()).toMatchObject({time:.25,pose:hasPlayer ? .25 : null});expect(media.pending).toBe(0);
@@ -146,6 +147,12 @@ function open(video,hasPlayer){const activeScene=()=>undefined;let time=.1,durat
   await app.seek(.3,true);expect(app.state()).toMatchObject({time:.3,pose:hasPlayer ? .3 : null});expect(media.currentTime).toBe(.3);
   // A seconds-only bookmark retains its exact seconds without relabelling the decoded PTS.
   await app.seek(.3);expect(app.state()).toMatchObject({time:.25,pose:hasPlayer ? .25 : null});expect(media.pending).toBe(0);
+  const beforeAbort=app.state(),controller=new AbortController();
+  const pending=app.seek(.6,false,controller.signal);
+  expect(media.pending).toBe(1);
+  controller.abort();
+  await expect(pending).rejects.toThrow('CONTROL_SUPERSEDED');
+  expect(media.pending).toBe(0);expect(app.state()).toEqual(beforeAbort);
  }
  // Source-only readback must use the acknowledged actual sample, not the
  // browser's requested currentTime (which can be between decoded frames).

@@ -1,4 +1,4 @@
-import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/compare-html.ts';
+import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/rig-workspace-markup.ts';
 import {expect,test} from 'bun:test';
 import {mkdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';

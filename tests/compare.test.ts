@@ -154,7 +154,8 @@ test('comparison reference refuses same-size overwritten and atomically replaced
 });
 
 import { createHash } from 'node:crypto';
-import { assertSharedCompareMarkup, extractSharedWorkspaceMarkup, renderCompareHtml, rigWorkspaceMarkup, legacyCompareHeaderContent, type SharedWorkspaceMarkup } from '../src/compare-html.ts';
+import { rigWorkspaceMarkup } from '../src/rig-workspace-markup.ts';
+import { assertSharedCompareMarkup, extractSharedWorkspaceMarkup, renderCompareHtml, legacyCompareHeaderContent, type SharedWorkspaceMarkup } from '../src/compare-html.ts';
 import { frontRoute } from '../src/front.ts';
 import { openReview } from '../src/open.ts';
 import { decodeBookmark, encodeBookmark, parseBookmark, type InspectionBinding, type InspectionBookmark } from '../web/inspection-persistence.ts';

@@ -1,4 +1,5 @@
-import {sharedViewToolsMarkup,sharedCommentMarkup,legacyCompareLayerControlsMarkup,legacyCompareHeaderContent} from '../src/compare-html.ts';
+import {sharedViewToolsMarkup,sharedCommentMarkup} from '../src/rig-workspace-markup.ts';
+import {legacyCompareLayerControlsMarkup,legacyCompareHeaderContent} from '../src/compare-html.ts';
 import {bindWorkspaceVisibility} from './workspace-visibility.ts';
 import {requireFeedbackFrames} from '../src/stage-comment.ts';
 import {bindStageComments,type CommentPose} from './stage-comments.ts';
@@ -31,6 +32,7 @@ import {parseBookmark,connectInspectionPersistence,restoredZoom,restoreTransacti
 import {RendererBadge} from './renderer-status.ts';
 import {formatSeconds} from './format-seconds.ts';
 import {ComparePresentation,type PresentationState} from '../src/compare-presentation.ts';
+import {requestDecodedReferenceTime} from './playback-clock.ts';
 import {nextReferenceInterval,ReferenceSelectionUnavailable,inspectionReferenceFrame,lastSupportedReferenceFrame,producerFrameAssociations,referenceFrameAtTime,referenceSeekPosition,type ReferenceFrameIndex,type VideoInfo,type VideoFrame} from '../src/reference-frames.ts';
 import {mountComparePickedTools,type ComparePickedTools} from './compare-picked-tools.ts';
 import {appliedCheckRefusal} from '../src/applied-context.ts';
@@ -222,10 +224,10 @@ function seekReferenceFrame(target: number, signal: AbortSignal,selected:VideoFr
   const seekPosition=selected?referenceSeekPosition(referenceFrames!,selected):target;
   if(!video.seeking&&lastPresented&&(selected?referenceFrameAtTime(referenceFrames!,lastPresented.time)?.index===selected.index:video.currentTime===target))return Promise.resolve({...lastPresented});
   return new Promise((resolve, reject) => {
-    let seeked = false, presented: ReferenceSample | null = null, handle: number | null = null;
+    let seeked = false, presented: ReferenceSample | null = null, cancelFrame: (() => void) | undefined;
     const hasFrames = typeof video.requestVideoFrameCallback === 'function';
     const timer = setTimeout(() => finish(new Error('Timed out waiting for reference video seek / decoded-frame response.')), 10000);
-    const cleanup = () => { clearTimeout(timer); video.removeEventListener('seeked', onSeeked); video.removeEventListener('error', onError); signal.removeEventListener('abort', onAbort); if (handle !== null) video.cancelVideoFrameCallback(handle); };
+    const cleanup = () => { clearTimeout(timer); video.removeEventListener('seeked', onSeeked); video.removeEventListener('error', onError); signal.removeEventListener('abort', onAbort); cancelFrame?.(); };
     const finish = (error?: Error) => { if (error) { cleanup(); reject(error); } else if (seeked && presented) { cleanup(); resolve(presented); } };
     const onSeeked = () => { seeked = true; if (!hasFrames) presented = { time: video.currentTime, source: 'current-time' }; finish(); };
     const onError = () => finish(new Error('Reference video seek failed'));
@@ -235,7 +237,15 @@ function seekReferenceFrame(target: number, signal: AbortSignal,selected:VideoFr
     try {
       // Registered while paused before changing currentTime, so a fast seek
       // cannot present its new frame before this callback is installed.
-      if (hasFrames) handle = video.requestVideoFrameCallback((_now, metadata) => { handle = null; const actual=selected?referenceFrameAtTime(referenceFrames!,metadata.mediaTime):null;if(selected&&actual?.index!==selected.index){finish(new ReferenceSelectionUnavailable('REFERENCE_FRAME_MISMATCH: decoded frame does not match selected reference PTS; choose another supported time to inspect'));return;}presented = { time: metadata.mediaTime, source: 'video-frame' }; finish(); });
+      if (hasFrames) cancelFrame = requestDecodedReferenceTime(video, time => {
+        const actual = selected ? referenceFrameAtTime(referenceFrames!, time) : null;
+        if (selected && actual?.index !== selected.index) {
+          finish(new ReferenceSelectionUnavailable('REFERENCE_FRAME_MISMATCH: decoded frame does not match selected reference PTS; choose another supported time to inspect'));
+          return;
+        }
+        presented = { time, source: 'video-frame' };
+        finish();
+      });
       video.currentTime = seekPosition;
       if (!video.seeking) { seeked = true; if (!hasFrames) presented = { time: video.currentTime, source: 'current-time' }; finish(); }
     } catch (error) { finish(new Error(describe(error))); }
@@ -428,7 +438,7 @@ function bind(): void {
   const transportBlock=document.querySelector<HTMLElement>('#inspector-playback [data-block-target="animation-dock"]');if(transportBlock)transportBlock.dataset.blockIncludes=[transportBlock.dataset.blockIncludes,'compare-transport-context'].filter(Boolean).join(' ');
   pickedTools=mountComparePickedTools({data:()=>data,readOnly:()=>readOnly,players,assets,rigScales,layers,parts:()=>parts,time:()=>trace?.reference??presentation.snapshot().lastDrawn?.reference??0,duration:()=>domain?.end??0,playing:()=>!video.paused,pause:()=>{idleHeld=true;stop();},seekTo:seconds=>seekTo(seconds),api,route:access.route,swapSideRig,redrawOverlays,fit,syncLayout:()=>{renderPairLayout();const mode=pickedTools?.mode()??'compare',picked=pickedTools?.pickedSide()??'a';if(mode!=='compare'&&activeCamera!=='reference'&&activeCamera!==picked)activeCamera=picked;fit();},saveDraft:()=>{persistence?.save();},message,download,turnAdjustFor:side=>turnAdjusts[side]??null});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){suspendedPreview=!video.paused;stop();}else if(suspendedPreview&&!idleHeld){suspendedPreview=false;void playComparison().catch(error=>message(describe(error),true));}});
-  const observer = new ResizeObserver(fit); observer.observe(el('a-viewport')); observer.observe(el('b-viewport'));observer.observe(el('reference-viewport'));
+  const observer = viewport.observeResize();
   window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
   window.addEventListener('pagehide', () => { shell.dispose();pickedTools?.dispose();comments?.dispose();persistence?.dispose();turnPad?.dispose();inspectorTabs?.dispose();workspace?.dispose();disposed = true; seekAbort?.abort();controlDispose?.();appearance?.dispose();viewDisposers.forEach(dispose=>dispose());for(const overlay of Object.values(overlays))overlay.dispose();stop(); if (videoCallback !== null) video.cancelVideoFrameCallback(videoCallback); if (fallbackCallback !== null) cancelAnimationFrame(fallbackCallback); for (const side of ['a', 'b'] as const) { thumbnails[side]?.dispose(); players[side]?.dispose(); assets[side]?.dispose(); } observer.disconnect(); });
 }

@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {mountStatusBar} from '../../web/workspace-ui.ts';
 import {panelMake} from '../../web/view-controls.ts';
-import {rigWorkspaceMarkup,rigReviewDialogMarkup} from '../../src/compare-html.ts';
+import {rigWorkspaceMarkup,rigReviewDialogMarkup} from '../../src/rig-workspace-markup.ts';
 
 /** Reuse the existing i18n DOM host; this helper adds no product renderer or DOM implementation. */
 export async function statusDom(){
