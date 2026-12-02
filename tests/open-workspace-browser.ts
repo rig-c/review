@@ -36,6 +36,9 @@ const root = await mkdtemp(join(tmpdir(), 'review-owner-browser-'));
 const inputs: string[] = [], children: Bun.Subprocess[] = [];
 const observations: Record<string, unknown> = {};
 let page: InputCdpSession | undefined, stateDir = join(root, 'state'), ownerURL = '';
+const cdp: {send?: (method:string,params?:Record<string,unknown>)=>Promise<unknown>} = {};
+const defaultContexts = new Map<string, number>();
+let mainFrameId = '';
 let port = 0;
 const tabs = '#app .owner-tabs [role=tab][data-target-key]';
 const selected = tabs + '[aria-selected=true]';
@@ -93,11 +96,11 @@ async function waitTelemetry(name: string) {
   })()`);
   await record('wait-telemetry-' + name, telemetry);
 }
-async function wait(expression: string, name: string) {
+async function wait(check: string | (() => Promise<unknown>), name: string) {
   const deadline = Date.now() + 20000;
   try {
     while (Date.now() < deadline) {
-      if (await page!.evaluate<boolean>(expression)) return;
+      if (await (typeof check === 'string' ? page!.evaluate<boolean>(check) : check())) return;
       await Bun.sleep(50);
     }
     throw new Error('OWNER_BROWSER_WAIT ' + name);
@@ -107,8 +110,87 @@ async function wait(expression: string, name: string) {
   }
 }
 
-function targetExpression(index: number, expression: string) {
-  return `(()=>${selectedAt(index)} ? (${expression}) : undefined)()`;
+// Fixed owner-test operations; CDP passes all variable inputs by value, never as source.
+const ownerTargetFunction = `async function (tabs,index,probe,first,second,third) {
+  if (document.querySelectorAll(tabs)[index]?.getAttribute('aria-selected')!=='true') return;
+  switch (probe) {
+    case 'rigReady': {
+      const animation=document.querySelector('#animation-select'), canvas=document.querySelector('#rig-root canvas');
+      return !!animation && animation.value===first && document.documentElement.lang===second &&
+        !!canvas && canvas.width>0 && canvas.height>0 && document.querySelector('#player-state')?.textContent===third;
+    }
+    case 'commentArmed':
+      return document.querySelector('#rig-viewport').classList.contains('stage-comment-mode') &&
+        document.querySelector('#workspace-communication').getClientRects().length>0;
+    case 'commentComposer': return !!document.querySelector('.stage-comment-composer input');
+    case 'commentSaved':
+      return !document.querySelector('.stage-comment-composer') &&
+        [...document.querySelectorAll('.stage-comment-summary')].some(node=>node.textContent.includes('Synthetic saved comment'));
+    case 'rigPlaying': return document.querySelector('#play').getAttribute('aria-label')===first;
+    case 'pairReady': {
+      if(document.documentElement.lang!==first)return false;
+      try{
+        const video=document.querySelector('#reference-video'),trace=JSON.parse(document.querySelector('#trace').textContent);
+        return video.readyState>=2 && video.videoWidth>0 && video.videoHeight>0 && !video.seeking &&
+          trace.presentation.status==='drawn' && !!trace.presentation.lastDrawn &&
+          ['a','b'].every(side=>trace.renderers[side].phase==='drawn' &&
+            !!document.querySelector('#'+side+'-root canvas'));
+      }catch{return false;}
+    }
+    case 'pairMode':
+      if (!(document.querySelector('#stage-layout').dataset.workspaceMode===second &&
+        document.querySelector('header .mode-switch [data-mode="'+first+'"]').getAttribute('aria-pressed')==='true' &&
+        document.querySelector('#app > header .mode-switch [data-mode="'+first+'"]:enabled')?.getAttribute('aria-pressed')==='true')) return false;
+      if (third===undefined) return true;
+      // Animate checks the mode and the retained side in the same guarded call.
+      return pairSideIs(third);
+    case 'pairSide': return pairSideIs(first);
+    case 'buildBLabel': {
+      const trace=JSON.parse(document.querySelector('#trace').textContent);
+      const seconds=trace.presentation?.inspection?.b;
+      const frame=trace.reviewFrames?.b ?? trace.rawFloorFrames?.b ?? '—';
+      return {
+        actual:document.querySelector('#b-label').innerText,
+        expected:Number.isFinite(seconds) ? first+' · F'+frame+' · '+seconds.toFixed(3)+' s' : null,
+      };
+    }
+    case 'pairPlaying': return !document.querySelector('#reference-video').paused;
+    case 'rigMetadata': {
+      const response=await fetch(first);
+      if(!response.ok)throw Error('Bound rig metadata HTTP '+response.status);
+      const source=await response.json();
+      return {animation:document.querySelector('#animation-select').value,renderer:document.querySelector('#renderer-state').textContent,
+        canvasCount:document.querySelectorAll('#rig-root canvas').length,sourceHash:source.sourceHash,rigHash:source.reviewedSource.rig.sha256};
+    }
+    case 'pairMetadata': {
+      const response=await fetch(first);
+      if(!response.ok)throw Error('Bound Compare metadata HTTP '+response.status);
+      return response.json();
+    }
+  }
+  function pairSideIs(side) {
+    return document.querySelector('#stage-layout').dataset.editSide===side &&
+      window.rigReviewEditor.pickedSide()===side &&
+      ['reference','a','b'].every(target=>document.querySelector('#'+target+'-pane').getClientRects().length>0);
+  }
+}`;
+type OwnerProbe = 'rigReady' | 'commentArmed' | 'commentComposer' | 'commentSaved' | 'rigPlaying' |
+  'pairReady' | 'pairMode' | 'pairSide' | 'buildBLabel' | 'pairPlaying' | 'rigMetadata' | 'pairMetadata';
+async function ownerProbe<T>(index: number, probe: OwnerProbe, ...values: string[]): Promise<T | undefined> {
+  const executionContextId = defaultContexts.get(mainFrameId);
+  assert.ok(cdp.send && executionContextId !== undefined, 'CDP main-world context is available');
+  const response = await cdp.send('Runtime.callFunctionOn', {
+    executionContextId, functionDeclaration:ownerTargetFunction, awaitPromise:true, returnByValue:true,
+    arguments:[tabs,index,probe,...values].map(value=>({value})),
+  }) as {result?: {value?: T}; exceptionDetails?: {exception?: {description?: string}; text?: string}};
+  if (response.exceptionDetails) {
+    const {exception, text} = response.exceptionDetails;
+    throw new Error('Browser owner probe error: ' + (exception?.description || text || probe));
+  }
+  return response.result?.value;
+}
+async function waitOnTarget(index: number, name: string, probe: OwnerProbe, ...values: string[]) {
+  await wait(() => ownerProbe(index, probe, ...values), name);
 }
 async function inside<T>(index: number, expression: string): Promise<T> {
   assert.ok(await page!.evaluate(selectedAt(index)), 'requested target is active: ' + index);
@@ -214,7 +296,7 @@ async function choose(row: number) {
   assert.deepEqual(duplicate,[],'the active UI has unique connected IDs');
 }
 async function ready(index: number, animation: string) {
-  await wait(targetExpression(index, `!!document.querySelector('#animation-select') && document.querySelector('#animation-select').value===${JSON.stringify(animation)} && document.documentElement.lang===${JSON.stringify(language)} && !!document.querySelector('#rig-root canvas') && document.querySelector('#rig-root canvas').width>0 && document.querySelector('#rig-root canvas').height>0 && document.querySelector('#player-state')?.textContent===${JSON.stringify(localized('@rig-c/play · Actual rig'))}`), 'render ' + index);
+  await waitOnTarget(index, 'render ' + index, 'rigReady', animation, language, localized('@rig-c/play · Actual rig'));
 }
 
 /** Measure the contribution of the active source canvas to the composed page. */
@@ -392,9 +474,18 @@ try {
     await record('foreground-entry', {...initial, afterJoin: await foregroundInventory(), sameOwnerURL: true, joinerExits: [0, joined.exit]});
   }
   const ownerSockets: string[] = [];
-  const cdp: {send?: (method:string,params?:Record<string,unknown>)=>Promise<unknown>} = {};
   page = await launchCdpSession(join(root, 'browser'), {sendDeadlineMs:20_000,browserArgs: singleEntry ? ['--single-process', '--no-zygote', '--num-raster-threads=1', '--js-flags=--max-old-space-size=1024'] : [], onEvent(event,send) {
-    if (event.method==='Runtime.executionContextCreated' && event.sessionId) cdp.send=send;
+    if (event.method==='Runtime.executionContextCreated' && event.sessionId) {
+      cdp.send=send;
+      const context=event.params?.context as {id?:number;auxData?:{isDefault?:boolean;frameId?:string}} | undefined;
+      if (context?.auxData?.isDefault && context.auxData.frameId && context.id !== undefined)
+        defaultContexts.set(context.auxData.frameId, context.id);
+    }
+    if (event.method==='Runtime.executionContextsCleared') defaultContexts.clear();
+    if (event.method==='Page.frameNavigated') {
+      const frame=event.params?.frame as {id?:string;parentId?:string} | undefined;
+      if (frame?.id && !frame.parentId) mainFrameId=frame.id;
+    }
     if (event.method==='Network.webSocketCreated' && typeof event.params?.url==='string') {
       ownerSockets.push(new URL(event.params.url).pathname);
     }
@@ -426,13 +517,9 @@ try {
     await choose(index); await ready(index, 'synthetic-animation-' + (index + 1));
     const {entry, url} = await targetInfo(index);
     const metadata = new URL('api/review', url);
-    const rendered = await inside<any>(index, `(async()=>{
-      const response=await fetch(${JSON.stringify(metadata.href)});
-      if (!response.ok) throw Error('Bound rig metadata HTTP '+response.status);
-      const source=await response.json();
-      return {animation:document.querySelector('#animation-select').value,renderer:document.querySelector('#renderer-state').textContent,
-        canvasCount:document.querySelectorAll('#rig-root canvas').length,sourceHash:source.sourceHash,rigHash:source.reviewedSource.rig.sha256};
-    })()`);
+    const rendered = await ownerProbe<{animation:string;renderer:string;canvasCount:number;sourceHash:string;rigHash:string}>(
+      index, 'rigMetadata', metadata.href);
+    assert.ok(rendered, 'requested target is active: ' + index);
     assert.equal(rendered.sourceHash,entry.contentHash);
     const modelHash = createHash('sha256').update(await readFile(join(inputs[index]!, 'build/skeleton.model.json'))).digest('hex');
     assert.equal(rendered.rigHash, modelHash);
@@ -493,8 +580,7 @@ try {
   await clickInside(0, '[data-inspector="playback"]');
   await clickInside(0, '#zoom-in');
   await clickInside(0, '#stage-comment');
-  await wait(targetExpression(0, `document.querySelector('#rig-viewport').classList.contains('stage-comment-mode') &&
-    document.querySelector('#workspace-communication').getClientRects().length>0`), 'Comment panel and tool armed');
+  await waitOnTarget(0, 'Comment panel and tool armed', 'commentArmed');
   const commentHit=await page.evaluate<{point: {x:number;y:number} | null; rasters: unknown[]}>(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
     const pane=document.querySelector('#rig-viewport'),r=pane.getBoundingClientRect();
     const rasters=[];
@@ -527,10 +613,10 @@ try {
   await page.mouse('mouseMoved',commentPoint.x,commentPoint.y);
   await page.mouse('mousePressed',commentPoint.x,commentPoint.y);
   await page.mouse('mouseReleased',commentPoint.x,commentPoint.y);
-  await wait(targetExpression(0, `!!document.querySelector('.stage-comment-composer input')`),'current comment composer');
+  await waitOnTarget(0, 'current comment composer', 'commentComposer');
   // b433: composer cancels on blur by design (stage-comments.ts:221,227); retain a saved Comment.
   await inside(0, `(()=>{const form=document.querySelector('.stage-comment-composer');form.querySelector('input').value='Synthetic saved comment';form.requestSubmit();return true;})()`);
-  await wait(targetExpression(0, `!document.querySelector('.stage-comment-composer')&&[...document.querySelectorAll('.stage-comment-summary')].some(node=>node.textContent.includes('Synthetic saved comment'))`),'saved Comment list');
+  await waitOnTarget(0, 'saved Comment list', 'commentSaved');
   await clickInside(0, '[data-inspector="playback"]');
   const snapshotExpression = `({animation:document.querySelector('#animation-select').value,time:document.querySelector('#scrub').value,zoom:document.querySelector('#zoom-value').textContent,part:document.querySelector('#selected-part').textContent,panel:document.querySelector('[data-inspector][aria-pressed="true"], [data-inspector][aria-selected="true"]')?.getAttribute('data-inspector'),comments:[...document.querySelectorAll('.stage-comment-summary')].map(node=>node.textContent),source:document.querySelector('#provenance-rig').textContent})`;
   const saved = await inside(0, snapshotExpression);
@@ -547,21 +633,27 @@ try {
   assert.equal((saved as {panel: string}).panel, 'playback', 'a real current panel is retained');
   await record('control-before', controlBefore);
   await clickInside(0, '#play');
-  await wait(targetExpression(0, `document.querySelector('#play').getAttribute('aria-label')===${JSON.stringify(localized('Pause'))}`), 'playing before hide');
-  await inside(0, `window.__ownerRig={viewport:document.querySelector('#rig-viewport'),play:document.querySelector('#play'),scrub:document.querySelector('#scrub')}`);
+  await waitOnTarget(0, 'playing before hide', 'rigPlaying', localized('Pause'));
+  await inside(0, `window.__ownerRig={viewport:document.querySelector('#rig-viewport'),play:document.querySelector('#play'),scrub:document.querySelector('#scrub'),part:document.querySelector('#selected-part')}`);
+  await wait('Number(window.__ownerRig.scrub.value)>0.25', 'rig clock advances before switch');
   await choose(1);
   await ready(1, 'synthetic-animation-2');
   await wait(`window.__ownerRig.play.getAttribute('aria-label')===${JSON.stringify(localized('Play'))}`, 'inactive rig paused');
-  const inactive = await page.evaluate<any>(`({connected:window.__ownerRig.viewport.isConnected,time:window.__ownerRig.scrub.value})`);
+  const inactiveSnapshot = `(()=>{const {viewport,scrub,part}=window.__ownerRig;return {
+    connected:viewport.isConnected,time:scrub.value,part:part.textContent
+  };})()`;
+  const inactive = await page.evaluate<{connected:boolean;time:string;part:string}>(inactiveSnapshot);
   assert.equal(inactive.connected, false, 'inactive rig leaves the live inspection DOM');
+  assert.ok(Number(inactive.time)>0.25, 'the held pose follows actual playback');
+  assert.ok(inactive.part, 'the held pose has selected-part details');
   await Bun.sleep(250);
-  assert.equal(await page.evaluate(`window.__ownerRig.scrub.value`), inactive.time);
+  assert.deepEqual(await page.evaluate(inactiveSnapshot), inactive, 'the detached clock and posed part stay held');
   await choose(0);
   await ready(0,'synthetic-animation-1');
   const held = await inside<any>(0, snapshotExpression);
   assert.equal(held.time, inactive.time);
   assert.ok(await inside(0, `window.__ownerRig.viewport===document.querySelector('#rig-viewport')`));
-  await record('inactive-playback', {paused:true, heldTime:inactive.time, detached:true});
+  await record('inactive-playback', {paused:true, heldTime:inactive.time, heldPart:inactive.part, detached:true});
   assert.deepEqual(held.comments,(saved as any).comments);
   assert.ok(held.comments.some((text:string)=>text.includes('Synthetic saved comment')));
   assert.equal(held.source, (saved as any).source); assert.equal(held.zoom, (saved as any).zoom);
@@ -576,7 +668,7 @@ try {
   assert.equal(controlAfter.pages[0]!.inspection.playing, false);
   await record('control-after-retention', controlAfter);
   assert.equal(held.panel,(saved as any).panel);
-  assert.equal(held.part,(saved as any).part);
+  assert.equal(held.part,inactive.part,'reattachment keeps the exact posed part at the held time');
   await writeFile(join(output, 'owner-nine-' + language + '.png'), await page.screenshot());
   await page.evaluate(`window.__ownerDocumentIdentity=document`);
   await open([9]);
@@ -653,16 +745,7 @@ try {
   assert.ok(compareLoader);
   assert.ok(await page.evaluate(`window.__comparePriorDocument===undefined`));
   await wait(countTabs(1), 'one Compare target');
-  await wait(targetExpression(0, `(()=>{
-    if(document?.documentElement?.lang!==${JSON.stringify(language)})return false;
-    try{
-      const video=document.querySelector('#reference-video'),trace=JSON.parse(document.querySelector('#trace').textContent);
-      return video.readyState>=2 && video.videoWidth>0 && video.videoHeight>0 && !video.seeking &&
-        trace.presentation.status==='drawn' && !!trace.presentation.lastDrawn &&
-        ['a','b'].every(side=>trace.renderers[side].phase==='drawn' &&
-          !!document.querySelector('#'+side+'-root canvas'));
-    }catch{return false;}
-  })()`), 'decoded reference and drawn pair');
+  await waitOnTarget(0, 'decoded reference and drawn pair', 'pairReady', language);
   const renderObservations = await inside<any>(0, `(()=>{
     const trace=JSON.parse(document.querySelector('#trace').textContent);
     return {language:document.documentElement.lang,renderers:['a','b'].map(side=>({side,
@@ -672,13 +755,10 @@ try {
   assert.equal(renderObservations.language, language);
   assert.ok(renderObservations.renderers.every((renderer: any) => ['fresh', 'cached'].includes(renderer.kind)));
   const outerModes = ownerModes;
-  const activeModeIs = (mode: 'rig' | 'playback' | 'compare') => targetExpression(0,
-    `document.querySelector('#stage-layout').dataset.workspaceMode==='${{rig: 'setup', playback: 'animate', compare: 'compare'}[mode]}' &&
-      document.querySelector('header .mode-switch [data-mode="${mode}"]').getAttribute('aria-pressed')==='true'`);
-  const outerModeIs = (mode: 'rig' | 'playback' | 'compare') =>
-    `document.querySelector('${outerModes} [data-mode="${mode}"]:enabled')?.getAttribute('aria-pressed')==='true'`;
-  await wait(`document.querySelector('${outerModes} [data-mode=compare]:enabled[aria-pressed=true]') &&
-    ${activeModeIs('compare')}`, 'owner Compare is selected in the shared shell');
+  const waitForMode = (mode: 'rig' | 'playback' | 'compare', name: string, side?: string) =>
+    waitOnTarget(0, name, 'pairMode', mode, {rig: 'setup', playback: 'animate', compare: 'compare'}[mode],
+      ...(side === undefined ? [] : [side]));
+  await waitForMode('compare', 'owner Compare is selected in the shared shell');
   const {entry:compareTarget,url:compareUrl} = await targetInfo(0);
   const compareChrome = await page.evaluate(`(()=>{
     const visible=node=>!!node && node.getClientRects().length>0 && getComputedStyle(node).visibility==='visible';
@@ -759,11 +839,8 @@ try {
   await record('compare-render-observations', renderObservations);
   const pair = await inside<{binding: CompareBinding; reference: unknown; trace: unknown}>(0,
     `({binding:JSON.parse(document.querySelector('#inspector-compare #provenance-full').textContent),reference:{readyState:document.querySelector('#reference-video').readyState,width:document.querySelector('#reference-video').videoWidth,height:document.querySelector('#reference-video').videoHeight,time:document.querySelector('#reference-video').currentTime},trace:JSON.parse(document.querySelector('#trace').textContent)})`);
-  const admitted = await inside<CompareResponse>(0, `(async()=>{
-    const response=await fetch(${JSON.stringify(new URL('api/compare',compareUrl).href)});
-    if(!response.ok)throw Error('Bound Compare metadata HTTP '+response.status);
-    return response.json();
-  })()`);
+  const admitted: CompareResponse | undefined = await ownerProbe<CompareResponse>(0, 'pairMetadata', new URL('api/compare',compareUrl).href);
+  assert.ok(admitted, 'requested target is active: 0');
   assert.deepEqual(pair.binding, admitted.binding, 'Compare provenance matches the bound API response');
   assert.equal(pair.binding.animation, 'pair-inspect');
   const [hashesA, hashesB] = before;
@@ -775,52 +852,42 @@ try {
   await record('compare-decoded-paint', {...pair, animation: pair.binding.animation, paint: pairPaint});
   await record('compare-browser', await inside(0, `({title:document.title,renderers:[...document.querySelectorAll('[id*="renderer"]')].map(n=>({id:n.id,text:n.textContent}))})`));
   await page.evaluate(`document.querySelector('${outerModes} [data-mode="rig"]').click()`);
-  await wait(`${activeModeIs('rig')} && ${outerModeIs('rig')}`, 'Setup changes the active Compare inspection');
+  await waitForMode('rig', 'Setup changes the active Compare inspection');
   const animateHittable = await page.evaluate(`(()=>{
     const button=document.querySelector('${outerModes} [data-mode="playback"]'),rect=button.getBoundingClientRect();
     return !button.disabled&&button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
   })()`);
   assert.ok(animateHittable, 'Shared owner Animate control is visible and hittable in Setup');
   await clickInside(0, 'header .mode-switch [data-mode="playback"]');
-  await wait(`${activeModeIs('playback')} && ${outerModeIs('playback')}`, 'Animate changes the active Compare inspection');
-  for (const side of ['a', 'b']) {
+  await waitForMode('playback', 'Animate changes the active Compare inspection');
+  for (const side of ['a', 'b'] as const) {
     await page.evaluate(`document.querySelector('${outerModes} [data-mode="rig"]').click()`);
-    await wait(`${activeModeIs('rig')} && ${outerModeIs('rig')}`, 'Compare Setup before picking ' + side);
+    await waitForMode('rig', 'Compare Setup before picking ' + side);
     const pane = '#' + side + '-viewport';
     assert.ok(await inside(0, `document.querySelector('${pane}')?.getClientRects().length`));
     await inside(0, `(${focusCompareSide})('${side}')`);
-    const sidePicked = targetExpression(0, `document.querySelector('#stage-layout').dataset.editSide==='${side}' &&
-      window.rigReviewEditor.pickedSide()==='${side}' &&
-      ['reference','a','b'].every(target=>document.querySelector('#'+target+'-pane').getClientRects().length>0)`);
-    await wait(sidePicked, 'Compare Setup keeps all panes and the edit side ' + side);
+    await waitOnTarget(0, 'Compare Setup keeps all panes and the edit side ' + side, 'pairSide', side);
     await page.evaluate(`document.querySelector('${outerModes} [data-mode="playback"]').click()`);
-    await wait(`${activeModeIs('playback')} && ${outerModeIs('playback')} && ${sidePicked}`,
-      'Compare Animate keeps all panes and the edit side ' + side);
+    await waitForMode('playback', 'Compare Animate keeps all panes and the edit side ' + side, side);
     // Main pairPaint above retains both actual source canvas pixel checks (#735:8-11 / #741).
   }
   assert.deepEqual(await inside(0, compareActsIntact), [], 'mode and edit-side switches preserve the original act nodes and handlers');
   const inspection = language === 'ko' ? catalog.Inspection : 'inspect';
   const labelPrefix = `${admitted.b.manifest.title} · ${inspection}`;
-  const readBuildBLabel = `(() => {
-    const trace = JSON.parse(document.querySelector('#trace').textContent);
-    const seconds = trace.presentation?.inspection?.b;
-    const frame = trace.reviewFrames?.b ?? trace.rawFloorFrames?.b ?? '—';
-    return {
-      actual: document.querySelector('#b-label').innerText,
-      expected: Number.isFinite(seconds) ? ${JSON.stringify(labelPrefix)} + ' · F' + frame + ' · ' + seconds.toFixed(3) + ' s' : null,
-    };
-  })()`;
-  await wait(targetExpression(0, `(() => {
-    const {actual, expected} = ${readBuildBLabel};
-    return expected !== null && actual === expected;
-  })()`), 'Animate renders the localized Build B label at the inspected frame and time');
-  const buildBLabel = await inside<{actual: string; expected: string | null}>(0, readBuildBLabel);
+  const readBuildBLabel = () => ownerProbe<{actual: string; expected: string | null}>(0, 'buildBLabel', labelPrefix);
+  await wait(async () => {
+    const label = await readBuildBLabel();
+    return label && label.expected !== null && label.actual === label.expected;
+  }, 'Animate renders the localized Build B label at the inspected frame and time');
+  const buildBLabel = await readBuildBLabel();
+  assert.ok(buildBLabel, 'requested target is active: 0');
   assert.ok(buildBLabel.expected, 'Build B has an inspected frame and time');
   assert.equal(buildBLabel.actual, buildBLabel.expected, 'Build B label matches its localized inspection, frame and time');
   const provenanceRows = await inside<string[]>(0,
     `[...document.querySelectorAll('#inspector-compare #provenance-brief > p')].map(row=>row.textContent)`);
   for (const [index, side] of (['a', 'b'] as const).entries()) {
-    const {packageRevision, rig, motion} = admitted.binding[side].reviewedSource;
+    const source: CompareBinding['a']['reviewedSource'] = admitted.binding[side].reviewedSource;
+    const {packageRevision, rig, motion} = source;
     const expected = localized('{0} · {1} / rig {2} / motion {3}').replace('{0}', side.toUpperCase())
       .replace('{1}', packageRevision).replace('{2}', rig!.sha256.slice(0, 12))
       .replace('{3}', motion?.sha256.slice(0, 12) ?? localized('Not supplied'));
@@ -843,7 +910,7 @@ try {
   await open([0]);
   await wait(countTabs(2), 'Compare and single rig share the workspace');
   await clickInside(0, '#play');
-  await wait(targetExpression(0,`!document.querySelector('#reference-video').paused`),'Pair B playing');
+  await waitOnTarget(0, 'Pair B playing', 'pairPlaying');
   await inside(0,`window.__retainedPair={media:document.querySelector('#reference-video'),trace:document.querySelector('#trace'),
     viewport:document.querySelector('#b-viewport'),editor:window.rigReviewEditor}`);
   await choose(1); await ready(1, 'synthetic-animation-1');
