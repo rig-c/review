@@ -262,8 +262,14 @@ export async function createReviewRequestContext(p: ReviewPackage | null, option
 export async function startServer(p: ReviewPackage | null, options: ReviewServerOptions = {}) {
   let rawStop:((closeActiveConnections?:boolean)=>void)|null=null;
   const context=await createReviewRequestContext(p,{...options,stopServer:()=>{rawStop?.(true);}});
-  const server=Bun.serve({hostname:'127.0.0.1',port:options.port??4317,websocket:context.live.websocket,async fetch(req,srv){return await context.handle(req,srv.port,srv) as Response;}});
+  const server=bindLocalServer(options.port??4317,context.live,context.handle);
   rawStop=server.stop.bind(server);
   server.stop=((closeActiveConnections?:boolean)=>{context.stop();return rawStop!(closeActiveConnections);}) as typeof server.stop;
   return Object.assign(server,{live:context.live});
+}
+
+export function bindLocalServer(port: number, live: LiveLifecycle, handle: (
+  request: Request, port: number | undefined, server: UpgradableServer
+) => Promise<Response | undefined>) {
+  return Bun.serve({hostname:'127.0.0.1',port,websocket:live.websocket,async fetch(req,srv){return await handle(req,srv.port,srv) as Response;}});
 }
