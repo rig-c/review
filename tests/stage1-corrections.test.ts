@@ -769,15 +769,17 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
   });
 
   const mainSource=await readFile('web/main.ts','utf8');
-  const sliceBetween=(start:string,end:string)=>{
+  const sliceBetween=(start:string,end:string,includeEnd=false)=>{
    const a=mainSource.indexOf(start),b=mainSource.indexOf(end,a);
    if(a<0||b<a)throw new Error(`Missing slice ${start} .. ${end}`);
-   return mainSource.slice(a,b);
+   return mainSource.slice(a,includeEnd?b+end.length:b);
   };
   let fitCameraHook:(()=>void)|null=null;
   const mainSlice=[
    sliceBetween('const viewportState=createViewportState();','const disconnectLive=').replace('const {fitCamera,','const {')+'\nconst fitCamera=()=>{viewport.fitCamera();onFitCamera?.();};',
-   sliceBetween('let partModel:unknown=null;','let referenceSize:').replace('let inspectorTabs:ReturnType<typeof bindInspectorTabs>|null=null;','let inspectorTabs=stageInspectorTabs;'),
+   // Stage 1 uses the disposer list and layer state on either side of the act setup.
+   sliceBetween('let partModel:unknown=null;','const viewDisposers:(()=>void)[]=[];',true).replace('let inspectorTabs:ReturnType<typeof bindInspectorTabs>|null=null;','let inspectorTabs=stageInspectorTabs;'),
+   sliceBetween('\nconst layers=','let referenceSize:'),
    sliceBetween('function setView(','function setReferenceInput('),
    sliceBetween('function drawRig(','function chooseAnimation('),
    sliceBetween('function stageLoadInputs(','async function initPlayer('),

@@ -34,7 +34,7 @@ export function mountStatusBar(options:WorkspaceStatusBarOptions|{placement:'inl
 }
 
 export interface WorkspaceHeaderOptions {
- compatibility:'rigStep1'|'owner';embedded?:boolean;paired?:boolean;title?:string;revision?:string;
+ compatibility:'rigStep1'|'owner';embedded?:boolean;paired?:boolean;title?:string;revision?:string;home?:HTMLElement;
 }
 export interface WorkspaceHeader {
  header:HTMLElement;actRow:HTMLElement|null;title:HTMLElement;subtitle:HTMLElement|null;modeSwitch:HTMLElement|null;dirty:HTMLElement|null;
@@ -71,6 +71,7 @@ export function mountWorkspaceShell(options:WorkspaceHeaderOptions):WorkspaceHea
  if(!languageLabel)header.append(language);
  if(options.embedded&&rig)header.hidden=true;
  const actRow=rig?panelMake('div',{id:'workspace-act-row',className:'workspace-act-row',hidden:!paired}):null;
+ options.home?.prepend(header,...actRow?[actRow]:[]);
  return {header,actRow,title,subtitle,modeSwitch,dirty,stages:null,status:null,language,languageLabel,dispose(){header.remove();actRow?.remove();languageLabel?.remove();}};
 }
 

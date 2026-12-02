@@ -1,33 +1,35 @@
 import {expect,test} from 'bun:test';
 import {readFileSync} from 'node:fs';
+import {bindRigAct,type RigActState} from '../web/inspector-blocks.ts';
 
-// Execute the production act-bar renderer with the same host/DOM seams, without a browser.
+// The message router still belongs to the screen and drives the same act row.
 const main=readFileSync(new URL('../web/main.ts',import.meta.url),'utf8');
-const start=main.indexOf('function renderAnswerControls():void {');
-const end=main.indexOf('async function restorePublicationNavigation(',start);
-const rowStart=main.indexOf('function renderPendingSubjects('),rowEnd=main.indexOf('function setJobProgress(',rowStart);
-if(start<0||end<=start||rowStart<0||rowEnd<=rowStart)throw new Error('ACT_BAR_SOURCE_ANCHOR');
-const renderer=new Bun.Transpiler({loader:'ts'}).transformSync(main.slice(rowStart,rowEnd)+main.slice(start,end));
 function harness(commenting=true) {
  const control=()=>({hidden:false,disabled:false,classList:{values:new Set<string>(),toggle(name:string,on:boolean){on?this.values.add(name):this.values.delete(name);}}});
  const rigAsk=control(),sendComments=control();
- const rigInspector={act:{hidden:true},comments:{panel:{querySelector:()=>null}}};
+ const askHeadline={hidden:false,textContent:'',removeAttribute(){},getAttribute:()=>null,setAttribute(){}};
+ const states:{kind:string;text:string}[]=[];
+ const rigInspector={act:{hidden:true},actBar:{setSaveState:(state:{kind:string;text:string})=>states.push(state)},answersRendered:false,syncActRow(){},comments:{panel:{querySelector:()=>null}}};
  const headlines:string[]=[];
+ const host={unavailable:undefined as string|undefined,jobClosed:()=>false};
+ const state:RigActState={pendingAnswers:[],firstPublicationPrompt:false,recordSaveStateShown:false,jobProgress:null,askSentence:''};
  const env={
-  host:{unavailable:false,jobClosed:()=>false},pendingAnswers:[] as {kind:string;stage?:string}[],
-  firstPublicationPrompt:false,jobProgress:null as object|null,saving:false,draftConflict:false,
+  host:host as typeof host|null,saving:false,draftConflict:false,draftStatus:null as string|null,dirty:false,
+  commentSending:false,commentSendState:'idle' as const,updatedAt:null as string|null,
   actReadOnly:null as string|null,readOnly:null as string|null,partsOnly:false,partsSubject:{hasPendingComment:()=>false},
   rigInput:{state:'loaded'},comments:{hasPendingComment:()=>false},
-  rigInspector,rigAsk,sendComments,
-  el:()=>({classList:{contains:()=>false}}),commentHost:()=>commenting,hasUnsentContent:()=>false,
-  renderAskHeadline:(value:string)=>headlines.push(value),
-  renderDraftState:()=>api.render(),
+  commentHost:()=>commenting,hasUnsentContent:()=>false,
  };
- const api=new Function('env',`with(env){${renderer};return {render:renderAnswerControls,subjects:renderPendingSubjects};}`)(env) as {
-  render():void;subjects(subjects:typeof env.pendingAnswers):void;
- };
- api.render();
- return {rigAsk,sendComments,env,headlines,rigInspector,...api};
+ const act=bindRigAct(rigInspector as unknown as Parameters<typeof bindRigAct>[0],{rigAsk,sendComments,askHeadline} as unknown as Parameters<typeof bindRigAct>[1],{
+  paired:false,state,host:()=>env.host,notice:{classList:{contains:()=>false}} as unknown as HTMLElement,
+  suspended:()=>false,disposed:()=>false,commentHost:()=>env.commentHost(),hasUnsentContent:()=>env.hasUnsentContent(),hasSentComments:()=>false,
+  readDraft:()=>env,readSend:()=>({readOnly:env.readOnly,pendingComment:(env.partsOnly?env.partsSubject:env.comments).hasPendingComment(),partsLoading:env.partsOnly&&env.rigInput.state!=='loaded'}),
+  restoring:()=>false,refreshDraftState:()=>{headlines.push(askHeadline.textContent);act.renderAnswerControls();},
+  syncCheckpointPair(){},refreshVerdictComments(){},
+ });
+ act.renderAnswerControls();
+ return {rigAsk,sendComments,env,state,headlines,rigInspector,states,render:act.renderAnswerControls,subjects:act.renderPendingSubjects,
+  renderDraftState:()=>act.renderDraftState(undefined)};
 }
 for(const subject of [
  {kind:'review-verdict',stage:'rig-review'},
@@ -37,7 +39,7 @@ for(const subject of [
  const h=harness();
  h.subjects([subject]);
  expect(h.headlines).toEqual(["We're looking at the work together. Leave your thoughts as comments."]);
- expect(h.env.pendingAnswers).toEqual([]);
+ expect(h.state.pendingAnswers).toEqual([]);
  expect(h.rigAsk.hidden).toBe(true);
  expect(h.sendComments.hidden).toBe(false);
  expect(h.sendComments.classList.values.has('primary')).toBe(true);
@@ -49,14 +51,14 @@ test('#1232 Send comments is gated while loading, saving, read-only, blocked or 
  env.hasUnsentContent=()=>true;
  const blockedStates:Partial<typeof env>[]=[
   {saving:true},{draftConflict:true},{actReadOnly:'Job closed'},{readOnly:'Read only'},
-  {host:{...env.host,unavailable:true}},{partsOnly:true,rigInput:{state:'pending'}},
+  {host:{...env.host!,unavailable:'Unavailable'}},{partsOnly:true,rigInput:{state:'pending'}},
  ];
  for(const state of blockedStates){
   const previous={...env};
   Object.assign(env,state);render();expect(sendComments.disabled).toBe(true);
   Object.assign(env,previous);render();expect(sendComments.disabled).toBe(false);
  }
- env.host.jobClosed=()=>true;render();expect(sendComments.hidden).toBe(true);
+ env.host!.jobClosed=()=>true;render();expect(sendComments.hidden).toBe(true);
 });
 test('#1232 a pending composer can enable Send comments on rig and parts',()=>{
  const h=harness();
@@ -67,27 +69,19 @@ test('#1232 a pending composer can enable Send comments on rig and parts',()=>{
 test('#987 and #904 progress and first-publication waiting show the row with no answer controls',()=>{
  const h=harness(false);
  expect(h.rigInspector.act.hidden).toBe(true);
- h.env.jobProgress={};h.render();expect(h.rigInspector.act.hidden).toBe(false);
+ h.state.jobProgress={seq:1,phase:'build',at:'2026-11-20T00:00:00.000Z',text:'',generation:0};h.render();expect(h.rigInspector.act.hidden).toBe(false);
  for(const control of [h.rigAsk,h.sendComments])expect(control.hidden).toBe(true);
- h.env.jobProgress=null;h.env.firstPublicationPrompt=true;h.render();
+ h.state.jobProgress=null;h.state.firstPublicationPrompt=true;h.render();
  expect(h.rigInspector.act.hidden).toBe(false);expect(h.rigAsk.hidden).toBe(true);
  expect(h.sendComments.hidden).toBe(true);
 });
 
-function draftStateRenderer(env:object):()=>void {
- const begin=main.indexOf('function renderDraftState(): void {'),end=main.indexOf('\nfunction renderProvenance',begin);
- const script=new Bun.Transpiler({loader:'ts'}).transformSync(main.slice(begin,end));
- return new Function('env',`with(env){${script};return renderDraftState;}`)(env);
-}
-
 test('#825 draft failure leads the live job state; saved sessions use the act-bar saved label',()=>{
- const states:any[]=[];
- const env={host:{},saving:false,draftConflict:true,draftStatus:'Saved local draft was not restored: fixture.',actReadOnly:null,dirty:false,partsOnly:false,session:{updatedAt:'2026-11-20T00:00:00.000Z',feedbackWarnings:[]},
-  renderAnswerControls(){},rigInspector:{actBar:{setSaveState:(state:any)=>states.push(state)}}};
- const render=draftStateRenderer(env);render();
- expect(states.at(-1).kind).toBe('failed');expect(states.at(-1).text).toBe('Saved draft could not be restored. Your draft has not been deleted. Download or discard it before submitting.');
- env.draftConflict=false;env.draftStatus='Local draft could not be saved: Draft exceeds 512 KiB. Export feedback before leaving.';render();expect(states.at(-1).text).toBe(env.draftStatus);
- (env as any).draftStatus=null;(env as any).host=null;render();expect(states.at(-1)).toEqual({kind:'saved',text:'Submitted'});
+ const {states,env,renderDraftState:render}=harness(false);
+ Object.assign(env,{draftConflict:true,draftStatus:'Saved local draft was not restored: fixture.',updatedAt:'2026-11-20T00:00:00.000Z'});render();
+ expect(states.at(-1)?.kind).toBe('failed');expect(states.at(-1)?.text).toBe('Saved draft could not be restored. Your draft has not been deleted. Download or discard it before submitting.');
+ env.draftConflict=false;env.draftStatus='Local draft could not be saved: Draft exceeds 512 KiB. Export feedback before leaving.';render();expect(states.at(-1)?.text).toBe(env.draftStatus);
+ env.draftStatus=null;env.host=null;render();expect(states.at(-1)).toEqual({kind:'saved',text:'Submitted'});
 });
 
 test.each([
@@ -95,12 +89,9 @@ test.each([
  {name:'live job',host:{},showsRefusal:false},
 ])('#1232 $name keeps the inspection restore refusal precedence from main',({host,showsRefusal})=>{
  const draftStatus='Inspection was not restored: Saved inspection time is outside the selected clip/reference';
- const states:{kind:string;text:string}[]=[];
- draftStateRenderer({host,draftStatus,saving:false,draftConflict:false,actReadOnly:null,dirty:false,
-  renderAnswerControls(){},commentHost:()=>true,hasUnsentContent:()=>false,
-  commentSendState:null,session:{updatedAt:null},sentAloneRows:()=>({}),
-  rigInspector:{actBar:{setSaveState:(state:{kind:string;text:string})=>states.push(state)}},
- })();
+ const {env,states,renderDraftState}=harness();
+ if(!host)env.host=null;
+ env.draftStatus=draftStatus;renderDraftState();
  expect(states).toEqual([showsRefusal?{kind:'saved',text:draftStatus}:{kind:'unsaved',text:'Not submitted'}]);
 });
 
