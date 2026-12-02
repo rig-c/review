@@ -12,11 +12,10 @@ import { toolVersions } from './versions.ts';
 
 export interface StripTools { ffmpeg?:string; ffprobe?:string }
 import {nearestReferenceFrame} from './reference-frames.ts';
-import {command, probeReference} from './probe-reference.ts';
+import {command, fail, probeReference} from './probe-reference.ts';
 export {nearestReferenceFrame} from './reference-frames.ts';
 type NativeCanvas=typeof import('@napi-rs/canvas');
 interface OpenRig {id:StripSide;assets:ModelAssets;player:RigPlayer;renderer:CanvasRenderer;clock:StripRenderInput['rigs'][number]['clock']}
-function fail(code:string,text:string):never {throw new Error(`${code}: ${text}`);}
 let hostQueue=Promise.resolve();
 
 // @napi-rs/canvas does not resolve CSS generic families: `monospace`, `sans-serif`

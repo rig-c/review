@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {object, packagePath, safeFile} from './manifest.ts';
 import {sceneDocumentShape} from './interview-scene.ts';
+import {fail} from './probe-reference.ts';
 import type {DirectionInspection} from './direction-inspection.ts';
 export type SceneBox = {x:number;y:number;width:number;height:number};
 type Binding = {path:string;sha256:string};
@@ -10,7 +11,6 @@ export interface SceneInspection {
  file:Binding;n:number;rigVersion:number;animation:string;stage:SceneBox;
  plates:{role:'background'|'foreground';path:string;sha256:string;width:number;height:number;rect:SceneBox}[];
 }
-const fail=(code:string,field:string):never=>{throw new Error(`${code}: ${field}`);};
 const hash=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
 /** Parse the full closed shape before opening its declared plate files. */
 export function readSceneInspection(value:unknown,file:Binding,direction:DirectionInspection,model:Record<string,unknown>):SceneInspection{

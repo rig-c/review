@@ -15,7 +15,7 @@ import {
 import type {JsonValue} from '../src/config-patch.ts';
 import type {CropWorldMapping} from '../src/chest-regions.ts';
 import type {OverlayCircle,OverlayProject,OverlayRegion} from './rig-overlays.ts';
-import { isObject } from '../src/setup-mesh.ts';
+import { isJsonObject as isObject } from '../src/setup-mesh.ts';
 
 export interface MeshPanelHost {
  pane:HTMLElement;
@@ -52,7 +52,6 @@ export interface MeshPanel {
 }
 
 const shown=(v:JsonValue|undefined)=>v===undefined?'(absent)':JSON.stringify(v);
-const isJsonObject = isObject<JsonValue>;
 
 /** Rig px (crop, y down) → world, and pane px → rig px, through the crop mapping and the camera's projection. */
 export function paneToRig(project:OverlayProject,mapping:Extract<CropWorldMapping,{available:true}>,at:{x:number;y:number}):Point|null {
@@ -145,7 +144,7 @@ export function bindMeshPanel(host:MeshPanelHost):MeshPanel {
    const remove=make('button',{type:'button',textContent:'Remove',disabled:busy});remove.setAttribute('aria-label',`Remove segment ${i}`);remove.onclick=()=>change(removeSegment(pending!,i));
    const item=make('li',{},make('code',{textContent:typeof s==='string'?s:JSON.stringify(s)}),remove);
    if(typeof s==='string'&&contour){
-    const value=isJsonObject(ribs)&&isJsonObject(ribs[s])?(ribs[s] as Record<string,JsonValue>).stations:undefined;
+    const value=isObject(ribs)&&isObject(ribs[s])?(ribs[s] as Record<string,JsonValue>).stations:undefined;
     const stations=make('input',{type:'number',step:'1',min:'0',value:value===undefined?'':String(value),placeholder:'no ribs',disabled:busy});stations.setAttribute('aria-label',`${s} ribs stations`);stations.dataset.ribs=s;
     stations.onchange=()=>{const raw=stations.value.trim();change(setRibs(pending!,s,raw===''?null:Number(raw)));};
     item.append(make('label',{className:'mesh-ribs',title:'ribs: a row of vertices across the part at each link origin and at stations points between (a chain the segments name; contour mode)'},'ribs stations',stations));
@@ -178,7 +177,7 @@ export function bindMeshPanel(host:MeshPanelHost):MeshPanel {
  function pick(next:string|null){
   if(next===part&&meshes)return;
   part=next;placing=null;activeRegion=null;
-  const entry=part&&meshes&&isJsonObject(meshes[part])?structuredClone(meshes[part]) as MeshEntry:null;
+  const entry=part&&meshes&&isObject(meshes[part])?structuredClone(meshes[part]) as MeshEntry:null;
   base=entry;pending=entry?structuredClone(entry):null;
   const kept=parseMeshDraft(draft.value);if(kept&&kept.part===part&&pending)pending=kept.entry;
   render();host.changed();

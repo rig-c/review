@@ -9,7 +9,7 @@
  */
 import type { ConfigPatch, JsonValue } from './config-patch.ts';
 import { assertMeshPatch, MeshEntryError, meshMode, type MeshCounts } from './mesh-entry.ts';
-import { isObject } from './setup-mesh.ts';
+import { isJsonObject as isObject } from './setup-mesh.ts';
 
 export const DENSITY_STRIP_SCHEMA = 'rig-review-density-strip/1';
 /** At most this many values per strip (the card's N ≤ 5); at least two (one value is an Apply). */
@@ -22,7 +22,6 @@ export const densityPath = (field: DensityField): readonly string[] => (field ==
 
 export class DensityStripError extends Error { constructor(readonly code: string, detail: string) { super(`${code}: ${detail}`); } }
 const invalid = (detail: string): never => { throw new DensityStripError('DENSITY_STRIP_REQUEST_INVALID', detail); };
-const isJsonObject = isObject<JsonValue>;
 
 /** The density field of an entry: `grid` for a lattice, `contour.spacing` for a contour; any other mode has none here. */
 export function densityField(entry: unknown, part: string): DensityField {
@@ -32,7 +31,7 @@ export function densityField(entry: unknown, part: string): DensityField {
   if (mode.mode === 'contour') return 'contour.spacing';
   return invalid(`meshes.${part} is a ${mode.mode} entry; a strip runs over grid (lattice) or contour.spacing (contour) only`);
 }
-const valueAt = (entry: Record<string, JsonValue>, path: readonly string[]): JsonValue | undefined => path.reduce<JsonValue | undefined>((v, k) => (isJsonObject(v) ? v[k] : undefined), entry);
+const valueAt = (entry: Record<string, JsonValue>, path: readonly string[]): JsonValue | undefined => path.reduce<JsonValue | undefined>((v, k) => (isObject(v) ? v[k] : undefined), entry);
 const without = (entry: Record<string, JsonValue>, path: readonly string[]): JsonValue => {
   const out = structuredClone(entry); let holder: Record<string, JsonValue> = out;
   for (const k of path.slice(0, -1)) holder = holder[k] as Record<string, JsonValue>;
@@ -42,7 +41,7 @@ const without = (entry: Record<string, JsonValue>, path: readonly string[]): Jso
 
 /** `{patches}` exactly, 2–5 of them (each still to be parsed as a config patch). */
 export function stripPatches(input: unknown): unknown[] {
-  if (!isJsonObject(input) || Object.keys(input).join(',') !== 'patches') invalid('expected exactly {patches}');
+  if (!isObject(input) || Object.keys(input).join(',') !== 'patches') invalid('expected exactly {patches}');
   const patches = (input as { patches: unknown }).patches;
   if (!Array.isArray(patches) || patches.length < MIN_STRIP_VALUES || patches.length > MAX_STRIP_VALUES) invalid(`patches must hold ${MIN_STRIP_VALUES}–${MAX_STRIP_VALUES} config patches`);
   return patches as unknown[];
@@ -66,7 +65,7 @@ export function stripShape(patches: readonly ConfigPatch[]): StripShape {
     if (patch.config_sha256 !== first.config_sha256) invalid(`patches[${i}] was made against other config bytes than patches[0]`);
     if (JSON.stringify(patch.producer) !== JSON.stringify(first.producer) || JSON.stringify(patch.op) !== JSON.stringify(first.op)) invalid(`patches[${i}] names another producer or other flags than patches[0]`);
     const entry = patch.ops[0]!.value;
-    if (!isJsonObject(entry) || densityField(entry, part!) !== field) invalid(`patches[${i}]: the entry is not a ${field === 'grid' ? 'grid' : 'contour'} entry like patches[0]`);
+    if (!isObject(entry) || densityField(entry, part!) !== field) invalid(`patches[${i}]: the entry is not a ${field === 'grid' ? 'grid' : 'contour'} entry like patches[0]`);
     const value = valueAt(entry as Record<string, JsonValue>, path);
     if (typeof value !== 'number' || !Number.isFinite(value)) invalid(`patches[${i}]: meshes.${part}.${field} is not a number`);
     const others = JSON.stringify(without(entry as Record<string, JsonValue>, path));
