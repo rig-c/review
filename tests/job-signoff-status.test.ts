@@ -9,6 +9,8 @@ import {mountRigInspector} from '../web/inspector-blocks.ts';
 import {createJobRigScreen, type JobRigScreenPrepared} from '../web/job-rig-screen.ts';
 import {createJobFormDrafts, createJobFormHelpers, createJobWindow, createJobWindowTransport, jobPublicationRoutes, jobSubmissionRefusal, jobWindowAccess, prepareJobForms, type JobFormDependencies} from '../web/job-session.ts';
 import {rigHost, setRigHost} from '../web/rig-host.ts';
+import {hideProposalFields,setStageCommentCount} from '../web/stage-comments.ts';
+import {mountCommunicationDock} from '../web/workspace-ui.ts';
 import {recordScreenDom, recordScreenFixture} from './helpers/job-record-screen-fixture.ts';
 import {realJobWindowFixture} from './helpers/job-window-fixture.ts';
 
@@ -18,7 +20,7 @@ const main = ts.createSourceFile('main.ts', readFileSync(new URL('../web/main.ts
 const mount = main.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'mountRigScreen')!;
 const renderers = ['message', 'commentHost', 'sentAloneRows', 'isSentAlone', 'markSentAlone', 'unsentComments',
   'renderDraftState', 'renderRecordForms', 'renderPendingSubjects', 'syncJobActRow',
-  'setJobProgress', 'stopProgressTimer', 'renderAskHeadline', 'renderAnswerControls', 'communicationPending'];
+  'setJobProgress', 'stopProgressTimer', 'renderAskHeadline', 'renderAnswerControls'];
 const snippets = renderers.map(name => {
   const renderer = mount.body!.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
   if (!renderer) throw new Error(`Missing production renderer: ${name}`);
@@ -34,8 +36,12 @@ if (!sendCommentsClick) throw new Error('Missing production sendComments.onclick
 snippets.push(sendCommentsClick.getText(main));
 const startRecord = mount.body!.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'startRecord')!;
 const attachment = startRecord.body!.statements.find(node => ts.isIfStatement(node) && node.getText(main).includes('host!.attach('))!;
+const dock = mount.body!.statements.find(node => ts.isVariableStatement(node) && node.getText(main).startsWith('const communicationDock='));
+if (!dock) throw new Error('Missing production communication dock');
 // #1228: the probe hands the production right-panel predicate and state refresh back to the test.
-const mountRecord = new Function('env', `with(env) {${new Bun.Transpiler({loader: 'ts'}).transformSync(snippets.join('\n') + '\n' + attachment.getText(main) + '\nprobe.communicationPending = communicationPending;\nprobe.refresh = renderDraftState;')}}`) as (env: object) => void;
+const mountRecord = new Function('env', `with(env) {${new Bun.Transpiler({loader: 'ts'}).transformSync(snippets.join('\n') + '\n' +
+  dock.getText(main) + '\nroot.append(communicationDock.panel);\n' + attachment.getText(main) +
+  '\nprobe.communicationPending = communicationDock.pending;\nprobe.refresh = renderDraftState;')}}`) as (env: object) => void;
 
 type EventPayload = {[Type in EventV3['type']]: Omit<Extract<EventV3, {type: Type}>, 'jobId' | 'generation' | 'cursor'>}[EventV3['type']];
 type Post = {input: UISubmissionV3; serve(): Promise<Response>; respond(response: Response): void; fail(error: Error): void};
@@ -104,7 +110,6 @@ function mountRecordAct(dom: ReturnType<typeof mountActDom>, localStore = new Ma
   rigAsk.className = 'workspace-act-ask';
   const sendComments = node('button', 'send-comments'); sendComments.hidden = true; setSourceText(sendComments, 'Send comments');
   const notice = node('p', 'review-message');
-  const communicationPanel = node('aside', 'workspace-communication');
   const inspector = node('div'); inspector.className = 'inspector';
   const heading = node('div'); heading.className = 'inspector-heading';
   const body = node('div'); body.className = 'inspector-body';
@@ -113,15 +118,16 @@ function mountRecordAct(dom: ReturnType<typeof mountActDom>, localStore = new Ma
   dialogHeader.className = 'review-dialog-header'; dialogActions.className = 'review-dialog-actions';
   dialogActions.append(notice, actStatus, node('span', 'review-draft-recovery'), sendComments); dialog.append(dialogHeader, dialogActions);
   const feedback = node('div', 'inspector-feedback');
-  root.append(inspector, dialog, feedback, row, dirty, communicationPanel, node('p', 'message'), node('p', 'draft-state'), node('div', 'draft-recovery'),
+  root.append(inspector, dialog, feedback, row, dirty, node('p', 'message'), node('p', 'draft-state'), node('div', 'draft-recovery'),
     node('div', 'proposal-panel'), node('div', 'comments-list-host'), node('div', 'inspector-rig'), node('div', 'inspector-playback'));
   const rigInspector = mountRigInspector(document, row);
   rigInspector.act.prepend(headline, rigAsk);
   const el = (id: string) => document.getElementById(id)!;
   const recordComments: {id: string; summary: string}[] = [];
   const probe: {communicationPending?: () => boolean; refresh?: () => void} = {};
-  mountRecord({probe, communicationPanel, host, managed: false, paired: false, interview: undefined, rigInspector, sendComments, rigAsk, askHeadline: headline,
-    document, el, button: el, select: el, text: (id: string, value: string) => setSourceText(el(id), value),
+  mountRecord({probe, root, host, managed: false, paired: false, interview: undefined, rigInspector, sendComments, rigAsk, askHeadline: headline,
+    document, screenDom: document, el, button: el, select: el, text: (id: string, value: string) => setSourceText(el(id), value),
+    mountCommunicationDock, hideProposalFields, setStageCommentCount,
     t, setSourceText, setSourceAttribute, sourceTextContent, jobSubmissionRefusal,
     localStorage: {getItem: (k: string) => localStore.get(k) ?? null, setItem: (k: string, v: string) => {localStore.set(k, v);}},
     rowStoreCache: new Map(), submittedDirectionComments: new Set(), isAnswerCarried: () => false, isSubmittedFeedback: () => false,

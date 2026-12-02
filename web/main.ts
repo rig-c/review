@@ -20,8 +20,14 @@ import {createPartsViewportProvider,bindPartsSubject,paintRigDifference,loadView
 import {rigWorkspaceMarkup,rigReviewDialogMarkup as rigFeedbackMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/rig-workspace-markup.ts';
 import {bindDirectionPanel} from './direction-panel.ts';
 import type {DirectionInspection} from '../src/direction-inspection.ts';
-import {parseStageComment,parsePictureCommentLabel,feedbackContextComments,feedbackItemComments,projectComments,projectCommentLabels,timeOnlyBasis,feedbackTimingLabel,requireFeedbackFrames,isTimeOnlyFeedback,hasStageComment,type StageComment} from '../src/stage-comment.ts';
-import {bindStageComments,type CommentRow,type CommentPose} from './stage-comments.ts';
+import {parseStageComment,parsePictureCommentLabel,feedbackContextComments,feedbackItemComments,projectComments,projectCommentLabels,timeOnlyBasis,requireFeedbackFrames,isTimeOnlyFeedback,type StageComment} from '../src/stage-comment.ts';
+import {
+ attachStageCommentList,bindCommentDetailFocus,bindStageComments,clearPairCommentDetails,disablePartsCommentDetails,
+ hideProposalFields,pairCommentRows,renderCheckpointCommentDetail,renderCommentProposals,renderCommentProvenance,
+ renderFeedbackDetails,renderPartsCommentProvenance,renderPartsCommentSource,rigStageCommentRefusal,setStageCommentCount,
+ showRecordCommentPanel,stageCommentElements,stageCommentGeneral,stageCommentPicture,syncCommentCorrectionStage,
+ type CommentRow,type CommentPose,
+} from './stage-comments.ts';
 import {discoverTurnDials,sharedTurnDials} from '../src/turn-pad.ts';
 import {bindTurnPad,type TurnPad} from './turn-pad.ts';
 import {PartExplorer,loadPartModel,partBounds,partCatalog,type PartEntry} from './part-selection.ts';
@@ -35,7 +41,7 @@ import {authoredPaneProjection,createRigViewportProvider,rigPanCarry} from './ri
 import {mountViewportPair,pairedViewportId,activeViewportElement} from './viewport-pair.ts';
 import {createPreviousBuildView} from './previous-build-view.ts';
 import {rendererStatus} from './renderer-status.ts';
-import {panelMake,createRigLayerControls,createViewControls,inspectionViewSwitch,actionButton,bindAppearance,syncStageLayout,bindInspectorTabs,initialIdleAnimation,automaticIdlePreview,idlePreviewOnOpen,bookmarkCameraKept,bindLayerShortcuts,describeLayerToggles,type ViewSwitchGroup} from './view-controls.ts';
+import {panelMake,createRigLayerControls,createViewControls,inspectionViewSwitch,bindAppearance,syncStageLayout,bindInspectorTabs,initialIdleAnimation,automaticIdlePreview,idlePreviewOnOpen,bookmarkCameraKept,bindLayerShortcuts,describeLayerToggles,type ViewSwitchGroup} from './view-controls.ts';
 import {RigOverlays,type OverlayCircle,type OverlayRegion,type OverlaySnapshot} from './rig-overlays.ts';
 import {type MeshPanel} from './mesh-panel.ts';
 import {bindDensityStripJobs,type DensityStripPanel,type DensityStripViewLike} from './density-strip-panel.ts';
@@ -57,7 +63,7 @@ import {type PoseMap,type RetargetPanel} from './retarget-panel.ts';
 import type {RetargetFlags} from '../src/retarget.ts';
 import type {MeshEditDocument} from '../src/mesh-edit.ts';
 import {cropWorldMapping,type CropWorldMapping} from '../src/chest-regions.ts';
-import {mountWorkspaceShell,mountStatusBar,bindWorkspaceUI,bindHeaderModeAvailability,selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
+import {mountWorkspaceShell,mountStatusBar,bindWorkspaceUI,bindHeaderModeAvailability,mountCommunicationDock,selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
 import {applyDomI18n,getLanguage,setSourceAttribute,setSourceText,sourceAttribute,sourceTextContent,onLanguageChange,t,tr} from './i18n.ts';
 import {holdScrubBox,releaseScrubBox} from './scrub-box.ts';
 import {mountRigInspector,mountCompareInspector,bindRigInspectorBlocks,disablePartsInspectorBlocks,bindRigInspectorTools,rigTransportControls,createRigSound,renderRigTransport,renderRigFrameTransport,renderInspectorDropNotices,activeBlocksUI,restoreActiveBlocksUI,type InspectorBlocks} from './inspector-blocks.ts';
@@ -85,7 +91,7 @@ import {bindEnvironmentInputs,createEnvironmentPanel,checkAnimation as selectChe
 import {runRequirementsRequest,type RequirementsJobView,type RequirementsPanel,type RequirementsRefusal} from './requirements-panel.ts';
 import type {RequirementsRequest} from '../src/requirements.ts';
 import {patchRoute} from '../src/retune-route.ts';
-import {appliedCheckRefusal,type CheckSummary} from '../src/applied-context.ts';
+import type {CheckSummary} from '../src/applied-context.ts';
 import {refreshPhysicsRows,type PhysicsPanel} from './physics-panel.ts';
 import {refreshIdleRows,type BoneSetup,type IdlePanel} from './idle-panel.ts';
 import {composeStageAdjust,PhysicsPreview} from './preview.ts';
@@ -174,10 +180,7 @@ let partsOnly=host?.subject==='parts'||screenRoot.dataset.reviewScreen==='parts'
 let firstPublicationPrompt=!!host?.waiting;
 const app=el('app');app.innerHTML=rigWorkspaceMarkup+rigFeedbackMarkup;
 if(paired)mountCompareInspector(app);
-/** #1041: the right panel is communication with the AI: the pending question, Comments and (later) record forms.
- * The bottom panel keeps the controllers tied to the view. */
-const communicationPanel=panelMake('aside',{id:'workspace-communication',className:'workspace-communication',hidden:true});
-setSourceAttribute(communicationPanel,'aria-label','Communication');
+const communicationDock=mountCommunicationDock(()=>!!host?.record,()=>screenDom.getElementById('stage-comment'));
 const rigStatusBar=mountStatusBar({
  ...(paired?{container:'div' as const}:{}),
  message:'Loading local review package…',
@@ -215,7 +218,7 @@ rigInspector.act.hidden=!paired;
 if(paired){
  const act=rigInspector.act.querySelector<HTMLElement>('.review-dialog-actions')!;
  for(const child of Array.from(act.children))if(!['review-message','review-draft-recovery','review-draft-state'].includes(child.id))(child as HTMLElement).hidden=true;
- for(const id of ['provenance-full','feedback-warnings','feedback-applied-check'])screenDom.getElementById(id)?.remove();
+ clearPairCommentDetails(screenDom);
  app.querySelector('.stage-footer')?.remove();
  for(const selector of ['.review-summary','#checkpoint-detail','#correction-controls','#proposal-boundary','#frame-controls']){
   app.querySelector<HTMLElement>(selector)?.setAttribute('hidden','');
@@ -650,13 +653,7 @@ function renderDraftState(): void {
 }
 
 function renderProvenance(): void {
-  const provenance = session.reviewedSource;
-  text('provenance-version', provenance.packageRevision);
-  el('provenance-rig').textContent = provenance.rig ? provenance.rig.sha256.slice(0, 12) + '…' : t('Not supplied');
-  el('provenance-motion').hidden = !provenance.motion;
-  el('provenance-motion-missing').hidden = !!provenance.motion;
-  text('provenance-motion', provenance.motion ? provenance.motion.sha256.slice(0, 12) + '…' : '');
-  text('provenance-full', JSON.stringify({ sourceHash: session.sourceHash, referenceBinding:session.referenceBinding, reviewedSource: provenance }, null, 2));
+  renderCommentProvenance({el,text},session);
 }
 viewDisposers.push(onScreenLanguage(()=>{if(session)renderProvenance();}));
 
@@ -696,18 +693,7 @@ async function chooseCheckpoint(point: Checkpoint,initial?:{referenceId?:string;
 }
 
 function renderCheckpoint(): void {
-  el('checkpoint-detail').hidden=!checkpoint;
-  text('checkpoint-title', checkpoint?.title ?? 'Review entire package');
-  text('detail-title', checkpoint?.title ?? 'No checkpoint supplied');
-  const detailNote = checkpoint?.note ?? '';
-  el('detail-note').hidden = !detailNote;
-  text('detail-note', detailNote);
-  const entry = checkpoint ? session.checkpoints[checkpoint.id] : undefined;
-  const reviewNote = entry?.note ?? '';
-  const noteNode = el('checkpoint-note');
-  noteNode.hidden = !reviewNote;
-  if (noteNode.previousElementSibling instanceof HTMLElement) noteNode.previousElementSibling.hidden = !reviewNote;
-  noteNode.textContent = reviewNote;
+  renderCheckpointCommentDetail({el,text},checkpoint,id=>session.checkpoints[id]?.note);
 }
 
 function setView(value: typeof view): void {leavePreviousBuild();view=value;renderLayout();}
@@ -1424,58 +1410,26 @@ function isSubmittedFeedback(id:string):boolean {
 
 function renderProposals(): void {
   comments?.refresh();
-  if(host?.direction){setSourceText(rigInspector.comments.button,`Comments (${recordComments.length})`);return;}
-  const count=session.feedback.length+(host?.verdictComments?.rows.length??(typeof localCommentNotes!=='undefined'?localCommentNotes.rows.length:0));setSourceText(rigInspector.comments.button, `Comments (${count})`);
-  const area = el('proposal-list'); area.replaceChildren();
-  const warnings = el('feedback-warnings'); warnings.hidden = session.feedbackWarnings.length === 0;
-  const unchecked = session.feedback.map(f => appliedCheckRefusal((f.context as Record<string, unknown> | undefined)?.applied)).find(Boolean) ?? null;
-  el('feedback-applied-check').hidden = !unchecked; text('feedback-applied-check', unchecked ? `${unchecked} · Submit refuses this review; delete the entry written on that build or Apply a build that passes check.` : '');
-  warnings.textContent = session.feedbackWarnings.length ? `${session.feedbackWarnings.length} validation warnings in existing feedback · original records are preserved. Review the marked entries, delete them and add valid replacements before submitting. The saved session that rig-review feedback exports keeps both the original records and warnings.` : '';
-  for (const feedback of session.feedback) {
-    if (!comments || !hasPinnedComment(feedback)) renderFeedbackDetails(feedback,area);
-  }
+  if(host?.direction){setStageCommentCount(rigInspector.comments.button,recordComments.length);return;}
+  const count=session.feedback.length+(host?.verdictComments?.rows.length??(typeof localCommentNotes!=='undefined'?localCommentNotes.rows.length:0));
+  setStageCommentCount(rigInspector.comments.button,count);
+  renderCommentProposals({el,text},session,!!comments,renderCommentDetails);
   updateSavedState();
 }
 
-function hasPinnedComment(feedback:Feedback):boolean {
-  return hasStageComment((feedback.context as Record<string,Json>|undefined)?.comment);
-}
-
-function renderFeedbackDetails(feedback:Feedback,row:HTMLElement):void {
-    const marked=hasPinnedComment(feedback);
-    const item = document.createElement('div'); item.className = 'proposal-item';
-    if(!marked){
-      const heading = document.createElement('strong');
-      const title = document.createElement('span'); title.className = 'feedback-heading'; title.textContent = `${feedback.category} · ${feedback.target.kind}:${feedback.target.name} · `;
-      const timing = document.createElement('span'); timing.textContent = feedbackTimingLabel(feedback); heading.append(title, timing);
-      const description = document.createElement('span'); description.className = 'feedback-summary'; description.textContent = feedback.summary;
-      item.append(heading, description);
-    }
-    const context = feedback.context as Record<string, Json> | undefined;
-    const correction = context?.correction as {path?: string;selector?:{kind?:string}} | undefined;
-    if (correction) {
-      const label = document.createElement('p');
-      const schema=(context?.applied as {schema?:string}|undefined)?.schema;
-      const unsupported=correction.selector?.kind==='post'||schema!=='rig-review-applied/2';
-      setSourceText(label, correction.path === 'described'
-        ? correction.selector?.kind === 'post' && data.direction && !context?.applied
-          ? 'Direction request · bound to inspected model and direction'
-          : 'Unresolved correction request'
-        :
-        unsupported ? 'Unsupported correction operation' : 'Made correction evidence');
-      item.append(label);
-    }
-    if (marked && !readOnly && !isSubmittedFeedback(feedback.id)) {
-      const actions=document.createElement('div');actions.className='comment-correction-actions';
-      actions.append(actionButton(t('Use as described correction'),()=>recordCommentCorrection(feedback,'described')));
-      if (appliedOnStage && !rebuildBusy) actions.append(actionButton(t('Use as made correction'),()=>recordCommentCorrection(feedback,'made')));
-      item.append(actions);
-    }
-    for (const warning of session.feedbackWarnings.filter(value => value.id === feedback.id)) { const note = document.createElement('p'); note.className = 'hint'; note.textContent = `Validation warning · ${warning.error}`; item.append(note); }
-    const details = document.createElement('details'), summary = document.createElement('summary'), source = document.createElement('pre'); summary.textContent = 'Saved feedback and inspection context'; source.className = 'feedback-json'; source.textContent = JSON.stringify(feedback, null, 2); details.append(summary, source);
-    item.append(details);
-    if(!marked)item.append(actionButton('Delete', () => { session.feedback = session.feedback.filter(item => item.id !== feedback.id); session.feedbackWarnings = session.feedbackWarnings.filter(warning => warning.id !== feedback.id); markDirty(); renderProposals(); }));
-    row.append(item);
+function renderCommentDetails(feedback:Feedback,row:HTMLElement):void {
+  renderFeedbackDetails(feedback,row,{
+    direction:()=>!!data.direction,
+    canCorrect:id=>!readOnly&&!isSubmittedFeedback(id),
+    canRecordMade:()=>!!appliedOnStage&&!rebuildBusy,
+    correct:recordCommentCorrection,
+    warnings:()=>session.feedbackWarnings,
+    remove:id=>{
+      session.feedback=session.feedback.filter(item=>item.id!==id);
+      session.feedbackWarnings=session.feedbackWarnings.filter(warning=>warning.id!==id);
+      markDirty();renderProposals();
+    },
+  });
 }
 
 function recordCommentCorrection(feedback:Feedback,path:'described'|'made'):void {
@@ -1495,9 +1449,7 @@ function recordCommentCorrection(feedback:Feedback,path:'described'|'made'):void
   } catch (error) { message(errorText(error),true); }
 }
 
-function syncCorrectionStage(): void {
-  el('correction-post-fields').hidden = select('correction-stage').value !== 'direction-review';
-}
+function syncCorrectionStage():void {syncCommentCorrectionStage(el);}
 
 function correctionSelection(path: 'described' | 'made'): Json {
   const stage = select('correction-stage').value, identity = input('correction-selector').value;
@@ -1656,7 +1608,7 @@ function bind(): void {
   for(const [id,key] of [['layer-images','images'],['layer-mesh','mesh'],['layer-bones','bones']] as const)input(id).onchange=()=>{layers[key]=input(id).checked;redrawOverlay(false);};
   viewDisposers.push(bindLayerShortcuts(shortcutDom));describeLayerToggles(screenDom,el('layer-state').textContent??'');
   transportControls.bindRepeat();environmentPanel.bind();
-  for(const id of ['proposal-panel','checkpoint-detail'])el(id).addEventListener('focusin',pause);
+  bindCommentDetailFocus(el,pause);
   bindInspector();
   if(!paired)document.addEventListener('visibilitychange',()=>{if(!isActive())return;if(document.hidden){const resume=playing;pause();suspendedPreview=resume;}else if(suspendedPreview){suspendedPreview=false;void playPreview();}},{signal:lifecycle.signal});
   const resize = viewport.observeResize();
@@ -1671,23 +1623,15 @@ function bindAnimationInspection():void {
 
 function bindWorkspace(hasModel=false,empty=false):void {
   if(!workspace){
-  const layout=screenRoot.querySelector<HTMLElement>('.layout')!;layout.append(communicationPanel);
-  // #1242: a comment added or removed, or Comment pressed or released, opens or closes the panel when commenting flips.
-  let wasCommenting=false;
-  const followCommenting=()=>{const now=commenting();if(now===wasCommenting)return;wasCommenting=now;if(now)workspace?.refresh();else workspace?.concealCommunication();};
-  const commentWatch=new MutationObserver(()=>{if(isActive())followCommenting();});
-  commentWatch.observe(communicationPanel,{childList:true,subtree:true});commentWatch.observe(el('stage-comment'),{attributes:true,attributeFilter:['aria-pressed']});
-  viewDisposers.push(()=>commentWatch.disconnect());
-  workspace=bindWorkspaceUI({root:screenRoot,regions:{layout,left:screenRoot.querySelector<HTMLElement>('.left-panel')!,main:el('stage-layout').parentElement!,stage:el('stage-layout'),bottom:screenRoot.querySelector<HTMLElement>('.inspector')!,right:communicationPanel,columns:{left:'rightWidth',right:'communicationWidth'},rightPending:communicationPending,bottomBound:()=>inspectorBlocks!==null,bottomHasControls:()=>paired&&selectedInspector(screenRoot)==='compare'},language:shell.language!,bottomPanel:rigInspector,changed:fitCamera,defaultTheme:theme=>appearance?.set(theme),currentTheme:()=>appearance?.get()});
+  const layout=screenRoot.querySelector<HTMLElement>('.layout')!;
+  viewDisposers.push(communicationDock.attach(layout,el('stage-comment'),isActive,()=>workspace));
+  workspace=bindWorkspaceUI({root:screenRoot,regions:{layout,left:screenRoot.querySelector<HTMLElement>('.left-panel')!,main:el('stage-layout').parentElement!,stage:el('stage-layout'),bottom:screenRoot.querySelector<HTMLElement>('.inspector')!,right:communicationDock.panel,columns:{left:'rightWidth',right:'communicationWidth'},rightPending:communicationDock.pending,bottomBound:()=>inspectorBlocks!==null,bottomHasControls:()=>paired&&selectedInspector(screenRoot)==='compare'},language:shell.language!,bottomPanel:rigInspector,changed:fitCamera,defaultTheme:theme=>appearance?.set(theme),currentTheme:()=>appearance?.get()});
   viewport.state.cameraSync=workspace.defaults().defaultCameraSync;input('camera-sync').checked=viewport.state.cameraSync;input('idle-repeat').checked=workspace.defaults().defaultIdleRepeat;
   appearance=bindAppearance(select('settings-theme'),workspace.defaults().theme,managed?isActive:undefined);
   }
   if(empty)return;
   bindReviewDialog();
-  // Comment rows sit above the provenance block and the review form.
-  const comments=rigInspector.comments.panel;comments.hidden=false;
-  comments.querySelector('.review-dialog-header')?.after(el('comments-list-host'));
-  communicationPanel.append(comments);
+  attachStageCommentList(rigInspector.comments.panel,communicationDock.panel,el);
   inspectorBlocks=bindRigInspectorBlocks({root:screenDom,el,paired,recordHasPicture:host?.record?.hasPicture,hasModel,partsOnly,strip:rigInspector.strip,changed:()=>{if(!paired&&!checkpointPair)syncQuestionImage();workspace?.refresh();persistence?.save();}});
   if(paired)inspectorBlocks.activate('compare');
   workspace?.refresh();
@@ -1826,14 +1770,11 @@ async function startParts(opened:PartsSubjectEntry,saved:PartsSubjectSession,wri
  const thumbnails=new PartThumbnails();viewDisposers.push(()=>thumbnails.dispose());
  parts.registerImages({thumbnail:(icon,item,glyph)=>thumbnails.showOriginal(icon,item,()=>partsSubject!.image(item.index),glyph),items:subject.items,selected:partsSubject.selected,solo:partsSubject.solo,visible:partsSubject.visible,select:partsSubject.select,isolate:partsSubject.isolate,show:partsSubject.show});
  const unavailable='PARTS_RIG_UNAVAILABLE: this parts subject has no compiled rig.';
- for(const node of el('proposal-panel').children)if(node.id!=='comments-list-host')(node as HTMLElement).hidden=true;
- for(const control of screenDom.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLButtonElement>('#proposal-panel input,#proposal-panel select,#proposal-panel button,#strip-panel input,#strip-panel select,#strip-panel button'))if(!control.closest('#comments-list-host')){control.disabled=true;setSourceAttribute(control,'title',unavailable);}
- el('checkpoint-detail').hidden=true;
+ disablePartsCommentDetails(screenDom,el,unavailable);
  el('strip-panel').hidden=true;
- const renderPartsProvenance=()=>{text('provenance-version','Parts package, before rigging');el('provenance-rig').textContent=t('Not supplied');el('provenance-motion').hidden=true;el('provenance-motion-missing').hidden=false;text('provenance-motion','');};
+ const renderPartsProvenance=()=>renderPartsCommentProvenance({el,text});
  renderPartsProvenance();viewDisposers.push(onScreenLanguage(renderPartsProvenance));
- text('provenance-full',JSON.stringify({subject:'parts',sourceHash:subject.sourceHash,painting:subject.painting,images:subject.items.map(({name,imageHash})=>({name,imageHash}))},null,2));
- text('source-files',`source ${subject.sourceHash}`);const provenanceHint=screenDom.querySelector<HTMLElement>('.provenance>.hint');if(provenanceHint)setSourceText(provenanceHint,'Source files remain unchanged.');
+ renderPartsCommentSource(screenDom,text,subject);
  disablePartsInspectorBlocks(screenDom,unavailable);
  for(const tool of screenDom.querySelectorAll<HTMLButtonElement>('[data-workspace-view-tools] button')){tool.hidden=false;tool.disabled=true;setSourceAttribute(tool,'title',unavailable);}
  input('layer-images').disabled=false;input('layer-mesh').disabled=!subject.items.some(item=>item.mesh);input('layer-bones').disabled=true;
@@ -1896,21 +1837,8 @@ async function startParts(opened:PartsSubjectEntry,saved:PartsSubjectSession,wri
 
  markScreenReady();
 }
-/** Use the existing Comments-only presentation for subjects without rig capabilities. */
 function showRecordComments(preserveInspector=false):void {
- for(const child of el('proposal-panel').children)if(child.id!=='comments-list-host')(child as HTMLElement).hidden=true;
- if(preserveInspector){
-  const angleTool=el('motion-tools').querySelector<HTMLButtonElement>('[data-proposal="angle"]')!;
-  angleTool.disabled=input('axis-value').disabled;
-  if(angleTool.disabled){
-   const reason=sourceTextContent(el('axis-state'));
-   setSourceAttribute(angleTool,'title',reason);setSourceAttribute(angleTool,'aria-description',reason);
-  }
-  return;
- }
- for(const child of rigInspector.comments.panel.children)(child as HTMLElement).hidden=child!==el('proposal-panel')&&child!==el('comments-list-host')&&!child.classList.contains('review-dialog-header');
- rigInspector.comments.panel.style.display='block';
- rigInspector.collapse.disabled=false;setSourceAttribute(rigInspector.collapse,'title','');
+ showRecordCommentPanel(el,rigInspector.comments.panel,rigInspector.collapse,preserveInspector);
 }
 /** Publications without a picture reuse the empty main view; no model is manufactured. */
 async function startRecord(interview?:InterviewSubjectEntry):Promise<void> {
@@ -2306,8 +2234,8 @@ function syncQuestionImage():void {
 function renderRecordForms(_forms:readonly HTMLElement[]):void {
  if((typeof checkpointPair==='undefined'||!checkpointPair)&&typeof syncQuestionImage==='function')syncQuestionImage();
  if(host?.record){
-  for(const child of el('proposal-panel').children)if(child.id!=='comments-list-host')(child as HTMLElement).hidden=true;
-  setSourceText(rigInspector.comments.button,`Comments (${recordComments.length})`);comments?.refresh();partsSubject?.refreshComments();
+  hideProposalFields(el('proposal-panel'));
+  setStageCommentCount(rigInspector.comments.button,recordComments.length);comments?.refresh();partsSubject?.refreshComments();
  }
  rigAsk.onclick=null;
  renderDraftState();
@@ -2509,14 +2437,6 @@ function bindInspector(partsSubject=false):void {
 }
 /** Pause at the held time and reveal the existing act without changing Setup/Animate mode. */
 function openReview():void {if(paired)void pairTransport?.pause(true).catch(error=>message(errorText(error),true));else pause();if(!paired&&!partsOnly)syncCorrectionStage();workspace?.revealCommunication();}
-/** #1242 owner ruling 11-25: the person is commenting: at least one comment, pinned or general, or the toolbar's
- * Comment pressed. On rig, direction and parts the right panel opens only then and otherwise leaves the stage wide. */
-function commenting():boolean {
-  return !!communicationPanel.querySelector('.stage-comment-item[data-comment-id]')||screenDom.getElementById('stage-comment')?.getAttribute('aria-pressed')==='true';
-}
-/** Something to communicate: a displayed record publication (#1228: its Comments and source stay open without an ask),
- * a pending question or record form, or the person commenting. */
-function communicationPending():boolean {return !!host?.record||commenting()||!!communicationPanel.querySelector('form[data-job-ask], .stage-comment-item[data-comment-id]');}
 function unitScaleMessage(target:CameraTarget):void {message(partsOnly||target==='rig'&&selectedSceneCamera()?'1:1':target!=='reference'?'1:1 · one CSS pixel per model coordinate unit.':'1:1 · one CSS pixel per reference grid unit.');}
 function bindReviewDialog():void {select('correction-stage').onchange=syncCorrectionStage;button('native-one').title=tr('One CSS pixel per current pane coordinate unit; synchronized panes retain relative zoom.');}
 
@@ -3566,10 +3486,12 @@ function setupComments():void {
    updateSavedState();
   }else if(notes.rows.length)markDirty();
  }
- comments=bindStageComments<CommentRow,CommentPose>({root:inputRoot,shortcutActive:isActive,toggle:button('stage-comment'),answeredDirectionFeedback:host?.direction?.answeredDirectionFeedback,general:host?.record||host?.direction||notes?{
-  create:summary=>({id:crypto.randomUUID(),summary}),matches:row=>!('target' in row),
-  ...(notes?{...notes,refusal:()=>readOnly}:{}),
- }:undefined,listHost:el('comments-list-host'),openList:openReview,hasPicture:()=>checkpointPair?.replayFor===undefined&&(!activeInterviewImages||!!shownPlanPicture()),toolbar:el('stage-comment').parentElement!,viewports:host?.record&&!host.record.hasPicture?(recordPictures()?{reference:el('reference-viewport')}:{}):{rig:el('rig-viewport'),reference:el('reference-viewport')},
+ comments=bindStageComments<CommentRow,CommentPose>({
+  ...stageCommentElements(inputRoot,el,button('stage-comment'),isActive,openReview),
+  answeredDirectionFeedback:host?.direction?.answeredDirectionFeedback,
+  general:host?.record||host?.direction||notes?stageCommentGeneral(notes,()=>readOnly):undefined,
+  hasPicture:()=>checkpointPair?.replayFor===undefined&&(!activeInterviewImages||!!shownPlanPicture()),
+  viewports:host?.record&&!host.record.hasPicture?(recordPictures()?{reference:el('reference-viewport')}:{}):{rig:el('rig-viewport'),reference:el('reference-viewport')},
   viewportAvailable:view=>view!=='reference'||!previousBuildView?.active(),
   rigAnchor:host?.direction||host?.record?undefined:{
    lastFrame:selected=>feedbackLastFrame(data.feedbackCatalog,selected),
@@ -3580,7 +3502,7 @@ function setupComments():void {
    },
   },
   renderRow:host?.direction||host?.record?undefined:(row,element)=>{
-   if('target' in row)renderFeedbackDetails(row as Feedback,element);
+   if('target' in row)renderCommentDetails(row as Feedback,element);
   },
   pose:view=>{
    if(host?.checkpointPairs&&checkpointPair||host?.record&&(!host.record.hasPicture||shownPlanPicture()))return planPicturePose(view);
@@ -3608,16 +3530,12 @@ function setupComments():void {
   },
   pause:async()=>{const running=playing||!!video&&!video.paused;pause();if(running&&video&&video.readyState>=1&&!heldSceneCamera()&&!video.closest?.('[data-previous-build-active]')){seekingControl=true;try{await inspectControlTime(time,new AbortController().signal);}finally{seekingControl=false;}}const turn=turnPad?.snapshot();if(turn)turnPad?.restore({...turn,held:true},false);else if(turnPad?.state?.releasing)turnPad.restore(undefined);},bookmark:()=>shownPlanPicture()?planPictureBookmark():inspectionBookmark(),restore:restoreCommentInspection,feedback:()=>host?.record||host?.direction?recordComments:session.feedback,
   locked:host?.record||host?.direction?id=>recordComments.some(row=>row.id===id&&isSentAlone(row)):isSubmittedFeedback,add:f=>{if(host?.record||host?.direction)recordComments.push(f);else session.feedback.push(f as Feedback);},changed:()=>{if(/^The source changed, so /.test(draftStatus??''))draftStatus=null;if(host?.record||host?.direction){recordCommentsChanged();if(host?.direction){markDirty();comments?.refresh();}return;}if(notes)persistRecordComments();session.feedbackWarnings=session.feedbackWarnings.filter(warning=>session.feedback.some(row=>row.id===warning.id));markDirty();renderProposals();return persistence?.save();},draftChanged:()=>{if(typeof renderAnswerControls==='function')renderAnswerControls();},error:value=>message(value,true),
-  picture:mark=>{
-   if(mark.viewport!=='reference'||manifestReferenceMatches(mark,(mark.bookmark as InspectionBookmark).selection.reference))return null;
+  picture:mark=>stageCommentPicture(mark,()=>manifestReferenceMatches(mark,(mark.bookmark as InspectionBookmark).selection.reference),()=>{
    const tile=checkpointPairTile(mark.referenceId,mark.referenceHash);
-   if(tile)return {name:t(checkpointPairLabels[tile.side])};
-   const record=host?.record,pictures=record?[...record.planPicture?[record.planPicture]:[],...record.questionPictures??[]]:[];
-   return pictures.find(picture=>mark.referenceId===picture.path&&mark.referenceHash===picture.sha256)?.name??null;},
-  refusal:()=>{
-   if(host?.checkpointPairs&&checkpointPair)return shownPlanPicture()!.path.length>512?'COMMENT_PICTURE_LABEL_INVALID: picture identity':null;
-   return host?.record&&(!host.record.hasPicture||shownPlanPicture())?null:commentCaptureRefusal();
-  },blocked:()=>saving||!!persistence?.restoring()||seekingControl||!!video?.seeking||!!rebuildBusy||!!appliedOnStage,shortcutBlocked:()=>!!meshEditor?.active()
+   return tile?t(checkpointPairLabels[tile.side]):undefined;
+  },()=>host?.record),
+  refusal:()=>rigStageCommentRefusal(!!(host?.checkpointPairs&&checkpointPair),host?.record,()=>shownPlanPicture(),commentCaptureRefusal),
+  blocked:()=>saving||!!persistence?.restoring()||seekingControl||!!video?.seeking||!!rebuildBusy||!!appliedOnStage,shortcutBlocked:()=>!!meshEditor?.active()
  });
  if(!host?.direction&&!host?.record)renderProposals();
 }
@@ -4425,7 +4343,7 @@ function beginPairInspectionStatus():(value:string)=>void {
 }
 function bindPairComments():void {
  const source=pairData!,transport=pairTransport!,review=pairReview!;
- comments=bindStageComments({root:inputRoot,shortcutActive:isActive,toggle:button('stage-comment'),toolbar:el('stage-comment').parentElement!,listHost:el('comments-list-host'),openList:openReview,
+ comments=bindStageComments({...stageCommentElements(inputRoot,el,button('stage-comment'),isActive,openReview),
   viewports:{a:el('a-viewport'),b:el('b-viewport'),reference:el('reference-viewport')},
   pose:view=>{
    const trace=transport.feedbackTrace;if(view==='rig'||!trace)return null;
@@ -4444,9 +4362,8 @@ function bindPairComments():void {
   compareRangeLastFrame:(side,animation)=>feedbackLastFrame(source[side].feedbackCatalog,animation),
   pause:async()=>{await transport.pause(true);const turn=turnPad?.snapshot();if(turn)turnPad?.restore({...turn,held:true},false);else if(turnPad?.state?.releasing)turnPad.restore(undefined);},
   bookmark:pairBookmark,restore:value=>restorePairBookmark(parseBookmark(value,pairBinding()),new AbortController().signal),
-  feedback:()=>review.session.feedback,locked:id=>!!review.baseline.updatedAt&&review.baseline.feedback.some(row=>row.id===id),
-  add:(feedback,side)=>review.session.feedback.push({...feedback,side:side??'a'}),
-  changed:review.markPairDraftChanged,error:value=>{
+  ...pairCommentRows(review),
+  error:value=>{
    if(value.startsWith('COMMENT_APPLIED_BUILD_UNSUPPORTED:'))pairAppliedCommentRefusalRevision++;
    message(value,true);
   },refusal:pairCommentRefusal,

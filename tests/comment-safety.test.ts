@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {idlePreviewAdjust} from '../web/preview.ts';
+import {rigStageCommentRefusal,stageCommentElements,stageCommentGeneral,stageCommentPicture} from '../web/stage-comments.ts';
 import { requireFeedbackFrames, parseStageComment, projectMark, unprojectMark, region, feedbackTimingLabel } from '../src/stage-comment.ts';
 import {turnPackage} from './helpers/turn-pad.ts';
 import {loadCompare} from '../src/compare.ts';
@@ -15,7 +16,7 @@ function singleHost(patch:Record<string,any>={}){
  const start=source.indexOf('function commentPreviewRefusal(');
  const end=source.indexOf('\n/** Open the existing precision instruments',start);
  if(start<0||end<=start)throw new Error('Missing single-rig comment adapter slice');
- Object.assign(scope,{inputRoot:scope.document,screenDom:scope.document,isActive:()=>true,pairTransport:null});
+ Object.assign(scope,{inputRoot:scope.document,screenDom:scope.document,isActive:()=>true,pairTransport:null,rigStageCommentRefusal,stageCommentElements,stageCommentGeneral,stageCommentPicture});
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(pauseLine+'\n'+source.slice(start,end));new Function('scope',`with(scope){${code};setupComments();}`)(scope);return {host,scope};
 }
 test('P1 real idle preview survives actual pause and must refuse stage capture by name',async()=>{

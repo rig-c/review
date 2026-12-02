@@ -6,7 +6,8 @@ import {getLanguage,getLanguagePreference,getLinkLanguage,setLanguagePreference,
 import {mountRigInspector,mountBottomPanel,mountActBar,type ActSaveKind} from '../web/inspector-blocks.ts';
 import { rigWorkspaceMarkup, rigReviewDialogMarkup, rigLayerControlsMarkup, sharedCommentMarkup } from '../src/rig-workspace-markup.ts';
 import {expect,test} from 'bun:test';
-import {workspaceResizeRange,workspaceResizeTarget,bindWorkspaceUI} from '../web/workspace-ui.ts';
+import {workspaceResizeRange,workspaceResizeTarget,bindWorkspaceUI,mountCommunicationDock} from '../web/workspace-ui.ts';
+import {attachStageCommentList} from '../web/stage-comments.ts';
 import { bindInspectorTabs } from '../web/view-controls.ts';
 import {allocateWorkspaceLayout} from '../web/workspace-layout.ts';
 import {workspacePreferenceKey,WorkspacePreferenceStore} from '../web/workspace-preferences.ts';
@@ -737,6 +738,36 @@ for(const language of ['en','ko'] as const)test('#987 ticks the current age thro
 });
 
 const columnsOf=(app:{layout:Host})=>app.layout.style.values.get('--workspace-columns');
+test('#1242 the anchored Comments dock follows active comment transitions and keeps the original list in order',()=>{
+ const app=openHost(),toggle=new Host('button'),calls:string[]=[];
+ const feedback=new Host('section'),header=new Host('header'),list=new Host(),body=new Host();
+ header.className='review-dialog-header';feedback.hidden=true;feedback.append(header,body);body.append(list);
+ const html=(node:Host)=>node as unknown as HTMLElement;
+ let record=false,active=false,row=false,ask=false;
+ const dock=mountCommunicationDock(()=>record,()=>html(toggle));
+ const select=dock.panel.querySelector.bind(dock.panel);
+ dock.panel.querySelector=((selector:string)=>{
+  if(selector==='.stage-comment-item[data-comment-id]')return row?html(list):null;
+  if(selector==='form[data-job-ask], .stage-comment-item[data-comment-id]')return ask||row?html(list):null;
+  return select(selector);
+ }) as typeof dock.panel.querySelector;
+ const dispose=dock.attach(html(app.layout),html(toggle),()=>active,()=>({
+  refresh:()=>{calls.push('refresh');},concealCommunication:()=>{calls.push('conceal');},
+ }));
+ try{
+  expect(dock.panel.parentElement).toBe(html(app.layout));
+  expect(feedback.hidden).toBe(true);expect(dock.pending()).toBe(false);
+  attachStageCommentList(html(feedback),dock.panel,id=>{expect(id).toBe('comments-list-host');return html(list) as never;});
+  expect(feedback.hidden).toBe(false);expect(feedback.children).toEqual([header,list,body]);
+  expect(dock.panel.firstElementChild).toBe(html(feedback));
+  toggle.setAttribute('aria-pressed','true');app.mutate();expect(calls).toEqual([]);
+  active=true;app.mutate();app.mutate();expect(calls).toEqual(['refresh']);
+  row=true;toggle.setAttribute('aria-pressed','false');app.mutate();expect(dock.pending()).toBe(true);
+  row=false;app.mutate();app.mutate();expect(calls).toEqual(['refresh','conceal']);expect(dock.pending()).toBe(false);
+  ask=true;expect(dock.pending()).toBe(true);ask=false;
+  record=true;expect(dock.pending()).toBe(true);record=false;expect(dock.pending()).toBe(false);
+ }finally{dispose();app.close();}
+});
 test('#1041 the communication panel has its own saved width and is laid out only while something is pending',()=>{
  let pending=false;const store=new WorkspacePreferenceStore({storage:{getItem:()=>null,setItem:()=>{}},events:null,writer:'seed'});
  const stored=new Map<string,string>();const seeded=new WorkspacePreferenceStore({storage:{getItem:key=>stored.get(key)??null,setItem:(key,value)=>{stored.set(key,value);}},events:null,writer:'seed'});seeded.update({panels:{communicationWidth:420}});store.dispose();seeded.dispose();
