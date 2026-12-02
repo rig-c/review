@@ -127,7 +127,7 @@ export function bindStagePick(o:StagePickOptions):StagePick {
  };
 }
 
-const SVG='http://www.w3.org/2000/svg';
+export const SVG='http://www.w3.org/2000/svg';
 /** Paints a preview into `layer` (the stage's pick layer): an SVG tint and two-tone outline, and the slot name beside the pointer. */
 export function domHoverPainter(layer:HTMLElement):(preview:HoverPreview|null)=>void {
  let svg:SVGSVGElement|null=null,tint:SVGPathElement|null=null,halo:SVGPathElement|null=null,line:SVGPathElement|null=null,label:HTMLElement|null=null;

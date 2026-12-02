@@ -10,6 +10,8 @@
 import {panelNode as node,panelMake as make} from './view-controls.ts';
 import {AMP_RANGE,addTrack,entryChanged,idleDraftState,idleDraftText,idleOps,initialState,isChain,orderedEntries,periodFits,periodOffers,precheck,previewPlan,removeTrack,setBlink,stateFromOps,setField,setLinkAmp,SINGLE_PROPS,type BlinkField,type ChainField,type IdleKeying,type IdleSource,type IdleState,type IdleStatus,type PreviewPlan,type SingleField} from '../src/idle-tracks.ts';
 import {scrubBox} from './scrub-box.ts';
+import {THUMB} from './scrub-thumb.ts';
+import {shown} from './format-panel-number.ts';
 import type {PatchOp} from '../src/config-patch.ts';
 import type {BoneAdjust} from '@rig-c/play';
 import {idlePreviewAdjust,type BoneSetup} from './preview.ts';
@@ -52,11 +54,9 @@ export interface IdlePanel {
  dispose():void;
 }
 
-const shown=(value:number|undefined)=>value===undefined?'—':String(Number(value.toPrecision(6)));
 const PREVIEW_LABEL='preview — Apply decides';
 /** Degrees of amplitude per pane pixel dragged on a chain handle. */
 const DEG_PER_PX=0.02;
-const THUMB=14;
 
 type IdleOpCheck = 'passed'|'failed'|'unavailable';
 

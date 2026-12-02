@@ -7,6 +7,7 @@
 import {panelNode as node,panelMake as make} from './view-controls.ts';
 import {readingTicks,ticksOnClip,worstLine,READINGS_SCHEMA,type ReadingsContext,type ReadingBuild,type ReadingRequest,type ReadingResult,type ReadingTick} from '../src/readings.ts';
 import {scrubBox} from './scrub-box.ts';
+import {THUMB} from './scrub-thumb.ts';
 
 export interface ReadingsJobView {id:string;status:'running'|'done'|'failed';error:string|null;request:{animation:string;readings:ReadingRequest[];environment:import('../src/readings.ts').ReadingsRequest['environment']};environment:{requested:boolean;flag:boolean;passed:boolean};compiler:{package:string;version:string};runs:{build:ReadingBuild;id:string;modelHash:string;results:ReadingResult[]}[]}
 export interface ReadingsRefusal {status:'refused';error:string}
@@ -43,9 +44,6 @@ export interface ReadingsPanel {
  shownLines():string[];
 }
 export interface ReadingsPanelDeps {run:()=>void;seek:(animation:string,frame:number,time:number|null,label:string)=>void}
-
-/** The range input's thumb travels inside the track by about its own width; ticks sit under the thumb's centre. */
-const THUMB=14;
 
 export function bindReadingsPanel(deps:ReadingsPanelDeps):ReadingsPanel {
  const folds=node<HTMLInputElement>('readings-folds'),overlaps=node<HTMLInputElement>('readings-overlaps');
