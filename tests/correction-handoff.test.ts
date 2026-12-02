@@ -144,11 +144,15 @@ test('#1249 the comment row attaches settled Made correction evidence to the ori
   const {readFile}=await import('node:fs/promises');
   const {parseFeedback}=await import('../src/session.ts');
   const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
-  const rowStart=main.indexOf('function hasPinnedComment('),rowEnd=main.indexOf('function download(',rowStart);
+  const comments=await readFile(new URL('../web/stage-comments.ts',import.meta.url),'utf8');
+  const rowStart=comments.indexOf('function hasPinnedComment('),rowEnd=comments.indexOf('type CommentPicture=',rowStart);
+  const actionStart=main.indexOf('function renderCommentDetails('),actionEnd=main.indexOf('function download(',actionStart);
   const guardStart=main.indexOf('function commentCaptureRefusal():'),guardEnd=main.indexOf('function sealedReferenceCamera(',guardStart);
   expect(rowStart).toBeGreaterThanOrEqual(0);expect(rowEnd).toBeGreaterThan(rowStart);
+  expect(actionStart).toBeGreaterThanOrEqual(0);expect(actionEnd).toBeGreaterThan(actionStart);
   expect(guardStart).toBeGreaterThanOrEqual(0);expect(guardEnd).toBeGreaterThan(guardStart);
-  const js=new Bun.Transpiler({loader:'ts'}).transformSync(main.slice(rowStart,rowEnd)+main.slice(guardStart,guardEnd));
+  const js=new Bun.Transpiler({loader:'ts'}).transformSync(comments.slice(rowStart,rowEnd).replace('export function','function')+
+    main.slice(actionStart,actionEnd)+main.slice(guardStart,guardEnd));
 
   const pinned=markedFeedback.feedback[0]!,mark=pinned.context.comment,modelHash=source.reviewedSource.rig!.sha256;
   const exact='Keep these precise words.  ',saved=sessionInput().session;
@@ -168,15 +172,15 @@ test('#1249 the comment row attaches settled Made correction evidence to the ori
     select:(id:string)=>{expect(id).toBe('correction-stage');return {value:'rig-review'};},
     actionButton:(label:string,click:()=>void)=>Object.assign(doc.createElement('button'),{textContent:label,onclick:click}),
     setSourceText:(element:HTMLElement,value:string)=>{element.textContent=value;},
-    t:(key:string)=>t(key,undefined,'en'),tr:(value:string)=>value,
+    t:(key:string)=>t(key,undefined,'en'),i18nT:(key:string)=>t(key,undefined,'en'),tr:(value:string)=>value,
     message:(value:string,error:boolean)=>{if(error)errors.push(value);},errorText:(error:Error)=>error.message,
     feedbackEnvironment:()=>null,feedbackSchedule:()=>null,readingsContext:()=>null,requirementsPanel:null,
     markDirty:()=>updates.push('dirty'),renderProposals:()=>updates.push('render'),persistence:{save:()=>updates.push('save')},
   };
-  const {renderFeedbackDetails,recordCommentCorrection,commentCaptureRefusal}=new Function('scope',
-    `with(scope){${js};return {renderFeedbackDetails,recordCommentCorrection,commentCaptureRefusal};}`)(scope);
+  const {renderCommentDetails,recordCommentCorrection,commentCaptureRefusal}=new Function('scope',
+    `with(scope){${js};return {renderCommentDetails,recordCommentCorrection,commentCaptureRefusal};}`)(scope);
   const renderActions=():{textContent:string;onclick:()=>void}[]=>{
-    root.replaceChildren();renderFeedbackDetails(row,root);return root.querySelectorAll('button');
+    root.replaceChildren();renderCommentDetails(row,root);return root.querySelectorAll('button');
   };
   const describedLabel='Use as described correction',madeLabel='Use as made correction';
   const pending='CORRECTION_APPLY_PENDING: Apply and check the correction first.';

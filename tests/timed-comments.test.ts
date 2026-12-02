@@ -11,6 +11,7 @@ import {formatFeedbackIssues} from '../src/feedback-export.ts';
 import {t} from '../web/i18n.ts';
 import {frameAtTime,transportClock} from '../src/frame-clock.ts';
 import {recoverSession} from '../web/inspection-persistence.ts';
+import {stageCommentElements} from '../web/stage-comments.ts';
 const reason='frame is unavailable: no explicit producer frame index at this time (COMMENT_FRAME_UNAVAILABLE)';
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAALSURBVAiZY2AAAgAABQABYlUyiAAAAABJRU5ErkJggg==';
 const clone=(v:any)=>JSON.parse(JSON.stringify(v));
@@ -22,7 +23,7 @@ test('actual single pose adapter exposes seconds/null-frame evidence on both clo
  const compiled=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(body);let host:any;
  const camera={space:'world',center:{x:0,y:0},zoom:1,viewport:{width:100,height:100},visible:{x:-50,y:-50,width:100,height:100}},turn={schema:'rig-review-turn/1',values:{yaw:7.25},held:true,smoothing:20};
  let workspaceMode='playback';const pane={clientWidth:100,clientHeight:100,parentElement:{}},scope:any={activeInterviewImages:null,screenRoot:{},openReview(){},host:null,isSubmittedFeedback:()=>false,comments:null,view:'compare',document:{querySelector:(selector:string)=>{expect(selector).toBe('[data-mode][aria-pressed="true"]');return {dataset:{mode:workspaceMode}};}},layers:{images:true},inspectionBookmark:()=>({}),bindStageComments:(h:any)=>{host=h;return {};},el:()=>pane,select:()=>({value:'source'}),numericView:()=>({cameras:{rig:camera,reference:{...camera,space:'image'}}}),player:{time:3.531,renderer:{meshBackendActive:'canvas2d'}},time:.531,frameAtTime,activeFrameClock:()=>null,timeOnlyBasis,data:{sourceHash:'a'.repeat(64),referenceHashes:{source:'b'.repeat(64)},manifest:{id:'actual-rig'}},CanvasRenderer:class{},renderProposals(){},stageModelHash:'c'.repeat(64),animation:'inspect',turnPad:{snapshot:()=>turn},video:{},parts:{frame:()=>({order:[]})},assets:{}};
- Object.assign(scope,{inputRoot:scope.document,screenDom:scope.document,button:scope.el,isActive:()=>true,heldSceneCamera:()=>null,currentAuthoredProjection:()=>null,selectedSceneCamera:()=>null,toolSide:()=>'single'});
+ Object.assign(scope,{inputRoot:scope.document,screenDom:scope.document,button:scope.el,isActive:()=>true,heldSceneCamera:()=>null,currentAuthoredProjection:()=>null,selectedSceneCamera:()=>null,toolSide:()=>'single',stageCommentElements});
  new Function('scope',`with(scope){${compiled};setupComments();}`)(scope);
  for(const view of ['rig','reference']){const pose=host.pose(view);expect(pose.mode).toBe('animate');expect(pose.frame).toBeNull();expect(pose.timeBasis).toEqual(timeOnlyBasis);expect(pose.time).toBe(.531);expect(pose.turn).toEqual(turn);expect(pose.sourceHash).toBe('a'.repeat(64));if(view==='reference')expect(pose.referenceHash).toBe('b'.repeat(64));}
  workspaceMode='rig';expect(host.pose('rig').mode).toBe('setup');expect(scope.view).toBe('compare');scope.activeInterviewImages=[{name:'reference.png',src:'/img/0'}];expect(host.pose('rig')).toBeNull();expect(host.pose('reference')).toBeNull();
