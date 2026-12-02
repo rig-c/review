@@ -21,6 +21,7 @@ import { REQUIREMENTS_LIMIT, RequirementsError } from './requirements.ts';
 import { createEnvironmentCheck, ENVIRONMENT_CHECK_LIMIT, EnvironmentCheckError } from './environment-check.ts';
 import { createLiveLifecycle, LIVE_PATH, type LiveExitInfo, type LiveLifecycle, type UpgradableServer } from './live-lifecycle.ts';
 import { bodyJson, headers, json, MALFORMED } from './review-route-response.ts';
+import { bindLocalServer } from './server.ts';
 
 function serveAsset(req:Request,path:string):Response{
   const file=Bun.file(path),size=file.size;const assetHeaders={...headers,'Content-Security-Policy':"default-src 'none'; script-src 'none'; sandbox",'Content-Type':file.type||'application/octet-stream','Accept-Ranges':'bytes'};
@@ -202,7 +203,7 @@ export async function createCompareRequestContext(p: ComparePackage, options: Co
 export async function startCompareServer(p: ComparePackage, options: CompareServerOptions = {}) {
   let rawStop:((closeActiveConnections?:boolean)=>void)|null=null;
   const context=await createCompareRequestContext(p,{...options,stopServer:()=>{rawStop?.(true);}});
-  const server=Bun.serve({hostname:'127.0.0.1',port:options.port??4317,websocket:context.live.websocket,async fetch(req,srv){return await context.handle(req,srv.port,srv) as Response;}});
+  const server=bindLocalServer(options.port??4317,context.live,context.handle);
   rawStop=server.stop.bind(server);
   server.stop=((closeActiveConnections?:boolean)=>{context.stop();return rawStop!(closeActiveConnections);}) as typeof server.stop;
   return Object.assign(server,{live:context.live});
