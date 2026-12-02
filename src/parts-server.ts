@@ -8,7 +8,7 @@ import { createLiveLifecycle, LIVE_PATH, type LiveExitInfo, type UpgradableServe
 import {preparePartsComment} from './parts-comment-crops.ts';
 import {serveReference} from './reference.ts';
 import {LOCAL_COMMENTS_ROUTE,savePartsComments} from './local-comments.ts';
-import { partsDifference, partsViewJson, exportPartsVerdict, assertPartsUnchanged, assertPartsCanOpen, readVerdict, servedImage, type PartsViewPackage } from './parts-view.ts';
+import { partsDifference, partsViewJson, exportPartsVerdict, assertPartsUnchanged, assertPartsCanOpen, readVerdict, partsReadRequest, partsMediaBinding, type PartsViewPackage } from './parts-view.ts';
 
 const headers = { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers });
@@ -74,7 +74,18 @@ export async function startPartsServer(pkg: PartsViewPackage, options: PartsServ
           if(url.pathname==='/api/session')return json({subject:'parts',issues:saved.verdict?.issues??saved.legacy?.issues??[]});
           return json({subject:'parts',parts:partsViewJson(pkg,saved)});
         }
-        if (url.pathname === '/api/parts' && req.method === 'GET'){await assertPartsUnchanged(pkg);return json(partsViewJson(pkg,await readVerdict(pkg)));}
+        const read = req.method === 'GET' || req.method === 'HEAD';
+        const partsRead = read ? partsReadRequest(url.pathname, '/api/parts') : null;
+        if (partsRead?.kind === 'metadata' && req.method === 'GET') {
+          await assertPartsUnchanged(pkg);
+          return json(partsViewJson(pkg, await readVerdict(pkg)));
+        }
+        if (partsRead && partsRead.kind !== 'metadata') {
+          const binding = partsMediaBinding(pkg, partsRead);
+          if (!binding) return json({ error: 'Not found' }, 404);
+          if (!binding.pinned) return json({ error: 'PARTS_IMAGE_UNBOUND' }, 409);
+          return serveReference(req, binding.path, binding.pinned.sha256, headers);
+        }
         if (url.pathname === LOCAL_COMMENTS_ROUTE && req.method === 'POST') {
           if (req.headers.get('origin') !== origin) return json({error:'Same-origin Origin required'},403);
           if (closing) return json({error:'LOCAL_COMMENTS_BUSY'},503);
@@ -94,14 +105,6 @@ export async function startPartsServer(pkg: PartsViewPackage, options: PartsServ
           const png=new PNG({width:r.width,height:r.height});png.data=Buffer.from(r.data);
           return new Response(new Uint8Array(PNG.sync.write(png)),{headers:{...headers,'Content-Type':'image/png','X-Difference-Count':String(r.count),'X-Difference-Covered':String(r.covered),'X-Difference-Compared':String(r.compared)}});
         }
-        const image = /^\/api\/parts\/(image|page)\/(\d+)$/.exec(url.pathname);
-        if (image && (req.method === 'GET' || req.method === 'HEAD')) {
-          const path = servedImage(pkg, image[1] as 'image' | 'page', Number(image[2]));
-          if (!path) return json({ error: 'Not found' }, 404);
-          const pinned=pkg.files.find(f=>f.abs===path);if(!pinned)return json({error:'PARTS_IMAGE_UNBOUND'},409);return serveReference(req,path,pinned.sha256,headers);
-
-        }
-        const read=req.method==='GET'||req.method==='HEAD';
         if(read&&url.pathname==='/parts.html')return new Response(null,{status:302,headers:{...headers,Location:'/'+url.search}});
         if(read&&url.pathname==='/main.js')return new Response(req.method==='HEAD'?null:bundle,{headers:{...headers,'Content-Type':'text/javascript'}});
         if(read&&(url.pathname==='/'||url.pathname==='/index.html'))return new Response(req.method==='HEAD'?null:page,{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}});

@@ -14,7 +14,7 @@ import { safeFile, packagePath, previousBuildFiles, type ReviewPackage } from '.
 import { servePreviousBuildAsset, serveReference, assertReviewUnchanged } from './reference.ts';
 import {preparePartsComment} from './parts-comment-crops.ts';
 import {differencePixels, nativeDifferenceAlignment, type DifferenceRaster} from './parts-comparison.ts';
-import { loadPartsView, partsViewJson, partsDifference, previousDraftDifference, decodeDifferencePng, servedImage, type PartsViewPackage } from './parts-view.ts';
+import { loadPartsView, partsReadRequest, partsViewJson, partsDifference, previousDraftDifference, decodeDifferencePng, servedImage, type PartsViewPackage } from './parts-view.ts';
 import { destinationDirectory, DestinationDirectoryError } from './destination-directory.ts';
 import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { constants, openSync, closeSync, readSync, fstatSync, lstatSync, statSync, type Stats } from 'node:fs';
@@ -391,6 +391,17 @@ export function retainedPublicationRoutes(session: JobSession) {
                     readCheckpointEvidenceBytes(retained.snapshotRoot, member, isTable ? 256 * 1024 : 8 * 1024 * 1024);
                     return await sealedFile(member.path);
                 }
+                const partsRead = partsReadRequest(path, 'api/stage-parts', 'canonical');
+                const readParts = (read: NonNullable<ReturnType<typeof partsReadRequest>>, parts: PartsViewPackage,
+                    previousDraft?: Parameters<typeof partsViewJson>[2]) => {
+                    if (read.kind === 'metadata') return json({
+                        ...partsViewJson(parts, {verdict: null, stale: null}, previousDraft),
+                        sourceHash: retained.source.sourceHash, inspectionSourceHash: retained.source.sourceHash, readOnly: true,
+                    });
+                    const file = servedImage(parts, read.kind, read.index);
+                    if (!file) return failure('JOB_SOURCE_UNRETAINABLE', 404);
+                    return sealedFile(relative(retained.snapshotRoot, file).split('\\').join('/'));
+                };
                 if (isRetainedRecordSource(retained)) {
                     // #983: the declared plan picture is an exact sealed member; no other file is reachable here.
                     if (path === 'api/plan-picture') {
@@ -399,7 +410,7 @@ export function retainedPublicationRoutes(session: JobSession) {
                     }
                     // hasParts is projected only after validating the option's sealed draft closure.
                     const question = retained.questions.find(question => question.hasParts);
-                    if (question && (path === 'api/stage-parts' || /^api\/stage-parts\/(image|page)\/(0|[1-9]\d*)$/.test(path))) {
+                    if (question && partsRead) {
                         let pending = views.get(publicationId);
                         if (!pending) {
                             pending = (async () => {
@@ -416,11 +427,7 @@ export function retainedPublicationRoutes(session: JobSession) {
                         }
                         const {parts} = await pending;
                         if (!parts) throw new JobError('JOB_SOURCE_UNRETAINABLE');
-                        if (path === 'api/stage-parts') return json({...partsViewJson(parts, {verdict:null,stale:null}),
-                            sourceHash:retained.source.sourceHash,inspectionSourceHash:retained.source.sourceHash,readOnly:true});
-                        const image = /^api\/stage-parts\/(image|page)\/(0|[1-9]\d*)$/.exec(path)!;
-                        const file = servedImage(parts, image[1] as 'image'|'page', Number(image[2]));
-                        return file ? await sealedFile(relative(retained.snapshotRoot,file).split('\\').join('/')) : failure('JOB_SOURCE_UNRETAINABLE',404);
+                        return await readParts(partsRead, parts);
                     }
                     if (path === 'api/review' || path === 'api/interview' || path.startsWith('assets/') || interview) {
                         let review: ReviewPackage | null = null;
@@ -518,10 +525,9 @@ export function retainedPublicationRoutes(session: JobSession) {
                         return failure('JOB_ACT_SOURCE_STALE', 409);
                     return json({comment});
                 }
-                if (path === 'api/stage-parts') {
-                    if (!parts) return failure('JOB_SOURCE_UNRETAINABLE', 409);
-                    return json({...partsViewJson(parts, {verdict: null, stale: null}, retained.source.previousDraft?.draft), sourceHash: retained.source.sourceHash,
-                        inspectionSourceHash: retained.source.sourceHash, readOnly: true});
+                if (partsRead) {
+                    if (parts) return await readParts(partsRead, parts, retained.source.previousDraft?.draft);
+                    if (partsRead.kind === 'metadata') return failure('JOB_SOURCE_UNRETAINABLE', 409);
                 }
                 const difference=/^api\/stage-parts\/difference\/(0|[1-9]\d*)$/.exec(path);
                 if(difference&&parts){
@@ -553,12 +559,6 @@ export function retainedPublicationRoutes(session: JobSession) {
                         if (code) return failure(code, 400);
                         throw error;
                     }
-                }
-                const part = /^api\/stage-parts\/(image|page)\/(0|[1-9]\d*)$/.exec(path);
-                if (part && parts) {
-                    const file = servedImage(parts, part[1] as 'image' | 'page', Number(part[2]));
-                    if (!file) return failure('JOB_SOURCE_UNRETAINABLE', 404);
-                    return await sealedFile(relative(retained.snapshotRoot, file).split('\\').join('/'));
                 }
                 if (path === 'review-painting' && review.sourcePainting && review.handoff?.source) {
                     return await sealedFile(relative(retained.snapshotRoot, review.handoff.source).split('\\').join('/'));

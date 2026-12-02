@@ -1000,10 +1000,30 @@ export function partsViewJson(
   };
 }
 
+type PartsMediaRead = {kind: 'image' | 'page'; index: number};
+
+/** Match a Parts read at the caller's bound address. */
+export function partsReadRequest(path: string, base: string, indexPolicy: 'decimal' | 'canonical' = 'decimal'):
+  {kind: 'metadata'} | PartsMediaRead | null {
+  if (path === base) return {kind: 'metadata'};
+  if (!path.startsWith(base)) return null;
+  const match = /^\/(image|page)\/([0-9]+)$/.exec(path.slice(base.length));
+  if (!match) return null;
+  const digits = match[2]!;
+  if (indexPolicy === 'canonical' && digits.length > 1 && digits.startsWith('0')) return null;
+  return {kind: match[1] === 'image' ? 'image' : 'page', index: Number(digits)};
+}
+
 /** Index → absolute path, for the image routes. */
 export function servedImage(pkg: PartsViewPackage, kind: 'image' | 'page', index: number): string | null {
   const list = kind === 'image' ? pkg.imagePaths : pkg.pagePaths;
   return Number.isInteger(index) && index >= 0 && index < list.length ? list[index]! : null;
+}
+
+/** Keep a missing media index distinct from a path without a file pin. */
+export function partsMediaBinding(pkg: PartsViewPackage, read: PartsMediaRead) {
+  const path = servedImage(pkg, read.kind, read.index);
+  return path ? {path, pinned: pkg.files.find(file => file.abs === path)} : null;
 }
 
 /** Both export forms preserve original text, native and rig coordinates and resolved evidence. */
