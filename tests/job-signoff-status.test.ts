@@ -5,26 +5,26 @@ import { JOB_API_SCHEMA, JOB_COMMENT_ONLY_ACT_SCHEMA, JOB_RECORD_ACT_SCHEMA, typ
 import {createJobHostPorts} from '../src/job-api.ts';
 import {createJobFront, jobWindowResources, retainedPublicationRoutes} from '../src/job-front.ts';
 import {getLanguagePreference, setLanguagePreference, setSourceAttribute, setSourceText, sourceTextContent, t} from '../web/i18n.ts';
-import {mountRigInspector} from '../web/inspector-blocks.ts';
+import {bindRigAct,mountRigActControls,mountRigInspector} from '../web/inspector-blocks.ts';
 import {createJobRigScreen, type JobRigScreenPrepared} from '../web/job-rig-screen.ts';
 import {createJobFormDrafts, createJobFormHelpers, createJobWindow, createJobWindowTransport, jobPublicationRoutes, jobSubmissionRefusal, jobWindowAccess, prepareJobForms, type JobFormDependencies} from '../web/job-session.ts';
 import {rigHost, setRigHost} from '../web/rig-host.ts';
 import {recordScreenDom, recordScreenFixture} from './helpers/job-record-screen-fixture.ts';
 import {realJobWindowFixture} from './helpers/job-window-fixture.ts';
+import {rigActBindingSource} from './helpers/rig-act-binding.ts';
 
 // Use the same source seam as act-bar-answers.test.ts, spanning the shared record
 // comment-act and act-bar renderers. The surrounding viewport has no role here.
 const main = ts.createSourceFile('main.ts', readFileSync(new URL('../web/main.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
 const mount = main.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'mountRigScreen')!;
 const renderers = ['message', 'commentHost', 'sentAloneRows', 'isSentAlone', 'markSentAlone', 'unsentComments',
-  'renderDraftState', 'renderRecordForms', 'renderPendingSubjects', 'syncJobActRow',
-  'setJobProgress', 'stopProgressTimer', 'renderAskHeadline', 'renderAnswerControls', 'communicationPending'];
+  'renderDraftState', 'renderRecordForms', 'communicationPending'];
 const snippets = renderers.map(name => {
   const renderer = mount.body!.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
   if (!renderer) throw new Error(`Missing production renderer: ${name}`);
   return renderer.getText(main);
 });
-for (const varName of ['commentBinding', 'hasUnsentComments', 'hasUnsentContent', 'recordSaveStateShown']) {
+for (const varName of ['commentBinding', 'hasUnsentComments', 'hasUnsentContent']) {
   const variable = mount.body!.statements.find(node => ts.isVariableStatement(node) &&
     node.declarationList.declarations.some(({name}) => ts.isIdentifier(name) && name.text === varName));
   if (variable) snippets.push(variable.getText(main));
@@ -32,6 +32,7 @@ for (const varName of ['commentBinding', 'hasUnsentComments', 'hasUnsentContent'
 const sendCommentsClick = mount.body!.statements.find(node => ts.isExpressionStatement(node) && node.getText(main).startsWith('sendComments.onclick='));
 if (!sendCommentsClick) throw new Error('Missing production sendComments.onclick');
 snippets.push(sendCommentsClick.getText(main));
+snippets.push(rigActBindingSource(main.text));
 const startRecord = mount.body!.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'startRecord')!;
 const attachment = startRecord.body!.statements.find(node => ts.isIfStatement(node) && node.getText(main).includes('host!.attach('))!;
 // #1228: the probe hands the production right-panel predicate and state refresh back to the test.
@@ -76,7 +77,7 @@ function mountActDom(dom: Awaited<ReturnType<typeof recordScreenDom>>) {
     }) as typeof node.querySelector;
     node.style.removeProperty = name => {Reflect.deleteProperty(node.style, name); return '';};
     node.focus = () => {};
-    if (tag === 'button') node.after = (...siblings) => node.parentElement?.append(...siblings);
+    node.after = (...siblings) => node.parentElement?.append(...siblings);
     return node;
   };
   const node = <Tag extends keyof HTMLElementTagNameMap>(tag: Tag, id = ''): HTMLElementTagNameMap[Tag] => {
@@ -99,10 +100,7 @@ function mountRecordAct(dom: ReturnType<typeof mountActDom>, localStore = new Ma
   const root = document.getElementById('app')!;
   const host = rigHost()!;
   const row = node('div', 'workspace-act-row'), dirty = node('span', 'dirty');
-  const headline = node('span', 'workspace-ask-headline'), actStatus = node('p', 'review-draft-state');
-  const rigAsk = node('button', 'workspace-pending-ask');
-  rigAsk.className = 'workspace-act-ask';
-  const sendComments = node('button', 'send-comments'); sendComments.hidden = true; setSourceText(sendComments, 'Send comments');
+  const actStatus = node('p', 'review-draft-state'), recovery = node('span', 'review-draft-recovery');
   const notice = node('p', 'review-message');
   const communicationPanel = node('aside', 'workspace-communication');
   const inspector = node('div'); inspector.className = 'inspector';
@@ -111,25 +109,27 @@ function mountRecordAct(dom: ReturnType<typeof mountActDom>, localStore = new Ma
   inspector.append(heading, body);
   const dialog = node('div', 'review-dialog'), dialogHeader = node('div'), dialogActions = node('div');
   dialogHeader.className = 'review-dialog-header'; dialogActions.className = 'review-dialog-actions';
-  dialogActions.append(notice, actStatus, node('span', 'review-draft-recovery'), sendComments); dialog.append(dialogHeader, dialogActions);
+  dialogActions.append(notice, actStatus, recovery); dialog.append(dialogHeader, dialogActions);
   const feedback = node('div', 'inspector-feedback');
   root.append(inspector, dialog, feedback, row, dirty, communicationPanel, node('p', 'message'), node('p', 'draft-state'), node('div', 'draft-recovery'),
     node('div', 'proposal-panel'), node('div', 'comments-list-host'), node('div', 'inspector-rig'), node('div', 'inspector-playback'));
-  const rigInspector = mountRigInspector(document, row);
-  rigInspector.act.prepend(headline, rigAsk);
+  const rigInspector = mountRigInspector(document, row, false);
+  const rigActControls = mountRigActControls(rigInspector.act, recovery);
+  const {askHeadline:headline, rigAsk, sendComments} = rigActControls;
   const el = (id: string) => document.getElementById(id)!;
   const recordComments: {id: string; summary: string}[] = [];
   const probe: {communicationPending?: () => boolean; refresh?: () => void} = {};
-  mountRecord({probe, communicationPanel, host, managed: false, paired: false, interview: undefined, rigInspector, sendComments, rigAsk, askHeadline: headline,
+  mountRecord({probe, communicationPanel, host, managed: false, paired: false, interview: undefined, rigInspector, sendComments, rigAsk, rigActControls, bindRigAct,
     document, el, button: el, select: el, text: (id: string, value: string) => setSourceText(el(id), value),
     t, setSourceText, setSourceAttribute, sourceTextContent, jobSubmissionRefusal,
     localStorage: {getItem: (k: string) => localStore.get(k) ?? null, setItem: (k: string, v: string) => {localStore.set(k, v);}},
     rowStoreCache: new Map(), submittedDirectionComments: new Set(), isAnswerCarried: () => false, isSubmittedFeedback: () => false,
-    pendingAnswers: [], restoreRecordComments() {}, checkpointPair: null, syncQuestionImage() {}, syncCheckpointPair() {},
+    rigActState:{pendingAnswers: [], firstPublicationPrompt: true, recordSaveStateShown:false, jobProgress: null, askSentence: ''},
+    restoreRecordComments() {}, checkpointPair: null, syncQuestionImage() {}, syncCheckpointPair() {},
     commitAnswerCarried() {}, recordAnswered: false, commentSending: false, commentSendState: 'idle',
-    partsSubject: null, comments: null, recordComments, firstPublicationPrompt: true, jobProgress: null, progressTimer: undefined, askSentence: '',
+    partsSubject: null, comments: null, recordComments,
     draftStatus: null, dirty: false, saving: false, draftConflict: false, actReadOnly: null, session: null,
-    partsOnly: false, readOnly: null, verdictSubmit: null, workspace: null, liveIssueCount: () => 0,
+    partsOnly: false, readOnly: null, persistence: null, verdictSubmit: null, workspace: null, liveIssueCount: () => 0,
     disposed: false, suspended: false, hostStage: () => null, suspendScreen() {}, resumeScreen() {}, disposeScreen() {} });
   return {
     addComment(summary: string, id = `c-${recordComments.length + 1}`) {

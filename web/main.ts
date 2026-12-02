@@ -3,7 +3,7 @@ import {rigHost,type CheckpointPairView,type RigHost} from './rig-host.ts';
 import {cameraFromSignature,cameraSignature,clampZoom} from './camera-view.ts';
 import {advanceTake,applyTakeStep,bindScenePlates,loadScenePlates,takeSample,type TakeStep} from './scene-plates.ts';
 import type {SceneInspection} from '../src/scene-inspection.ts';
-import type {JobProgressV3,RecordSource} from '../src/job-contract.ts';
+import type {RecordSource} from '../src/job-contract.ts';
 import type {InterviewSubjectEntry} from '../src/joined-project.ts';
 import {mountJobScreen,mediaReady,jobSubmissionRefusal} from './job-session.ts';
 import {mountOwnerWorkspace} from './owner-workspace.ts';
@@ -60,7 +60,7 @@ import {cropWorldMapping,type CropWorldMapping} from '../src/chest-regions.ts';
 import {mountWorkspaceShell,mountStatusBar,bindWorkspaceUI,bindHeaderModeAvailability,selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
 import {applyDomI18n,getLanguage,setSourceAttribute,setSourceText,sourceAttribute,sourceTextContent,onLanguageChange,t,tr} from './i18n.ts';
 import {holdScrubBox,releaseScrubBox} from './scrub-box.ts';
-import {mountRigInspector,mountCompareInspector,bindRigInspectorBlocks,disablePartsInspectorBlocks,bindRigInspectorTools,rigTransportControls,createRigSound,renderRigTransport,renderRigFrameTransport,renderInspectorDropNotices,activeBlocksUI,restoreActiveBlocksUI,type InspectorBlocks} from './inspector-blocks.ts';
+import {mountRigInspector,mountRigActControls,bindRigAct,mountCompareInspector,bindRigInspectorBlocks,disablePartsInspectorBlocks,bindRigInspectorTools,rigTransportControls,createRigSound,renderRigTransport,renderRigFrameTransport,renderInspectorDropNotices,activeBlocksUI,restoreActiveBlocksUI,type InspectorBlocks,type RigActState} from './inspector-blocks.ts';
 import {connectControl} from './control.ts';
 import {connectLiveWindow} from './live-connection.ts';
 import {pageInstanceAccess,readOnlyReason,type InstanceAccess} from './instance-access.ts';
@@ -171,7 +171,7 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : S
 let host:JobRigMeshHost|null=managed?null:rigHost(),access=options?.access??host?.access??pageInstanceAccess();
 const entryParams=screenUrl.searchParams;
 let partsOnly=host?.subject==='parts'||screenRoot.dataset.reviewScreen==='parts';
-let firstPublicationPrompt=!!host?.waiting;
+const firstPublicationPrompt=!!host?.waiting;
 const app=el('app');app.innerHTML=rigWorkspaceMarkup+rigFeedbackMarkup;
 if(paired)mountCompareInspector(app);
 /** #1041: the right panel is communication with the AI: the pending question, Comments and (later) record forms.
@@ -201,7 +201,7 @@ const rigStatusBar=mountStatusBar({
 app.querySelector<HTMLElement>('[data-workspace-status]')!.replaceWith(rigStatusBar.footer);
 for(const id of ['layout-state','idle-state','control-state','draft-state'])el(id).setAttribute('role','status');
 el('layout-state').setAttribute('aria-label','Effective layout');el('renderer-state').setAttribute('aria-label','Last draw backend');el('draft-state').setAttribute('aria-live','polite');el('view-coordinates').setAttribute('aria-label','Current numeric inspection region');
-const shell=mountWorkspaceShell({compatibility:'rigStep1',paired,embedded:entryParams.has('stageEmbed')});app.prepend(shell.header,...shell.actRow?[shell.actRow]:[]);
+const shell=mountWorkspaceShell({compatibility:'rigStep1',paired,embedded:entryParams.has('stageEmbed'),home:app});
 el('app').querySelector<HTMLElement>('[data-workspace-comment]')!.innerHTML=sharedCommentMarkup;
 el('app').querySelector<HTMLElement>('[data-workspace-layers]')!.append(createRigLayerControls());
 el('app').querySelector<HTMLElement>('[data-workspace-view-tools]')!.innerHTML=sharedViewToolsMarkup;
@@ -210,11 +210,8 @@ cameraControls.insertBefore(button('play'),controls.zoomGroup!);button('play').h
 const primaryToolbar=app.querySelector<HTMLElement>('.viewbar')!;primaryToolbar.classList.add('workspace-main-toolbar');
 const secondaryToolbar=document.createElement('div');secondaryToolbar.className='workspace-secondary-toolbar';secondaryToolbar.append(app.querySelector<HTMLElement>('[data-workspace-layers]')!,app.querySelector<HTMLElement>('[data-workspace-view-tools]')!);primaryToolbar.after(secondaryToolbar);
 for(const event of ['click','change'])secondaryToolbar.addEventListener(event,()=>{if(rigDifference){leaveRigDifference();renderLayout();}},true);
-const rigInspector=mountRigInspector(screenDom,shell.actRow??undefined);
-rigInspector.act.hidden=!paired;
+const rigInspector=mountRigInspector(screenDom,shell.actRow??undefined,paired);
 if(paired){
- const act=rigInspector.act.querySelector<HTMLElement>('.review-dialog-actions')!;
- for(const child of Array.from(act.children))if(!['review-message','review-draft-recovery','review-draft-state'].includes(child.id))(child as HTMLElement).hidden=true;
  for(const id of ['provenance-full','feedback-warnings','feedback-applied-check'])screenDom.getElementById(id)?.remove();
  app.querySelector('.stage-footer')?.remove();
  for(const selector of ['.review-summary','#checkpoint-detail','#correction-controls','#proposal-boundary','#frame-controls']){
@@ -225,18 +222,12 @@ if(paired){
   app.querySelector<HTMLElement>('#'+id)?.setAttribute('hidden','');
  }
 }
-const rigAsk=panelMake('button',{className:'workspace-act-ask',id:'workspace-pending-ask',hidden:true});rigAsk.type='button';
-const askHeadline=panelMake('span',{id:'workspace-ask-headline',className:'workspace-act-ask',hidden:true});
-rigInspector.act.prepend(askHeadline,rigAsk);
-// #1226: Send comments sits in the act bar, leftmost of the answers; it sends a comment-only act that answers no ask.
-const sendComments=panelMake('button',{id:'send-comments',type:'button',hidden:true});setSourceText(sendComments,'Send comments');el('review-draft-recovery').after(sendComments);
+const rigActControls=mountRigActControls(rigInspector.act,el('review-draft-recovery'));
+const {rigAsk,sendComments}=rigActControls;
 if(paired)mountPairReview(el('inspector-compare'),sendComments,app.querySelector('.view-region-body')!,el('transport'),app.querySelector('.status-readouts')!,el('strip-panel'));
 let commentSendState:'idle'|'sent'='idle';let commentSending=false;
 const rowStoreCache=new Map<string,{key:string;rows:Record<string,string>}>();
-let pendingAnswers:readonly {kind:string;stage?:string}[]=[];
-let recordSaveStateShown=false;
-let jobProgress:JobProgressV3|null=null,progressTimer:ReturnType<typeof setInterval>|undefined;
-let askSentence='';
+const rigActState:RigActState={pendingAnswers:[],firstPublicationPrompt,recordSaveStateShown:false,jobProgress:null,askSentence:''};
 mountViewportPair(el('stage-layout'),{ordered:paired});
 const toolPane=(suffix:'pane'|'viewport'|'overlay')=>activeViewportElement(()=>editSide,suffix,el);
 const editPane=paired?toolPane('pane'):el('rig-pane'),editViewport=paired?toolPane('viewport'):el('rig-viewport');
@@ -392,7 +383,16 @@ function bindScreenControl(adapter:Parameters<typeof connectControl>[0]):void {
  }});
 }
 const viewDisposers:(()=>void)[]=[];
-if(host)viewDisposers.push(onScreenLanguage(()=>{if(host?.checkpointPairs&&checkpointPair)renderLayout();if(jobProgress&&!pendingAnswers.length)renderAskHeadline();}));
+const rigAct=bindRigAct(rigInspector,rigActControls,{
+ paired,state:rigActState,host:()=>host,notice:el('review-message'),suspended:()=>suspended,disposed:()=>disposed,
+ commentHost,hasUnsentContent:()=>hasUnsentContent(),hasSentComments:()=>Object.keys(sentAloneRows()).length>0,
+ readDraft:()=>({saving,draftConflict,actReadOnly,draftStatus,dirty,commentSending,commentSendState,updatedAt:session?.updatedAt}),
+ readSend:()=>({readOnly,pendingComment:!!(partsOnly?partsSubject:comments)?.hasPendingComment?.(),partsLoading:partsOnly&&rigInput.state!=='loaded'}),
+ restoring:()=>!!persistence?.restoring(),refreshDraftState:renderDraftState,
+ syncCheckpointPair:()=>{void syncCheckpointPair();},refreshVerdictComments:()=>{comments?.refresh();partsSubject?.refreshComments();},
+});
+const {renderPendingSubjects,syncJobActRow,setJobProgress,stopProgressTimer,renderAskHeadline,renderAnswerControls}=rigAct;
+if(host)viewDisposers.push(onScreenLanguage(()=>{if(host?.checkpointPairs&&checkpointPair)renderLayout();if(rigActState.jobProgress&&!rigActState.pendingAnswers.length)renderAskHeadline();}));
 const layers={images:true,mesh:false,bones:false,meshOpacity:.65};
 let chestMapping:CropWorldMapping={available:false,reason:'CHEST_REGION_MAPPING_UNAVAILABLE: no compiled model drawn'};
 let setupChestWorld:{x:number;y:number}|null=null;
@@ -618,35 +618,14 @@ function restoreLocalSentRows<Row extends Feedback|PartsIssue>(rows:Row[],type:'
   }
 }
 function renderDraftState(): void {
-  if(typeof paired!=='undefined'&&paired)return;
+  if(paired)return;
   const recordSubmission=host?.recordSubmission?.();
   // #1242: the rows an answered record act carried are not sent again by Send comments.
-  if(typeof commitAnswerCarried==='function'&&host?.record){
+  if(host?.record){
     if(recordSubmission==='submitted'&&!recordAnswered)commitAnswerCarried();
     recordAnswered=recordSubmission==='submitted';
   }
-  // #1242: on a record screen a comment written after the answer falls to Send comments' own state.
-  if(recordSubmission&&!(host?.record&&recordSubmission==='submitted'&&typeof commentHost==='function'&&commentHost()&&hasUnsentContent())){
-    rigInspector.actBar.setSaveState(recordSubmission==='sending'?{kind:'saving',text:'Sending'}:{kind:'saved',text:'Submitted'});
-    recordSaveStateShown=true;
-    renderAnswerControls();return;
-  }
-  if(host?.recordSubmission&&recordSaveStateShown){
-    recordSaveStateShown=false;
-    rigInspector.actBar.setSaveState({kind:'unsaved',text:'Not submitted'});
-  }
-  renderAnswerControls();
-  const draftStorageProblem=draftStatus&&/^(The source changed, so |Local draft could not be saved|Local draft storage unavailable|Local draft needs explicit recovery)/.test(draftStatus)?draftStatus:null;
-  const standaloneRestoreRefusal=!host&&draftStatus&&/^(Inspection was not restored|View link refused|View link was not restored): /.test(draftStatus);
-  // Standalone inspection refusals keep their place in the draft state beside Send comments.
-  if(typeof commentHost==='function'&&commentHost()&&!(saving&&!commentSending)&&!draftConflict&&!actReadOnly&&!draftStorageProblem&&!standaloneRestoreRefusal){
-    const unsent=hasUnsentContent();
-    rigInspector.actBar.setSaveState(saving?{kind:'saving',text:'Sending'}:
-      !unsent&&(commentSendState==='sent'||!!session?.updatedAt||Object.keys(sentAloneRows()).length>0)?{kind:'saved',text:'Submitted'}:{kind:'unsaved',text:'Not submitted'});
-    return;
-  }
-  if (draftStatus === null && !dirty && !saving && !draftConflict && !actReadOnly && !session?.updatedAt) return;
-  rigInspector.actBar.setSaveState({ kind: actReadOnly ? 'read-only' : saving ? 'saving' : draftConflict ? 'failed' : dirty ? 'unsaved' : 'saved', text: draftConflict ? 'Saved draft could not be restored. Your draft has not been deleted. Download or discard it before submitting.' : saving ? 'Saving…' : draftStorageProblem??actReadOnly??draftStatus??(dirty ? 'Unsubmitted changes' : session?.updatedAt ? 'Submitted' : 'Not submitted') });
+  rigAct.renderDraftState(recordSubmission);
 }
 
 function renderProvenance(): void {
@@ -2312,93 +2291,6 @@ function renderRecordForms(_forms:readonly HTMLElement[]):void {
  rigAsk.onclick=null;
  renderDraftState();
 }
-/** The ask heading reads only already-pending subjects. It never synthesizes an agent request. */
-function renderPendingSubjects(subjects:readonly {kind:string;stage?:string}[]):void {
- subjects=subjects.filter(subject=>subject.kind!=='parts-verdict'&&subject.kind!=='review-verdict');
- const refreshVerdictComments=host?.verdictComments&&(!pendingAnswers.length!==!subjects.length);
- pendingAnswers=subjects;
- // #1226: the comments hint names the button that actually sends them.
- const commentsHint=typeof commentHost==='function'&&commentHost()?rigInspector.comments.panel.querySelector('.review-dialog-header .hint'):null;
- if(commentsHint)setSourceText(commentsHint,'Drafts save locally as you type · nothing is sent until you press Send comments');
- if(host?.record&&host.checkpointPair)void syncCheckpointPair();
- if(refreshVerdictComments){comments?.refresh();partsSubject?.refreshComments();}
- if(host?.recordSubmission?.()==='submitted')firstPublicationPrompt=false;
- // #1228: a displayed record publication takes the comment line where the first-publication waiting line stood;
- // answered and submitted states keep their own line, and progress still takes over the headline.
- const recordCommentMode=!!host?.record&&firstPublicationPrompt;
- renderAskHeadline(((typeof commentHost==='function'&&commentHost())||recordCommentMode?"We're looking at the work together. Leave your thoughts as comments.":firstPublicationPrompt?t('job.waiting',undefined,'en'):'Nothing is waiting for your answer.'));
- if(subjects.length)firstPublicationPrompt=false;
- renderDraftState();
-}
-function syncJobActRow(subjects=pendingAnswers):void {
- const notice=el('review-message');
- const refusal=notice.classList.contains('error')&&!!notice.textContent?.trim();
- rigInspector.act.hidden=!subjects.length&&!firstPublicationPrompt&&!jobProgress&&!refusal&&!host?.recordSubmission?.()&&!(typeof commentHost==='function'&&commentHost());
- rigInspector.syncActRow?.();
-}
-function setJobProgress(value:JobProgressV3|null):void {
- if(disposed||jobProgress===value)return;
- jobProgress=value;
- if(pendingAnswers.length)return;
- renderAskHeadline();
- syncJobActRow();
-}
-function stopProgressTimer():void {
- clearInterval(progressTimer);
- progressTimer=undefined;
-}
-/** Render the existing sentence. The timer writes only its age node until the quiet threshold. */
-function renderAskHeadline(sentence=askSentence):void {
- askSentence=sentence;
- stopProgressTimer();
- askHeadline.hidden=false;
- const progress=pendingAnswers.length||host?.recordSubmission?.()==='submitted' ? null : jobProgress;
- if(!progress){
-  askHeadline.removeAttribute('translate');
-  askHeadline.style?.removeProperty('white-space');
-  setSourceText(askHeadline,sentence);
-  // In a refusal the headline ellipsizes to one line (#1041); its title keeps the whole sentence.
-  setSourceAttribute(askHeadline,'title',sentence);
-  return;
- }
- const at=Date.parse(progress.at),age=()=>Math.max(0,Math.floor((Date.now()-at)/1000));
- const initialAge=age(),quiet=initialAge>=60;
- const phase=t('job.progress.phase.'+progress.phase);
- const phaseAndStep=progress.step ? phase+' · '+t('job.progress.step',[progress.step.i,progress.step.n]) : phase;
- const ageValue=(seconds:number)=>quiet ? String(Math.floor(seconds/60)) : seconds ? t('job.progress.seconds',[seconds]) : t('job.progress.now');
- const ageText=document.createTextNode(ageValue(initialAge));
- // Catalog fragments are already localized. Keep the agent's text as a literal across locale changes.
- askHeadline.setAttribute('translate','no');
- askHeadline.style?.setProperty('white-space','pre-wrap');
- const [before,after]=quiet?t('job.progress.quiet',['{0}',phaseAndStep]).split('{0}'):[(progress.text?phaseAndStep+' · '+progress.text:phaseAndStep)+' · ',''];
- askHeadline.replaceChildren(...[before!,ageText,after!].filter(part=>part!==''));
- // In a refusal the headline ellipsizes to one line (#1041); its title keeps the whole sentence.
- const titleNow=()=>setSourceAttribute(askHeadline,'title',before!+ageText.data+after!);titleNow();
- const tickAge=()=>{
-  const seconds=age();
-  if((seconds>=60)!==quiet){renderAskHeadline();return;}
-  const value=ageValue(seconds);
-  if(ageText.data!==value){ageText.data=value;titleNow();}
- };
- if(!suspended&&!disposed)progressTimer=setInterval(tickAge,1000);
-}
-/** Keep the retired ask opener hidden and update Send comments. */
-function renderAnswerControls():void {
- if(typeof paired!=='undefined'&&paired)return;
- const subjects=pendingAnswers;
- const blocked=saving||draftConflict||!!actReadOnly||!!host?.unavailable||
-  (typeof persistence!=='undefined'&&!!persistence?.restoring());
- rigAsk.hidden=true;
- if(typeof sendComments!=='undefined'){
-  const parts=typeof partsOnly!=='undefined'&&partsOnly;
-  const pendingComment=parts?!!partsSubject?.hasPendingComment?.():typeof comments!=='undefined'&&!!comments?.hasPendingComment?.();
-  const partsLoading=parts&&typeof rigInput!=='undefined'&&rigInput.state!=='loaded';
-  sendComments.hidden=!commentHost()||!!host?.jobClosed?.();
-  sendComments.disabled=blocked||!!(host?.record?actReadOnly:readOnly)||partsLoading||!hasUnsentContent()&&!pendingComment;
-  sendComments.classList.toggle('primary',!subjects.length);
- }
- rigInspector.answersRendered=true;syncJobActRow(subjects);
-}
 /** Navigation alone crosses publication identity. The source's draft and submitted baseline were loaded normally above. */
 async function restorePublicationNavigation():Promise<void> {
  const navigation=host?.navigation;if(!navigation)return;
@@ -2478,7 +2370,7 @@ async function resumeScreen():Promise<void> {
   if(disposed)return;
   if(partsOnly){await setupPartsPersistence?.();if(disposed)return;}
   else if(!host?.record||host.record.hasPicture)await setupPersistence(true);
-  suspended=false;if(jobProgress)renderAskHeadline();
+  suspended=false;if(rigActState.jobProgress)renderAskHeadline();
   if(!partsOnly&&(!host?.record||host.record.hasPicture))frameHandle=requestAnimationFrame(tick);ready=true;
  }finally{screenRoot.inert=ready?wasInert:true;if(ready&&!disposed)markScreenReady();}
 }

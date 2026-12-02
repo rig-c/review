@@ -1,6 +1,8 @@
 /** #1231: a pending Edit Mesh or chest edit is content for Send comments, like an unsent comment. Runs the actual
- * main.ts helpers, save-state renderer, Send comments handler and disabled rule without a browser. */
+ * main.ts helpers and Send comments handler with the shared act presenter, without a browser. */
 import {expect, test} from 'bun:test';
+import {bindRigAct} from '../web/inspector-blocks.ts';
+import {rigActBindingSource} from './helpers/rig-act-binding.ts';
 
 function host(options: {edits: boolean; rows?: {id: string; summary: string}[]}) {
   const sends: [unknown, unknown][] = [];
@@ -21,34 +23,33 @@ async function app(options: {edits: boolean; rows?: {id: string; summary: string
     if (from < 0 || to < 0) throw new Error('main.ts slice not found: ' + start);
     return source.slice(from, to);
   };
-  const disabled = /\n {2}sendComments\.disabled=[^\n]*\n/.exec(source)?.[0];
-  if (!disabled) throw new Error('main.ts disabled rule not found');
   const javascript = new Bun.Transpiler({loader: 'ts'}).transformSync(
     slice('const unsentFeedback=', 'function renderDraftState(): void {') +
-    slice('function renderDraftState(): void {', 'function renderProvenance(') +
-    'function renderDisabled(blocked,readOnly){const partsLoading=false,pendingComment=false;' + disabled + '}');
-  const run = new Function('host', 'confirms', `
-    const managed = false, disposed = false;
+    slice('function renderDraftState(): void {', 'function renderProvenance(') + rigActBindingSource(source));
+  const run = new Function('host', 'confirms', 'bindRigAct', `
+    const managed = false, disposed = false, paired = false, suspended = false, partsOnly = false, readOnly = null, persistence = null;
     let session = {feedback: [], updatedAt: null}, saving = false, commentSending = false, dirty = false;
     let commentSendState = null, draftConflict = false, actReadOnly = null, draftStatus = null, pendingStageComment = null;
-    let recordSaveStateShown = false;
-    const saveStates = [], sent = {}, sendComments = {disabled: false, hidden: false, onclick: null};
-    const rigInspector = {actBar: {setSaveState: value => saveStates.push(value)}};
+    const rigActState = {pendingAnswers: []};
+    const saveStates = [], sent = {}, sendComments = {disabled: false, hidden: false, onclick: null, classList: {toggle() {}}};
+    const rigActControls = {sendComments, rigAsk: {hidden: true}};
+    const rigInspector = {act: {}, syncActRow() {}, actBar: {setSaveState: value => saveStates.push(value)}};
+    const el = () => ({classList: {contains: () => false}});
     const commentHost = () => true, isSubmittedFeedback = () => false, liveIssueCount = () => 0;
     const sentAloneRows = () => sent;
     function isSentAlone(row) {return sent[row.id] === JSON.stringify(row);}
     function markSentAlone(rows) {for (const row of rows) sent[row.id] = JSON.stringify(row);}
     const comments = {hasPendingComment: () => false, refresh() {}};
     const message = () => {}, jobSubmissionRefusal = error => ({text: String(error), title: ''});
-    function renderAnswerControls() {} function updateSavedState() {} function renderProposals() {}
+    function updateSavedState() {} function renderProposals() {}
     const window = {confirm: text => {confirms.push(text); return false;}};
     globalThis.confirm = window.confirm;
     ${javascript}
-    return {click: () => sendComments.onclick(), disabled: () => {renderDisabled(false, null); return sendComments.disabled;},
+    return {click: () => sendComments.onclick(), disabled: () => {renderAnswerControls(); return sendComments.disabled;},
       saveState: () => {renderDraftState(); return saveStates.at(-1);},
       editChanged: () => {renderEditDraftState(); return saveStates.at(-1);}};
   `);
-  return {...fixture, confirms, ...(run(fixture.host, confirms) as {click(): Promise<void>; disabled(): boolean;
+  return {...fixture, confirms, ...(run(fixture.host, confirms, bindRigAct) as {click(): Promise<void>; disabled(): boolean;
     saveState(): {kind: string; text: string}; editChanged(): {kind: string; text: string}})};
 }
 
