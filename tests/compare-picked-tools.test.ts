@@ -114,7 +114,7 @@ test('#1302: Compare seekReading refuses a reading time outside the shared domai
 
   try {
     const seekReading = makeSeekReading({
-      formatSeconds,
+      screenDom:fakeDoc, formatSeconds,
       duration: 1,
       pairData: {animation: 'inspect'},
       pause: () => { pauses++; },
@@ -210,7 +210,7 @@ test('#1304: Compare populateChestBones keeps selected and disabled-seeded row b
       'scope',
       `with (scope) { ${chestCode}\nreturn {populateChestBones, updateChestMapping, renderChest}; }`,
     )({
-      chestRegionRows, chestRowId, chestField, chestSeed, chestStatusForPart, cropWorldMapping,
+      screenDom:fakeDoc, chestRegionRows, chestRowId, chestField, chestSeed, chestStatusForPart, cropWorldMapping,
       option: (value: string, label: string) => new MockOption(value, label),
       evaluateChestForm,
       activeSetupBones: () => bonesCatalog,
@@ -407,7 +407,7 @@ test('#1363 C2: a paused Animate A→B switch transfers Environment before prese
   const stageLayout = new MockElement('stage-layout');
   const scope = {
     ...environment, wind, environmentFor, renderEnvironment, composeStageAdjust,
-    paired: true, selectedInspector: () => 'playback', pairTransport, video,
+    paired: true, screenDom:{}, inputRoot:{}, selectedInspector: () => 'playback', pairTransport, video,
     editSide: 'a', editRevision: 0, switchingSide: false, pairGesture: null, pairStepped: false, time: 0,
     pairPlayers, player: pairPlayers.a, pairData: { b: { feedbackCatalog: {} } }, data: null,
     sideBuilds: { a: {}, b: {} }, sideInputs: {}, defaultSideInputs: {}, sideAnimation: {},

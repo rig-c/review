@@ -7,7 +7,7 @@
  * "preview — Apply decides"; it is cleared on Apply and Reset and is never recorded: the source draft keeps only the
  * pending ops (`#idle-pending`) and the panel's own inputs carry no ids.
  */
-import {panelNode as node,panelMake as make} from './view-controls.ts';
+import {panelNode,panelMake as make} from './view-controls.ts';
 import {AMP_RANGE,addTrack,entryChanged,idleDraftState,idleDraftText,idleOps,initialState,isChain,orderedEntries,periodFits,periodOffers,precheck,previewPlan,removeTrack,setBlink,stateFromOps,setField,setLinkAmp,SINGLE_PROPS,type BlinkField,type ChainField,type IdleKeying,type IdleSource,type IdleState,type IdleStatus,type PreviewPlan,type SingleField} from '../src/idle-tracks.ts';
 import {scrubBox} from './scrub-box.ts';
 import {THUMB} from './scrub-thumb.ts';
@@ -20,6 +20,7 @@ export type {BoneSetup} from './preview.ts';
 /** play's `BoneAdjust`, as the panel writes it. */
 type IdleAdjust=BoneAdjust;
 export interface IdlePanelDeps {
+ el?:typeof panelNode;root?:ParentNode;
  apply:(ops:PatchOp[],keys:'ctl'|'direct'|null)=>Promise<void>;
  reset:()=>Promise<void>;
  /** Hand the preview to the player (`player.adjust`), or null to clear it; the caller re-poses and draws. */
@@ -77,10 +78,11 @@ export function renderIdlePendingRow(op:PatchOp,check:IdleOpCheck|null,busy:bool
 }
 
 export function bindIdlePanel(deps:IdlePanelDeps):IdlePanel {
+ const node=deps.el??panelNode;
  const stateLine=node('idle-tracks-state'),keysLine=node('idle-keys-line'),list=node('idle-track-list'),editor=node('idle-track-editor'),blinkArea=node('idle-blink'),precheckArea=node('idle-precheck'),pending=node('idle-pending-list');
  const applyButton=node<HTMLButtonElement>('idle-apply'),resetButton=node<HTMLButtonElement>('idle-reset'),status=node('idle-apply-status'),readoutArea=node('idle-readout'),draft=node<HTMLTextAreaElement>('idle-pending'),label=node('idle-preview-label');
- const addBone=document.querySelector<HTMLInputElement>('#idle-tracks [data-idle-add-bone]')!,addProp=document.querySelector<HTMLSelectElement>('#idle-tracks [data-idle-add-prop]')!,addSingle=document.querySelector<HTMLButtonElement>('#idle-tracks [data-idle-add-single]')!;
- const addChain=document.querySelector<HTMLSelectElement>('#idle-tracks [data-idle-add-chain]')!,addChainButton=document.querySelector<HTMLButtonElement>('#idle-tracks [data-idle-add-chain-button]')!,previewBox=document.querySelector<HTMLInputElement>('#idle-tracks [data-idle-preview]')!;
+ const addBone=(deps.root??document).querySelector<HTMLInputElement>('#idle-tracks [data-idle-add-bone]')!,addProp=(deps.root??document).querySelector<HTMLSelectElement>('#idle-tracks [data-idle-add-prop]')!,addSingle=(deps.root??document).querySelector<HTMLButtonElement>('#idle-tracks [data-idle-add-single]')!;
+ const addChain=(deps.root??document).querySelector<HTMLSelectElement>('#idle-tracks [data-idle-add-chain]')!,addChainButton=(deps.root??document).querySelector<HTMLButtonElement>('#idle-tracks [data-idle-add-chain-button]')!,previewBox=(deps.root??document).querySelector<HTMLInputElement>('#idle-tracks [data-idle-preview]')!;
  const bones=node<HTMLDataListElement>('idle-bones'),handles=node('idle-handles'),strip=node('idle-blink-strip'),marker=node<HTMLButtonElement>('idle-blink-marker'),scrub=node<HTMLInputElement>('scrub'),transport=node('transport');
  let source:IdleSource|null=null,keying:IdleKeying|null=null,state:IdleState|null=null,selected:string|null=null,setup:BoneSetup|null=null,appliedOps:string[]=[],busy=false,previewOn=false,plan:PreviewPlan|null=null,lastDuration=0;
  addProp.replaceChildren(...SINGLE_PROPS.map(p=>make('option',{value:p,textContent:p})));

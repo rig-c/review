@@ -1,7 +1,7 @@
 import {TurnState,type TurnDial,type TurnSnapshot,type TurnAxis,pointerPosition,turnDialWidthCh,formatTurnValue} from '../src/turn-pad.ts';
-export interface TurnPad {state:TurnState;snapshot():TurnSnapshot|undefined;restore(value:unknown,redraw?:boolean):void;dispose():void}
+export interface TurnPad {state:TurnState;snapshot():TurnSnapshot|undefined;restore(value:unknown,redraw?:boolean):void;suspend():void;resume():void;dispose():void}
 /** One pad owns the shared values. It never touches the model document or writes animation keys. */
-export function bindTurnPad(options:{host:HTMLElement;stages:HTMLElement[];dials:readonly TurnDial[];draw:(state:TurnState)=>void;save:()=>void;blocked?:()=>boolean;error:(text:string)=>void}):TurnPad|null {
+export function bindTurnPad(options:{host:HTMLElement;stages:HTMLElement[];dials:readonly TurnDial[];draw:(state:TurnState)=>void;save:()=>void;blocked?:()=>boolean;active?:()=>boolean;error:(text:string)=>void}):TurnPad|null {
  const {host,stages,dials}=options;if(!dials.length)return null;
  const state=new TurnState(dials),panel=document.createElement('section');panel.id='turn-pad';panel.className='turn-pad';panel.setAttribute('aria-label','Turn pad');
  const title=document.createElement('strong');title.textContent='Turn pad';panel.append(title);
@@ -18,10 +18,10 @@ export function bindTurnPad(options:{host:HTMLElement;stages:HTMLElement[];dials
  hold.onclick=()=>{state.hold(!state.held);commit();};reset.onclick=()=>{state.reset();commit();};
  smooth.onchange=()=>{state.smoothing=smooth.checked?Number(omega.value)||20:0;commit();};omega.onchange=()=>{const v=Number(omega.value);if(!Number.isFinite(v)||v<1||v>100){options.error('TURN_SMOOTHING_RANGE: use 1…100 s⁻¹');omega.value=String(state.smoothing||20);return;}state.smoothing=v;commit();};
  const move=(event:PointerEvent)=>{if(event.buttons||options.blocked?.()||state.held)return;const stage=event.currentTarget as HTMLElement;const rect=stage.getBoundingClientRect();const [x,y]=pointerPosition(event.clientX,event.clientY,{left:rect.left,top:rect.top,width:Math.max(1,rect.width-1),height:Math.max(1,rect.height-1)});const entered=state.pointer(x,y);if((state.smoothing===0&&state.step(0))||entered)commit();else render();};
- const leave=()=>{if(state.leave())commit();};
+ const leave=()=>{if(options.active?.()!==false&&state.leave())commit();};
  for(const stage of stages){stage.addEventListener('pointermove',move);stage.addEventListener('pointerleave',leave);}
  let disposed=false,last=0,raf=0;
- const step=(now:number)=>{if(disposed)return;if(!document.hidden&&!options.blocked?.()&&state.step(last?Math.min((now-last)/1000,.1):0))commit();last=now;raf=requestAnimationFrame(step);};
+ const step=(now:number)=>{raf=0;if(disposed)return;if(!document.hidden&&!options.blocked?.()&&state.step(last?Math.min((now-last)/1000,.1):0))commit();last=now;raf=requestAnimationFrame(step);};
  host.append(panel);commit();raf=requestAnimationFrame(step);
  return {
   state,
@@ -30,6 +30,8 @@ export function bindTurnPad(options:{host:HTMLElement;stages:HTMLElement[];dials
    if(value===undefined)state.clear();else state.restore(value);
    if(redraw)commit();else{render();options.save();}
   },
+  suspend(){if(saveTimer)clearTimeout(saveTimer);cancelAnimationFrame(raf);raf=0;last=0;},
+  resume(){if(!disposed&&!raf)raf=requestAnimationFrame(step);},
   dispose(){
    disposed=true;if(saveTimer)clearTimeout(saveTimer);cancelAnimationFrame(raf);
    for(const stage of stages){stage.removeEventListener('pointermove',move);stage.removeEventListener('pointerleave',leave);}

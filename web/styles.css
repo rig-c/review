@@ -568,21 +568,28 @@ main{position:relative}.toolbar{anchor-name:--stage-comment-bar}#stage-comment{w
 
 .workspace-act-ask:disabled{opacity:1;cursor:default}
 
-/* Retained hosts keep main's header, row and frame geometry on the shared entry. */
-#app[data-retained-workspace]{height:100%;grid-template-columns:minmax(0,1fr);color:var(--fg);background:var(--bg)}
-[data-retained-workspace=owner]>.topbar>#package-title{min-width:0;overflow-wrap:anywhere}
-[data-retained-workspace=owner]>.topbar>#settings-language{width:auto;min-width:6rem;max-width:12rem;flex:0 0 auto;margin-left:auto}
-.owner-targets-header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
-.owner-targets-header h2{margin:0}
-.owner-targets-header button{height:var(--control-compact)}
-.owner-list{padding-top:var(--space-2)}
-.owner-list button{width:100%;display:grid;gap:var(--space-1);margin-bottom:var(--space-2);padding:var(--space-2);text-align:left;height:auto;min-height:var(--control-height)}
-.owner-list button[aria-pressed=true]{border-color:var(--pass)}
-.owner-target-title{overflow-wrap:anywhere}
-.owner-target-status,.owner-target-animation{color:var(--fg-muted);font-size:var(--font-size-meta)}
-.owner-stage{position:relative;flex:1;min-width:0;min-height:0}
-.owner-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-.owner-stage iframe[hidden]{display:block!important;visibility:hidden;pointer-events:none}
+/* Owner targets use the native inspection header and an overflowable strip within it. */
+#app[data-owner-workspace]{grid-template-columns:minmax(0,1fr)}
+[data-owner-workspace]>.topbar{min-width:0;row-gap:var(--space-2);padding-bottom:0}
+[data-owner-workspace]>.topbar>:is(#package-title,:has(>#package-title)){min-width:0}
+[data-owner-workspace]>.topbar #package-title{white-space:break-spaces;overflow-wrap:anywhere;line-height:1.4}
+[data-owner-multiple]>.topbar>:is(#package-title,:has(>#package-title)){display:none}
+[data-owner-workspace]>.topbar>#settings-language{min-width:6rem;max-width:12rem;flex:none;margin-inline-start:auto}
+.owner-empty{display:grid;place-items:center;padding:var(--space-4);text-align:center}
+.owner-empty>#owner-notice{min-width:0;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.owner-tabs{flex:0 0 100%;min-width:0;align-items:stretch;flex-wrap:nowrap;overflow:auto hidden;padding:var(--space-2);border-block:1px solid var(--border);border-bottom:0;scroll-padding-inline:var(--space-2);scrollbar-color:var(--fg-muted) var(--rv-bar);overscroll-behavior-inline:contain}
+.owner-tabs button{flex:0 0 auto;display:grid;grid-template-columns:minmax(0,1fr);align-content:center;gap:var(--space-1);min-width:min(144px,100%);max-width:min(300px,100%);height:auto;text-align:start;line-height:1.35;padding-block:var(--space-2)}
+.owner-tabs button:hover{background:var(--rv-control-hover)}
+.owner-tabs button[aria-selected=true]{border-bottom-color:var(--link);color:var(--fg-strong)}
+.owner-tabs button:focus-visible{outline-offset:0}
+.owner-tabs button span{display:block;min-width:0;margin:0}
+.owner-tabs [data-title]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--font-size-compact);font-weight:var(--font-weight-medium);color:inherit}
+.owner-tabs [data-status]{white-space:pre-wrap;overflow-wrap:anywhere}
+#app[data-owner-workspace]:has(>.workspace-drawer[data-owner-modal][open])::after{content:"";grid-area:2/1/-1/2;background:var(--rv-backdrop);z-index:19}
+#app[data-owner-workspace]>.workspace-drawer[open]{position:relative;grid-area:2/1/-1/2;place-self:center;inset:auto;margin:0;min-height:0;max-height:100%}
+#app[data-owner-workspace]>.workspace-drawer[data-owner-modal][open]{width:min(94vw,950px);height:min(92dvh,850px)}
+#app[data-owner-workspace]>.workspace-drawer[data-panel=communicationWidth]:not([data-owner-modal])[open]{place-self:stretch end;height:auto}
+#app[data-owner-workspace]>.workspace-drawer[data-panel=inspectorHeight]:not([data-owner-modal])[open]{align-self:end}
 
 :is(.inspector-heading,.workspace-act-row) .workspace-act-bar{flex:1 1 auto;flex-wrap:wrap;min-width:0;max-width:100%}
 :is(.inspector-heading,.workspace-act-row) .workspace-act-bar .review-draft-state[data-save-state=failed]{max-width:none;white-space:normal;overflow:visible;order:-1;flex-basis:100%}

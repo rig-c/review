@@ -34,7 +34,7 @@ export async function openCompareCamera(initialFit=true,drawnBounds?:PoseBounds)
  const source=await readFile(new URL('../../web/main.ts',import.meta.url),'utf8');
  const slice=(from:string,to:string)=>{const a=source.indexOf(from),b=source.indexOf(to,a);if(a<0||b<a)throw new Error('ordered viewport boundary missing: '+from);return source.slice(a,b);};
  const panes=slice('const pairPanes=', 'let previousBuildView:');
- const provider=slice('):createRigViewportProvider({fitLabel:', '// The first publication').slice(2).trim().replace(/;$/, '');
+ const provider=slice('):createRigViewportProvider({fitLabel:', 'function preparePartsProvider(').slice(2).trim().replace(/;$/, '');
  const orderedLayout=slice('function renderOrderedLayout(', 'function refreshPairMode(');
  const adapters=slice('async function restorePairBookmark(', 'function pairControlState(')+slice('async function applyPairControl(', 'function pairCommentRefusal(');
  const setup=slice(' viewport.state.activeCamera=player?initialSide:', '  const restored=await connectPairPersistence();');
@@ -43,7 +43,9 @@ export async function openCompareCamera(initialFit=true,drawnBounds?:PoseBounds)
  const startup=setup.slice(layout,setup.indexOf(' if(pairTransport.ready)'))+setup.slice(seek);
  const script=`function open(deps) {
   const {createViewportController,createViewportState,createRigViewportProvider,makeNode,initialFit,drawnBounds,cameraSignature,restoredZoom,restoreTransaction,syncStageLayout,requireCommonTime}=deps;
-  const viewportState=createViewportState(), paired=true, pairScales={a:1,b:1};
+  const viewportState=createViewportState(), paired=true, managed=false, inputRoot={}, pairScales={a:1,b:1};
+  let hiddenControlPlayback=false;
+  const waitForActive=async()=>{};
   viewportState.cameras={a:{zoom:1,center:null},b:{zoom:1,center:null},reference:{zoom:1,center:null}};
   viewportState.activeCamera='a';
   let editSide='a',mode='compare',selected=null,selectedBounds=null;

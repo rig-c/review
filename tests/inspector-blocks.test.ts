@@ -278,7 +278,7 @@ test('no page module reads a block\'s visibility, so nothing pauses or re-measur
 
 test('the shared workspace binds Inspector sections and persists the active block before restoring scroll',async()=>{
  const main=await webFile('main.ts');
- expect(main).toContain("inspectorBlocks=bindInspectorBlocks({sections:[el('inspector-rig'),el('inspector-playback')]");
+ expect(main).toContain("inspectorBlocks=bindInspectorBlocks({root:screenDom,sections:[el('inspector-rig'),el('inspector-playback')]");
  expect(main).toContain("...(inspectorBlocks?activeBlocksUI(inspectorBlocks.state()):{})");
  expect(main).toMatch(/inspectorBlocks\?\.restore\(restoreActiveBlocksUI\(value\)\);workspace\?\.restoreScroll\(value\.inspectorScroll\);/);
  const css=await webFile('styles.css');

@@ -776,7 +776,7 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
   };
   let fitCameraHook:(()=>void)|null=null;
   const mainSlice=[
-   sliceBetween('const viewportState=createViewportState();','if(!host)connectLiveWindow(access);').replace('const {fitCamera,','const {')+'\nconst fitCamera=()=>{viewport.fitCamera();onFitCamera?.();};',
+   sliceBetween('const viewportState=createViewportState();','const disconnectLive=').replace('const {fitCamera,','const {')+'\nconst fitCamera=()=>{viewport.fitCamera();onFitCamera?.();};',
    sliceBetween('let partModel:unknown=null;','let referenceSize:').replace('let inspectorTabs:ReturnType<typeof bindInspectorTabs>|null=null;','let inspectorTabs=stageInspectorTabs;'),
    sliceBetween('function setView(','function setReferenceInput('),
    sliceBetween('function drawRig(','function chooseAnimation('),
@@ -784,7 +784,7 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
    sliceBetween('function showInspector(','function bindInspector('),
    sliceBetween('function chestEvaluation(','const environmentInputs='),
    sliceBetween('function boneSetup(','async function exportMesh('),
-   sliceBetween('async function undoApply(','(window as unknown as {rigReviewEditor:unknown}).rigReviewEditor='),
+   sliceBetween('async function undoApply(','publicEditor={'),
    sliceBetween('const rigStageJobState=','function renderAppliedBlocks('),
    sliceBetween('async function applyRetarget(','/** The handoff line (#101):'),
    sliceBetween('async function resetRebuild(','async function swapRig('),
@@ -871,6 +871,11 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
   const mainScope:any={
    paired:false,editSide:'a',pairTransport:null,toolSide:()=> 'single',
    host:null,
+   managed:false,
+   screenDom:fakeDocument,
+   inputRoot:fakeDocument,
+   screenUrl:new URL('http://127.0.0.1:4173/'),
+   waitForActive:async()=>{},
    activeInterviewImages:null,
    activeInterviewImage:null,
    partsOnly:false,

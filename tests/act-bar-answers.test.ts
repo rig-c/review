@@ -128,7 +128,7 @@ for(const item of [
  const nodes={'message':node(),'review-message':node()};
  const act={hidden:item.hidden};
  let rowReveals=0;
- const env={paired:false,host:item.host,rigInspector:{act,answersRendered:item.rendered??false,syncActRow:()=>rowReveals++},el:(id:keyof typeof nodes)=>nodes[id],text:(id:keyof typeof nodes,value:string)=>{nodes[id].textContent=value;}};
+ const env={disposed:false,paired:false,host:item.host,rigInspector:{act,answersRendered:item.rendered??false,syncActRow:()=>rowReveals++},el:(id:keyof typeof nodes)=>nodes[id],text:(id:keyof typeof nodes,value:string)=>{nodes[id].textContent=value;}};
  const message=new Function('env',`with(env){${script};return message;}`)(env);
  message('JOB_VISUAL_UNAVAILABLE',item.error,item.footerOnly,'source refusal');
  expect(nodes.message.textContent).toBe(item.error?'':'JOB_VISUAL_UNAVAILABLE');

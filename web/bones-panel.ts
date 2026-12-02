@@ -13,7 +13,7 @@ import type {BonesCheckResult} from '../src/bones-check.ts';
 import {jsonPost,requestRefusalText,type RebuildStatusView} from './rebuild-client.ts';
 import {canvasToCrop} from './chest-editor.ts';
 import type {OverlayAnchors,OverlayPoint,OverlayProject} from './rig-overlays.ts';
-import {panelNode as node,panelMake as make,textEntryFocused} from './view-controls.ts';
+import {panelNode,panelMake as make,textEntryFocused} from './view-controls.ts';
 
 export type BonesCheckView=BonesCheckResult|{status:'refused';error:string};
 
@@ -30,6 +30,7 @@ export async function requestBonesCheck(ops:PatchOp[],status:Pick<RebuildStatusV
 }
 
 export interface BonesPanelDeps {
+ el?:typeof panelNode;root?:ParentNode;active?:()=>boolean;
  /** Receives capture-phase pointer events before the viewport's pan. */
  pane:HTMLElement;
  /** The overlay canvas: pointer coordinates are local to it, as the projection's are. */
@@ -86,6 +87,7 @@ export function anchorLines(bones:readonly ConfigBone[],at:(path:string)=>RigPoi
 const fmt=(p:RigPoint)=>`[${p[0]}, ${p[1]}]`;
 
 export function bindBonesPanel(deps:BonesPanelDeps):BonesPanel {
+ const node=deps.el??panelNode;
  const state=node('bones-panel-state'),toggle=node<HTMLButtonElement>('bones-edit'),picker=node<HTMLSelectElement>('bones-select'),editor=node('bones-anchor-editor'),pending=node('bones-pending-list');
  const checkButton=node<HTMLButtonElement>('bones-check'),applyButton=node<HTMLButtonElement>('bones-apply'),resetButton=node<HTMLButtonElement>('bones-reset-build'),statusOut=node('bones-status'),lintArea=node('bones-lint'),compareArea=node('bones-compare'),draft=node<HTMLTextAreaElement>('bones-pending');
  let bones:ConfigBone[]=[],anchors:BoneAnchor[]=[],edits=new Map<string,BoneEdit>(),selected:string|null=null,hover:string|null=null,appliedOps:string[]=[],lint:string[]=[],busy=false,active=false,space=false;
@@ -167,7 +169,7 @@ export function bindBonesPanel(deps:BonesPanelDeps):BonesPanel {
  checkButton.onclick=()=>{void panel.check();};
  applyButton.onclick=()=>{if(!edits.size||busy)return;void deps.apply(boneOps(edits));};
  resetButton.onclick=()=>{if(busy)return;void deps.reset();};
- const keyDown=(event:KeyboardEvent)=>{if(event.code==='Space'&&!textEntryFocused(event.target))space=true;};
+ const keyDown=(event:KeyboardEvent)=>{if(deps.active?.()!==false&&event.code==='Space'&&!textEntryFocused(event.target))space=true;};
  const keyUp=(event:KeyboardEvent)=>{if(event.code==='Space')space=false;};
  const blur=()=>{space=false;};
  const down=(event:PointerEvent)=>{
@@ -199,7 +201,7 @@ export function bindBonesPanel(deps:BonesPanelDeps):BonesPanel {
  document.addEventListener('keydown',keyDown,true);window.addEventListener('keyup',keyUp,true);window.addEventListener('blur',blur);
  // Leaving Setup ends the stage mode: follow the header switch's pressed state, as the chest editor does.
  const observer=new MutationObserver(()=>panel.sync());
- for(const selector of document.querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
+ for(const selector of (deps.root??document).querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
 
  const panel:BonesPanel={
   load(list,reason){

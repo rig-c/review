@@ -502,7 +502,7 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
       return { modes: buttons };
     })()`);
 
-    // 2. Open comparison session through the managed front and navigate immediately
+    // 2. Open the direct comparison session and navigate immediately
     const compareInputs = { input: join(root, 'a'), compare: join(root, 'b'), reference: refPath, animation: 'inspect', control: true };
     const preparedCompare = await prepareOpenTarget(compareInputs, { stateDir, direct: true });
     if (preparedCompare.package.mode !== 'compare') throw new Error('Expected compare target');
@@ -630,13 +630,22 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));`;
     const compareCheck = await session.evaluate<any>(`(async () => {
       const sleep = (ms) => new Promise(r => setTimeout(r, ms));
       const focusSide = ${focusCompareSide};
-      // Wait for comparison session and both players + side tools to finish loading
-      for (let i = 0; i < 200; i++) {
+      // The controls and canvases can be ready before the first decoded, synchronized pose.
+      const compareReady = () => {
+        const screenReady = document.body.dataset.ready === 'true';
         const playBtn = document.getElementById('play');
         const aCanvas = document.querySelector('#a-root canvas, #a-root img');
         const bCanvas = document.querySelector('#b-root canvas, #b-root img');
         const handoff = document.getElementById('handoff-line');
-        if (playBtn && !playBtn.disabled && aCanvas && bCanvas && handoff && handoff.textContent && !handoff.textContent.includes('Reading')) break;
+        return screenReady && playBtn && !playBtn.disabled && aCanvas && bCanvas && handoff?.textContent && !handoff.textContent.includes('Reading');
+      };
+      const readyDeadline = performance.now() + 30000;
+      while (!compareReady()) {
+        if (performance.now() >= readyDeadline)
+          throw new Error('Compare screen did not finish opening: ' + JSON.stringify({
+            clock: document.getElementById('clock-source')?.textContent,
+            message: document.getElementById('message')?.textContent,
+          }));
         await sleep(25);
       }
 

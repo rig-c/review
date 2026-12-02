@@ -11,7 +11,7 @@ export const styleExceptions:readonly Exception[]=[
  {selector:'.report-event-list button',property:'height',value:'auto',reason:'Content fills its report row, rather than acting as a fixed toolbar control; min-height is 32px.'},
  {selector:'.stage-comment-item>button:first-child',property:'height',value:'auto',reason:'A multiline comment grows from 32px instead of clipping the reviewer text.'},
  {selector:'.interview-question',property:'height',value:'auto',reason:'A complete survey question can wrap above the 32px minimum.'},
- {selector:'.owner-list button',property:'height',value:'auto',reason:'An owner target row includes title and metadata above its 32px minimum.'},
+ {selector:'.owner-tabs button',property:'height',value:'auto',reason:'An owner tab grows when the exceptional refusal message wraps.'},
  {selector:'.physics-row-pick',property:'height',value:'auto',reason:'The source-named text link can wrap above its 24px minimum.'},
  {selector:'.readings-go',property:'height',value:'auto',reason:'A source reading text link can wrap above its 24px minimum.'},
  {selector:'.idle-handle',property:'margin',value:'-7px 0 0 -7px',reason:'Centers the 14px world-space handle on the source point.'},

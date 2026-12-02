@@ -19,7 +19,6 @@ import {captureRigRestStill,rigRestCanvas} from './job-rig-capture.ts';
 import {createPartsViewportProvider,bindPartsSubject,paintRigDifference,loadViewportImage,type PartsSubjectEntry,type PartsSubjectSession} from './parts-viewport-provider.ts';
 import {rigWorkspaceMarkup,rigReviewDialogMarkup as rigFeedbackMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/rig-workspace-markup.ts';
 import {bindDirectionPanel} from './direction-panel.ts';
-import {bindWorkspaceVisibility} from './workspace-visibility.ts';
 import type {DirectionInspection} from '../src/direction-inspection.ts';
 import {parseStageComment,parsePictureCommentLabel,feedbackContextComments,feedbackItemComments,projectComments,projectCommentLabels,timeOnlyBasis,feedbackTimingLabel,requireFeedbackFrames,isTimeOnlyFeedback,hasStageComment,type StageComment} from '../src/stage-comment.ts';
 import {bindStageComments,type CommentRow,type CommentPose} from './stage-comments.ts';
@@ -42,7 +41,7 @@ import {bindMeshPanel,type MeshPanel} from './mesh-panel.ts';
 import {bindDensityStrip,bindDensityStripJobs,type DensityStripPanel,type DensityStripViewLike} from './density-strip-panel.ts';
 import {assertMeshPatch,countsText,meshApplyOutcome,meshPatchOps,triangleAgreement,type MeshEntry} from '../src/mesh-entry.ts';
 import {chestOverlayPolygons,chestInputIds,chestRegionRows,chestRowId,evaluateChestForm} from './chest-regions-tool.ts';
-import {bindChestEditor,canvasToCrop,chestField,chestCircles as readChestCircles,exportChest as exportChestFiles,chestMarkers as readChestMarkers,chestPoseOffset,LANDMARKS,posedChestMapping,type ChestEditor} from './chest-editor.ts';
+import {bindChestEditor,canvasToCrop,chestField as readChestField,chestCircles as readChestCircles,exportChest as exportChestFiles,chestMarkers as readChestMarkers,chestPoseOffset,LANDMARKS,posedChestMapping,type ChestEditor} from './chest-editor.ts';
 import {bindMeshEditor,exportMesh as exportMeshFiles,meshEditSource,sha256Hex,type MeshEditor} from './mesh-editor.ts';
 import {bindWeightsView,setupPoseMesh,type WeightsView} from './weights-view.ts';
 import {readSetupPose,modelBoneNames} from './setup-pose.ts';
@@ -59,12 +58,12 @@ import type {RetargetFlags} from '../src/retarget.ts';
 import type {MeshEditDocument} from '../src/mesh-edit.ts';
 import {cropWorldMapping,type CropWorldMapping} from '../src/chest-regions.ts';
 import {mountWorkspaceShell,mountStatusBar,bindWorkspaceUI,bindHeaderModeAvailability,selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
-import {getLanguage,setSourceAttribute,setSourceText,sourceAttribute,sourceTextContent,onLanguageChange,t,tr} from './i18n.ts';
+import {applyDomI18n,getLanguage,setSourceAttribute,setSourceText,sourceAttribute,sourceTextContent,onLanguageChange,t,tr} from './i18n.ts';
 import {holdScrubBox,releaseScrubBox,scrubBox} from './scrub-box.ts';
 import {mountRigInspector,bindInspectorBlocks,activeBlocksUI,restoreActiveBlocksUI,type InspectorBlocks} from './inspector-blocks.ts';
 import {connectControl} from './control.ts';
 import {connectLiveWindow} from './live-connection.ts';
-import {pageInstanceAccess,readOnlyReason} from './instance-access.ts';
+import {pageInstanceAccess,readOnlyReason,type InstanceAccess} from './instance-access.ts';
 import {controlComparison,type ControlCommand,type ControlInspection,type ControlView} from '../src/control.ts';
 import {singleEligibility,videoReferenceAt,type InputState,type SingleLayout} from '../src/comparison-eligibility.ts';
 import {parseBookmark,connectInspectionPersistence,restoredZoom,restoreTransaction,captureInputs,restoreInputs,type InspectionBookmark,type InspectionBinding,type PersistenceConnection} from './inspection-persistence.ts';
@@ -99,8 +98,12 @@ import {type LocalChannel} from '../src/idle-tracks.ts';
 import type {PatchOp} from '../src/config-patch.ts';
 
 /** Mount the existing composition again for a live publication; each instance owns its source-bound state. */
-export function mountRigScreen():{dispose():void} {
-const screenRoot=document.getElementById('app')!;
+export function mountRigScreen(options?:{root:HTMLElement;url:URL;access:InstanceAccess}):{dispose():void;suspend():void;resume():Promise<void>;ready:Promise<void>} {
+const screenRoot=options?.root??document.getElementById('app')!;
+const screenUrl=new URL(options?.url??location.href);
+if(options&&screenUrl.hash.startsWith('#cap='))screenUrl.hash='';
+const managed=options!==undefined;
+const inputRoot=managed?screenRoot:document;
 const paired=screenRoot.dataset.reviewScreen==='compare';
 let editSide:PairSide='a',editRevision=0;
 const editContext=paired?()=>editRevision:undefined;
@@ -115,15 +118,44 @@ const toolSide=()=>paired?editSide:'single';
 const pairToolBusy=()=>rebuildBusy||densityBusy||readingsBusy||environmentCheckBusy||stageCorrectionRebinding>0;
 const lifecycle=new AbortController();
 let suspended=false,disposed=false,frameHandle=0,navigationMissing=false;
+let activation=0,screenStarted=false;
+const isActive=()=>!disposed&&!suspended&&screenRoot.isConnected;
+let resumeGate:Promise<void>|undefined,releaseResume:(()=>void)|undefined;
+async function waitForActive():Promise<void> {
+ if(managed)while(suspended&&!disposed)await resumeGate;
+ lifecycle.signal.throwIfAborted();
+}
+const markScreenReady=()=>{if(managed)screenRoot.dataset.ready='true';else document.body.dataset.ready='true';};
+const setScreenTitle=(title:string)=>{if(!managed)document.title=title;};
+const persistenceOptions={...(managed?{root:screenRoot,url:screenUrl,active:isActive,whenActive:waitForActive}:{}),signal:lifecycle.signal};
+const editorWindow=window as unknown as {rigReviewEditor?:unknown};
+const languageRefreshers=new Set<()=>void>();
+const onScreenLanguage=(refresh:()=>void)=>{
+ languageRefreshers.add(refresh);
+ const unbind=onLanguageChange(()=>{if(isActive())refresh();});
+ return ()=>{languageRefreshers.delete(refresh);unbind();};
+};
+const setLanguageOnScreen=()=>{applyDomI18n(screenRoot);for(const refresh of languageRefreshers)refresh();};
 let publicEditor:unknown;
 let workspace:WorkspaceUI|null=null;
+const lookup=(id:string)=>id==='app'?screenRoot:screenRoot.querySelector<HTMLElement>('#'+CSS.escape(id))??workspace?.element(id)??null;
+const screenDom={
+ getElementById:managed?lookup:document.getElementById.bind(document),
+ querySelector:inputRoot.querySelector.bind(inputRoot) as Document['querySelector'],
+ querySelectorAll:inputRoot.querySelectorAll.bind(inputRoot) as Document['querySelectorAll'],
+};
+const chestField=(id:string)=>readChestField(id,screenDom);
+const shortcutDom={
+ getElementById:(id:string)=>isActive()?screenDom.getElementById(id):null,
+ addEventListener:document.addEventListener.bind(document),removeEventListener:document.removeEventListener.bind(document),
+};
 interface ReviewResponse { scene?:SceneInspection; direction?:DirectionInspection; recordSource?:RecordSource; setsHash?:string; referenceHashes?:Record<string,string>; initialAnimation?:string|null; manifest: ReviewManifest; referenceBinding?:ReferenceBinding; explicitReference?:{id:string;name:string;sha256:string;url:string}; sourcePainting?:{id:string;path:string;sha256:string;url:string}; sourceHash: string; reviewedSource: ReviewedSource; report: ReportSeeds | null; feedbackCatalog: FeedbackCatalog; assetsBase: string; capabilities: { interview?:true; preRig?:true; playback: boolean; modeling: false; motion: false; feedback: boolean; audio: boolean } }
 interface PoseReference { schema: 'rig-review-pose/1'; coordinateSystem: 'image-pixels-y-down'; width: number; height: number; joints: { id: string; x: number; y: number; parent?: string }[] }
 interface SequenceJoint { state: 'observed' | 'occluded' | 'missing' | 'inferred'; at?: [number, number]; score?: number }
 interface PoseSequence { spec: 'rig-pose-sequence/1'; space: { units: 'picture-px'; origin: 'top-left'; y: 'down' }; width: number; height: number; source?: string; frames: { t: number; people: { id: string; joints: Record<string, SequenceJoint> }[] }[]; camera?: { s: number; tx: number; ty: number; inliers: number }[]; cameraSource?: unknown }
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
   if(paired)id=pairedViewportId(id,editSide);
-  const node = id==='app'?screenRoot:screenRoot.querySelector<HTMLElement>('#'+id)??workspace?.element(id);
+  const node=lookup(id);
   if (!node) throw new Error(`Missing UI element: ${id}`);
   return node as T;
 };
@@ -137,9 +169,8 @@ const option = (value: string, label: string) => { const item = document.createE
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 // Capability is consumed before shell composition or any URL-dependent binding.
 // A live job (#709) hosts this screen for a rig subject: its routes, its session and its submit.
-let host:JobRigMeshHost|null=rigHost(),access=host?.access??pageInstanceAccess();
-const entryParams=new URLSearchParams(location.search);
-const ownerStage=!!access.capability&&access.base!=='/'&&entryParams.has('workspace')&&window.parent!==window&&window.frameElement?.getAttribute('data-stage-embed')==='owner';
+let host:JobRigMeshHost|null=managed?null:rigHost(),access=options?.access??host?.access??pageInstanceAccess();
+const entryParams=screenUrl.searchParams;
 let partsOnly=host?.subject==='parts'||screenRoot.dataset.reviewScreen==='parts';
 let firstPublicationPrompt=!!host?.waiting;
 const app=el('app');app.innerHTML=rigWorkspaceMarkup+rigFeedbackMarkup;
@@ -174,11 +205,7 @@ const rigStatusBar=mountStatusBar({
 app.querySelector<HTMLElement>('[data-workspace-status]')!.replaceWith(rigStatusBar.footer);
 for(const id of ['layout-state','idle-state','control-state','draft-state'])el(id).setAttribute('role','status');
 el('layout-state').setAttribute('aria-label','Effective layout');el('renderer-state').setAttribute('aria-label','Last draw backend');el('draft-state').setAttribute('aria-live','polite');el('view-coordinates').setAttribute('aria-label','Current numeric inspection region');
-const shell=mountWorkspaceShell({compatibility:'rigStep1',paired,embedded:entryParams.has('stageEmbed')||ownerStage});app.prepend(shell.header,...shell.actRow?[shell.actRow]:[]);
-function bindOwnerStage(sourceHash:string):void {
- const stop=bindWorkspaceVisibility({key:access.key,sourceHash,pause:paired?()=>{void pairTransport?.pause(true).catch(error=>message(errorText(error),true));}:pause,...ownerStage?{modeSwitch:shell.modeSwitch!}:{}});
- if(stop)viewDisposers.push(stop);
-}
+const shell=mountWorkspaceShell({compatibility:'rigStep1',paired,embedded:entryParams.has('stageEmbed')});app.prepend(shell.header,...shell.actRow?[shell.actRow]:[]);
 el('app').querySelector<HTMLElement>('[data-workspace-comment]')!.innerHTML=sharedCommentMarkup;
 el('app').querySelector<HTMLElement>('[data-workspace-layers]')!.append(createRigLayerControls());
 el('app').querySelector<HTMLElement>('[data-workspace-view-tools]')!.innerHTML=sharedViewToolsMarkup;
@@ -187,12 +214,12 @@ cameraControls.insertBefore(button('play'),controls.zoomGroup!);button('play').h
 const primaryToolbar=app.querySelector<HTMLElement>('.viewbar')!;primaryToolbar.classList.add('workspace-main-toolbar');
 const secondaryToolbar=document.createElement('div');secondaryToolbar.className='workspace-secondary-toolbar';secondaryToolbar.append(app.querySelector<HTMLElement>('[data-workspace-layers]')!,app.querySelector<HTMLElement>('[data-workspace-view-tools]')!);primaryToolbar.after(secondaryToolbar);
 for(const event of ['click','change'])secondaryToolbar.addEventListener(event,()=>{if(rigDifference){leaveRigDifference();renderLayout();}},true);
-const rigInspector=mountRigInspector(document,shell.actRow??undefined);
+const rigInspector=mountRigInspector(screenDom,shell.actRow??undefined);
 rigInspector.act.hidden=!paired;
 if(paired){
  const act=rigInspector.act.querySelector<HTMLElement>('.review-dialog-actions')!;
  for(const child of Array.from(act.children))if(!['review-message','review-draft-recovery','review-draft-state'].includes(child.id))(child as HTMLElement).hidden=true;
- for(const id of ['provenance-full','feedback-warnings','feedback-applied-check'])document.getElementById(id)?.remove();
+ for(const id of ['provenance-full','feedback-warnings','feedback-applied-check'])screenDom.getElementById(id)?.remove();
  app.querySelector('.stage-footer')?.remove();
  for(const selector of ['.review-summary','#checkpoint-detail','#correction-controls','#proposal-boundary','#frame-controls']){
   app.querySelector<HTMLElement>(selector)?.setAttribute('hidden','');
@@ -280,15 +307,21 @@ let viewportProvider=partsOnly?createPartsViewportProvider({el,canvas:partsCanva
    },
    layoutKey:()=>['reference','a','b'].map(target=>{const v=el(target+'-viewport');return v.clientWidth+':'+v.clientHeight;}).join('|')+JSON.stringify(referenceSize),
    selection:(target:CameraTarget)=>{const selected=parts?.value()?.side===target;return {selected,bounds:selected?parts?.bounds()??null:null};}}:{})},viewportState);
+function preparePartsProvider():void {
+ partsOnly=true;
+ partsCanvas.id='parts-canvas';el('rig-root').append(partsCanvas);el('reference-content').append(partsReference);
+ viewportProvider=createPartsViewportProvider({el,canvas:partsCanvas,message,reference:()=>partsReference.width>0?partsReference:null,
+  frameSize:target=>target==='reference'&&activeInterviewImage&&referenceSize?{w:referenceSize.width,h:referenceSize.height}:partsSubject?.frameSize(target)??null},viewportState);
+}
 // The first publication selects the existing provider without replacing the empty viewport.
 const viewport=createViewportController(new Proxy(viewportProvider,{get:(_target,key)=>{
  const value=Reflect.get(viewportProvider,key,viewportProvider);return typeof value==='function'?value.bind(viewportProvider):value;
-}}),viewportState);
+}}),viewportState,managed?{detached:()=>!isActive(),coordinates:()=>lookup('view-coordinates')}:undefined);
 const {fitCamera,paneFrame,availableCamera,alignCameras,renderCameraControls,setCameraSync,cameraAction,updateCamera,fitActiveCamera}=viewport;
 if('bindAuthoredFraming' in viewportProvider&&typeof viewportProvider.bindAuthoredFraming==='function')
  viewportProvider.bindAuthoredFraming({output:()=>selectedSceneCamera()?.output??null,projection:()=>heldSceneCamera()?.projection??null});
 // First, before any URL use: take the `#cap=` handoff into memory/session storage and strip it.
-if(!host)connectLiveWindow(access);
+const disconnectLive=!managed&&!host?connectLiveWindow(access):undefined;
 let readOnly: string | null = null;
 let actReadOnly: string | null = null;
 let data: ReviewResponse;
@@ -351,9 +384,19 @@ let inspectorTabs:ReturnType<typeof bindInspectorTabs>|null=null;
 let inspectorBlocks:InspectorBlocks|null=null;
 let idleHeld=false;
 let suspendedPreview=false;
-let controlDispose:(()=>void)|null=null;
+let controlDispose:ReturnType<typeof connectControl>|null=null;
+let controlWork=0,hiddenControlPlayback=false;
+const mayRender=()=>isActive()||managed&&!disposed&&(controlWork>0||hiddenControlPlayback);
+function bindScreenControl(adapter:Parameters<typeof connectControl>[0]):void {
+ if(!managed){controlDispose=connectControl(adapter);return;}
+ controlDispose=connectControl({...adapter,root:screenRoot,visible:isActive,apply:async(command,signal)=>{
+  controlWork++;
+  try{await adapter.apply(command,signal);}
+  finally{controlWork--;}
+ }});
+}
 const viewDisposers:(()=>void)[]=[];
-if(host)viewDisposers.push(onLanguageChange(()=>{if(host?.checkpointPairs&&checkpointPair)renderLayout();if(jobProgress&&!pendingAnswers.length)renderAskHeadline();}));
+if(host)viewDisposers.push(onScreenLanguage(()=>{if(host?.checkpointPairs&&checkpointPair)renderLayout();if(jobProgress&&!pendingAnswers.length)renderAskHeadline();}));
 const layers={images:true,mesh:false,bones:false,meshOpacity:.65};
 let chestMapping:CropWorldMapping={available:false,reason:'CHEST_REGION_MAPPING_UNAVAILABLE: no compiled model drawn'};
 let setupChestWorld:{x:number;y:number}|null=null;
@@ -404,6 +447,7 @@ let requirementsPanel:RequirementsPanel|null=null,retargetPanel:RetargetPanel|nu
 let readingsPanel:ReadingsPanel|null=null,readingsJob:ReadingsJobView|null=null,readingsBusy=false,readingsTickKey='';
 
 function message(value: string, error = false, footerOnly = false, diagnostic?: string): void {
+  if(disposed)return;
   if(paired){text('message',value);el('message').classList.toggle('error',error);return;}
   if (!error) text('message', value);
   // A view readout (a Difference count) is not the act's state, so it stays in the footer only.
@@ -421,12 +465,17 @@ function message(value: string, error = false, footerOnly = false, diagnostic?: 
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  if(managed)lifecycle.signal.throwIfAborted();
   const method = (init?.method ?? 'GET').toUpperCase();
   const hosted = host?.read(path, method); if (hosted) return await hosted as T;
   const route=paired&&path.startsWith('/api/')&&!path.startsWith('/api/compare')&&path!=='/api/access'?pairSidePrefix(editSide)+path.slice('/api'.length):path;
-  const response = await fetch(access.route(route), method === 'GET' || method === 'HEAD' ? init : { ...init, headers: access.headers(init?.headers) });
-  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
-  return await response.json() as T;
+  const request=method==='GET'||method==='HEAD'?init:{...init,headers:access.headers(init?.headers)};
+  const signal=managed?(init?.signal?AbortSignal.any([init.signal,lifecycle.signal]):lifecycle.signal):init?.signal;
+  try{
+   const response=await fetch(access.route(route),managed?{...request,signal}:request);
+   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+   return await response.json() as T;
+  }finally{if(managed)await waitForActive();}
 }
 
 function referenceUrl(reference:Reference):string {return data.explicitReference?.id===reference.id?access.route(data.explicitReference.url):data.sourcePainting?.id===reference.id?access.route(data.sourcePainting.url):assetUrl(reference.path);}
@@ -511,11 +560,12 @@ const renderEditDraftState=()=>commentHost()?renderDraftState():renderAnswerCont
 /** #1226: Send comments sends the screen's unsent comments as one act@10. #1242: bound once for every screen that
  * holds the act bar (rig, direction, parts and record), not by the rig workspace alone. */
 sendComments.onclick=async()=>{
-  if(!commentHost()||sendComments.disabled||saving)return;
+  if(managed&&!isActive()||!commentHost()||sendComments.disabled||saving)return;
   // The rig workspace's saved-state renderer reads its session; parts and a record without a picture have none.
   const savedState=()=>session?updateSavedState():renderDraftState();
   const composer=typeof partsOnly!=='undefined'&&partsOnly?partsSubject:comments;
   if(composer?.hasPendingComment?.()&&!await composer.commitDraft())return;
+  if(managed&&!mayRender())return;
   const {feedback,general:generalRows,issues}=unsentComments(),general=generalRows.map(row=>row.summary);
   if(!feedback.length&&!general.length&&!issues.length&&!host?.canSubmitMeshEdits?.())return;
   // A new attempt replaces the previous refusal in the shared act row.
@@ -530,15 +580,18 @@ sendComments.onclick=async()=>{
     // Sent rows stay in the list and show Submitted, pinned and general alike.
     markSentAlone([...feedback,...generalRows,...issues]);
     commentSendState='sent';dirty=hasUnsentContent();
+    if(disposed)return;
     comments?.refresh();if(typeof partsSubject!=='undefined')partsSubject?.refreshComments();if(session)renderProposals();if(sent)message(sent);
+    if(managed)void persistence?.save();
   }catch(error){
+    if(disposed)return;
     failure=jobSubmissionRefusal(error);
     if(typeof localCommentSource!=='undefined'&&localCommentSource&&error instanceof Error)failure.title=error.message;
     message(failure.text,true);
   }
   finally{
-    saving=false;commentSending=false;savedState();
-    if(failure)rigInspector.actBar.setSaveState({kind:'failed',text:failure.text,title:failure.title});
+    saving=false;commentSending=false;
+    if(!disposed){savedState();if(failure)rigInspector.actBar.setSaveState({kind:'failed',text:failure.text,title:failure.title});}
   }
 };
 async function saveLocalComments(sourceHash:string,feedback:readonly Feedback[],general:readonly string[],issues:readonly PartsIssue[]):Promise<string> {
@@ -610,7 +663,7 @@ function renderProvenance(): void {
   text('provenance-motion', provenance.motion ? provenance.motion.sha256.slice(0, 12) + '…' : '');
   text('provenance-full', JSON.stringify({ sourceHash: session.sourceHash, referenceBinding:session.referenceBinding, reviewedSource: provenance }, null, 2));
 }
-viewDisposers.push(onLanguageChange(()=>{if(session)renderProvenance();}));
+viewDisposers.push(onScreenLanguage(()=>{if(session)renderProvenance();}));
 
 function renderCheckpoints(): void {
   const list = el('checkpoints'); list.replaceChildren();
@@ -625,7 +678,10 @@ function renderCheckpoints(): void {
 
 async function chooseCheckpoint(point: Checkpoint,initial?:{referenceId?:string;updateUrl:boolean}): Promise<void> {
   pause(); checkpoint = point; axisInspection = false;
-  if(!host&&initial?.updateUrl!==false){const url = new URL(location.href); url.searchParams.set('checkpoint', point.id); window.history.replaceState(null, '', url);}
+  if(!host&&initial?.updateUrl!==false){
+   const url=managed?screenUrl:new URL(location.href);url.searchParams.set('checkpoint',point.id);
+   if(!managed)history.replaceState(null,'',url);
+  }
   if (point.animation) chooseAnimation(point.animation);
   time = point.time ?? 0;
   const referenceId=initial?.referenceId??point.reference;
@@ -696,6 +752,7 @@ async function choosePreviousBuild():Promise<void> {
  renderLayout();
  try{
   await previous.load();
+  await waitForActive();
   if(disposed||selection!==previousBuildSelection||checkpointPair||activeInterviewImages||rigInput.state!=='loaded'||!player)return;
   if(el('reference-viewport').querySelector('.stage-comment-composer')){
    message('COMMENT_BUSY: close the active editor or wait for the inspection to settle',true);
@@ -745,7 +802,7 @@ async function chooseInspectionView(id:string):Promise<void> {
   }else{leaveRigDifference();setView(id as SingleLayout);}
   return;
  }
- const overlay=document.getElementById('parts-overlay') as HTMLInputElement;
+ const overlay=screenDom.getElementById('parts-overlay') as HTMLInputElement;
  const subject=partsSubject;
  if(!await subject.setComparison(id==='difference'?'difference':overlay.checked?'overlay':'part')||partsSubject!==subject)return;
  if(id==='difference')overlay.checked=false;
@@ -753,7 +810,7 @@ async function chooseInspectionView(id:string):Promise<void> {
 }
 /** Availability follows the actual loaded image and declared native rig canvas, never a resized reference. */
 function rigDifferenceReason():string|null {
- if(selectedInspector()!=='rig')return 'RIG_DIFFERENCE_SETUP_ONLY: Difference is available in Setup.';
+ if(selectedInspector(screenDom)!=='rig')return 'RIG_DIFFERENCE_SETUP_ONLY: Difference is available in Setup.';
  if(!assets||!player||rigInput.state!=='loaded')return 'RIG_DIFFERENCE_MODEL_UNAVAILABLE: no compiled rig is loaded.';
  const painting=el('reference-content').querySelector<HTMLImageElement>('img');
  if(referenceInput.state!=='loaded'||!painting?.naturalWidth)return 'RIG_DIFFERENCE_REFERENCE_UNAVAILABLE: select a loaded original painting image.';
@@ -771,7 +828,7 @@ function layoutEligibility(){return singleEligibility({rig:rigInput,reference:re
 /** Unavailable layouts stay visible but disabled with their named reason; no placeholder pane stands in for a missing input. */
 function renderLayout():void {
  if(paired){renderOrderedLayout();return;}
- el('play').hidden=selectedInspector()!=='playback';
+ el('play').hidden=selectedInspector(screenDom)!=='playback';
  if(checkpointPair){
   const {mode,pair}=checkpointPair;
   effectiveView=mode==='compare'?'compare':'reference';
@@ -895,11 +952,11 @@ async function showReference(id: string, bound?:{name:string;src:string}): Promi
   text('reference-label', reference.label + (reference.type === 'pose' ? ' · Static input pose' : ' · Reference'));
   text('reference-empty', 'Loading reference…');
   text('reference-info', `${reference.type} · ${bound?bound.name:data.sourcePainting?.id === reference.id ? data.sourcePainting.path : reference.path}`);
-  const fail = (reason='reference could not render') => { if (generation !== referenceGeneration) return; setReferenceInput({state:'failed',reason}); el('reference-empty').hidden = false; text('reference-empty', 'Could not open the reference. Check the package files.'); };
+ const fail = (reason='reference could not render') => { if (disposed||generation !== referenceGeneration) return; setReferenceInput({state:'failed',reason}); el('reference-empty').hidden = false; text('reference-empty', 'Could not open the reference. Check the package files.'); };
   try {
     if (reference.type === 'pose') {
-      const response = await fetch(referenceUrl(reference)); if (!response.ok) throw new Error(`Pose reference HTTP ${response.status}`);
-      const value: unknown = await response.json(); if (generation !== referenceGeneration) return;
+      const response = await fetch(referenceUrl(reference),managed?{signal:lifecycle.signal}:undefined); if (!response.ok) throw new Error(`Pose reference HTTP ${response.status}`);
+      const value: unknown = await response.json(); await waitForActive(); if (generation !== referenceGeneration) return;
       const canonical = readSequence(value);
       if (canonical) {
         sequence = canonical; referenceSize = { width: canonical.width, height: canonical.height };
@@ -922,7 +979,7 @@ async function showReference(id: string, bound?:{name:string;src:string}): Promi
       content.append(svg); el('reference-empty').hidden = true; setReferenceInput({state:'loaded'});
     } else if (reference.type === 'image') {
       const image = new Image(); image.draggable=false; image.alt = reference.label; image.onload = () => { if (generation !== referenceGeneration) return; referenceSize = { width: image.naturalWidth, height: image.naturalHeight }; image.width = image.naturalWidth; image.height = image.naturalHeight; el('reference-empty').hidden = true; fitCamera(); }; await new Promise<void>((resolve,reject)=>{const loaded=image.onload;const timer=setTimeout(()=>reject(new Error('Reference image load timed out')),10000);image.onload=event=>{clearTimeout(timer);if(typeof loaded==='function')loaded.call(image,event);resolve();};image.onerror=()=>{clearTimeout(timer);fail();reject(new Error('Reference image load failed'));};image.src=bound?.src??referenceUrl(reference);content.append(image);});
-      await image.decode(); if (generation !== referenceGeneration) return;
+      await image.decode(); await waitForActive(); if (generation !== referenceGeneration) return;
       if (!image.naturalWidth || !image.naturalHeight) throw new Error('Reference image has no renderable pixels'); setReferenceInput({state:'loaded'});
     } else {
       const media = document.createElement('video'); media.controls = true; media.muted = true; media.preload = 'metadata'; media.playsInline = true;
@@ -992,6 +1049,7 @@ function seekFrame(frame: number): void {
 }
 
 function drawRig(action:()=>void,previousFrame?:'seek'|((view:NonNullable<typeof previousBuildView>)=>void)):void {
+ if(managed&&!mayRender())return;
  if(rigDifference&&rigDifference.assets!==assets){leaveRigDifference();renderLayout();}
  inDrawRig=true;
  try{
@@ -1121,7 +1179,7 @@ function seek(value: number, move?: ClipMove): void {
 }
 
 function stopAudio(): void { for (const audio of audioPlaying) audio.pause(); audioPlaying.clear(); }
-function pause(): void { if(pairTransport){void pairTransport.pause();return;}++playbackIntent;desiredPlay=false;suspendedPreview=false;idleHeld=true; heldPhysicsFailed=false; playing = false; lastFrame = 0; playbackCarry = 0; player?.hold(true); player?.resume(); video?.pause(); stopAudio(); button('play').textContent = '▶'; button('play').setAttribute('aria-label', 'Play'); }
+function pause(): void { hiddenControlPlayback=false;if(pairTransport){void pairTransport.pause();return;}++playbackIntent;desiredPlay=false;suspendedPreview=false;idleHeld=true; heldPhysicsFailed=false; playing = false; lastFrame = 0; playbackCarry = 0; player?.hold(true); player?.resume(); video?.pause(); stopAudio(); button('play').textContent = '▶'; button('play').setAttribute('aria-label', 'Play'); }
 
 async function audition(clipId: string): Promise<void> {
   const clip = data.manifest.audio.clips.find(item => item.id === clipId); if (!clip) return;
@@ -1243,7 +1301,7 @@ function seekReading(clip: string, frame: number, exact: number | null, label: s
    return;
   }
   void pairTransport.seekTo(at).then(()=>{
-   if(!document.getElementById('message')?.classList.contains('error'))message(`Reading · ${label} → F${frame} · ${exact.toFixed(4)} s`);
+   if(!screenDom.getElementById('message')?.classList.contains('error'))message(`Reading · ${label} → F${frame} · ${exact.toFixed(4)} s`);
   });
   return;
  }
@@ -1255,7 +1313,7 @@ function seekReading(clip: string, frame: number, exact: number | null, label: s
 }
 
 function tick(now: number): void {
-  if(suspended||disposed||!screenRoot.isConnected)return;
+  if(!isActive()&&(!hiddenControlPlayback||disposed))return;
   // #356: the scrub box is read before this frame writes anything (a read after the writes forces a layout).
   if (playing) try { holdScrubBox(input('scrub')); tickPlaying(now,!previousBuildView?.active()); } finally { releaseScrubBox(); }
   else tickHeldPhysics(now);
@@ -1293,7 +1351,7 @@ function advanceSceneCameraPose(current:RigPlayer,track:SceneCameraFrame,steps:r
 /** Animate steps held physics under the standing environment; wind time and queued jolts stay frozen. */
 function tickHeldPhysics(now:number):void {
  const elapsed=lastFrame?Math.min((now-lastFrame)/1000,.1):0;lastFrame=now;
- if(heldPhysicsFailed||!player?.current||document.hidden||selectedInspector(document)!=='playback'||seekingControl){playbackCarry=0;return;}
+ if(heldPhysicsFailed||!player?.current||document.hidden||selectedInspector(screenDom)!=='playback'||seekingControl){playbackCarry=0;return;}
  const next=advancePlayback({time,duration,carry:playbackCarry,elapsed,repeat:false,held:true});
  playbackCarry=next.carry;
  if(!next.steps.length)return;
@@ -1323,10 +1381,10 @@ function tickPlaying(now: number,useReference=true): void {
 }
 
 function configureTurnPad(model:unknown):void {
- const previous=turnPad?.snapshot();turnPad?.dispose();turnPad=null;turnAdjust=null;document.getElementById('turn-pad-host')?.remove();
+ const previous=turnPad?.snapshot();turnPad?.dispose();turnPad=null;turnAdjust=null;screenDom.getElementById('turn-pad-host')?.remove();
  const dials=discoverTurnDials(model,assets?.animations);if(!dials.length){setAdjust();workspace?.refresh();return;}
  const host=document.createElement('div');host.id='turn-pad-host';el('stage-layout').before(host);
- turnPad=bindTurnPad({host,stages:[el('rig-viewport')],dials,blocked:()=>!!persistence?.restoring()||!!document.querySelector('dialog[open]')||!!rebuildBusy,
+ turnPad=bindTurnPad({active:isActive,host,stages:[el('rig-viewport')],dials,blocked:()=>!!persistence?.restoring()||!!screenDom.querySelector('dialog[open]')||!!rebuildBusy,
   draw:state=>{if(!player)return;turnAdjust=state.adjust();setAdjust();if(playing)drawRig(()=>drawPlayer(player!));},save:()=>persistence?.save(),error:value=>message(value,true)});
  if(previous&&turnPad){try{turnPad.restore(previous);}catch{message('TURN_STATE_MODEL_MISMATCH: turn values reset for this build.',true);}}
  workspace?.refresh();
@@ -1336,14 +1394,15 @@ function configureTurnPad(model:unknown):void {
  * through the same fetch. A new load (a rebuild, another build) calls this again and gets a fresh request. */
 function stageLoadInputs(modelUrl:string, modelHash:string, previousSignal?:AbortSignal) {
  const setsUrl=!previousSignal&&modelUrl===inspectedModel?.url&&data.manifest.sets&&data.setsHash
-  ?new URL(assetUrl(data.manifest.sets),location.href).href:null;
+  ?new URL(assetUrl(data.manifest.sets),screenUrl.href).href:null;
  const verified=new Map<string,Promise<{response:Response;sha256?:string}>>();
  const checkedFetch=new Proxy(fetch,{apply:async(_target,_this,args:Parameters<typeof fetch>)=>{
   const url=String(args[0]),expected=url===modelUrl?modelHash:url===setsUrl?data.setsHash:null;
   if(!expected)throw new Error('DIRECTION_SOURCE_CHANGED: undeclared playback input');
   let pending=verified.get(url);
   if(!pending){pending=(async()=>{
-   const response=previousSignal?await fetch(args[0],{...args[1],signal:previousSignal}):await fetch(...args);
+   const signal=previousSignal??(managed?lifecycle.signal:undefined);
+   const response=signal?await fetch(args[0],{...args[1],signal}):await fetch(...args);
    if(!response.ok)return {response};
    const bytes=await response.arrayBuffer();
    const sha256=await playbackDigest(bytes);
@@ -1445,12 +1504,14 @@ async function initPlayer(initialCheckpoint?:Checkpoint): Promise<void> {
   if (!data.manifest.model) { text('player-state', 'No rig supplied · reference review is available'); return; }
   text('player-state', 'Loading compiled rig…');
   try {
-    const modelUrl = new URL(assetUrl(data.manifest.model), location.href).href;
+    const modelUrl = new URL(assetUrl(data.manifest.model), screenUrl.href).href;
     inspectedModel={url:modelUrl,prefix:access.route('/assets/'),sha256:data.reviewedSource.rig?.sha256??''};stageModelHash=inspectedModel.sha256||null;
     const inputs=stageLoadInputs(modelUrl,inspectedModel.sha256);
-    assets = await loadModel({ modelUrl, ...inputs, resolvePage: (name, url) => {
-      const target = new URL(name, url); if (target.origin !== location.origin || !target.pathname.startsWith(access.route('/assets/'))) throw new Error(`Model page escapes local package: ${name}`); return target.href;
+    const loaded = await loadModel({ modelUrl, ...inputs, resolvePage: (name, url) => {
+      const target = new URL(name, url); if (target.origin !== screenUrl.origin || !target.pathname.startsWith(access.route('/assets/'))) throw new Error(`Model page escapes local package: ${name}`); return target.href;
     } });
+    try{await waitForActive();}catch(error){loaded.dispose();throw error;}
+    assets=loaded;
     if(data.manifest.sceneReport)sceneCameraBinding=await loadSceneCamera(assets,await inputs.modelDigest());
     const candidateClip=data.direction?.candidateClip;
     if(candidateClip&&!assets.animations.some(clip=>clip.name===candidateClip&&clip.duration>0))throw new Error('DIRECTION_TAKE_MISMATCH');
@@ -1475,9 +1536,9 @@ async function initPlayer(initialCheckpoint?:Checkpoint): Promise<void> {
     input('axis-value').disabled = !validAxes.length;
     for(const id of ['layer-images','layer-mesh','layer-bones'])input(id).disabled=false;
     enableEnvironment(modelUrl,inputs.fetch);
-    describeLayerToggles(document,el('layer-state').textContent??'');
+    describeLayerToggles(screenDom,el('layer-state').textContent??'');
     fitCamera();
-  } catch (error) { const refusal=sceneCameraError(error);turnPad?.dispose();turnPad=null;document.getElementById('turn-pad-host')?.remove();text('renderer-state',rendererStatus(null,'failed').label);player?.dispose(); player = null; assets?.dispose(); assets = null; text('player-state', 'Rig load failed'); text('rig-empty', `Could not open rig: ${refusal}`); message(refusal, true); }
+  } catch (error) { if(disposed)return;const refusal=sceneCameraError(error);turnPad?.dispose();turnPad=null;screenDom.getElementById('turn-pad-host')?.remove();text('renderer-state',rendererStatus(null,'failed').label);player?.dispose(); player = null; assets?.dispose(); assets = null; text('player-state', 'Rig load failed'); text('rig-empty', `Could not open rig: ${refusal}`); message(refusal, true); }
   directionPanel?.refresh();
 }
 
@@ -1706,78 +1767,78 @@ function bind(): void {
   if(paired){
    for(const side of ['a','b'] as const)pairOverlays[side]=new RigOverlays({canvas:el(side+'-overlay'),rigRoot:el(side+'-root')});
   }else overlays=new RigOverlays({canvas:el<HTMLCanvasElement>('rig-overlay'),rigRoot:el('rig-root')});
-  chestEditor=bindChestEditor({pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>activeChestMapping(),
+  chestEditor=bindChestEditor({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>activeChestMapping(),
    job:host?(readOnly||host.direction?'read-only':{
     hasPublishedSpec:()=>!!host?.chestLandmarks?.length,
     seeds:()=>inspectionSourceState==='ready'&&stageModelHash===data.reviewedSource.rig?.sha256&&chestMapping.available?host?.chestLandmarks??[]:[],
     selection:()=>{const part=parts?.value();return part?{slot:part.slot,skin:part.identity?.skin??null,attachment:part.identity?.attachment??null}:null;},
     download:edit=>download('chest-landmarks.json',JSON.stringify(edit,null,2)+'\n','application/json'),
    }):undefined,
-   changed:()=>{renderChest();if(host)renderEditDraftState();},download:()=>{void exportChest();},apply:()=>{void applyRebuild();},reset:()=>{void resetRebuild();},message,inspector:()=>selectedInspector()});viewDisposers.push(()=>chestEditor?.dispose());
+   changed:()=>{renderChest();if(host)renderEditDraftState();},download:()=>{void exportChest();},apply:()=>{void applyRebuild();},reset:()=>{void resetRebuild();},message,inspector:()=>selectedInspector(screenDom)});viewDisposers.push(()=>chestEditor?.dispose());
   const editRefusal=sealedRecordRigReadOnly();
   if(editRefusal)chestEditor.unavailable(editRefusal);
-  meshEditor=bindMeshEditor({pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(),readOnly:!!editRefusal,source:meshSource,pause,editContext,
+  meshEditor=bindMeshEditor({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),readOnly:!!editRefusal,source:meshSource,pause,editContext,
    job:host?(host.record||host.direction||!host.access.capability?'read-only':{slots:()=>data.feedbackCatalog.slots??[],modelHash:()=>inspectionSourceState==='ready'&&chestMapping.available?stageModelHash:null}):undefined,changed:()=>{if(host)renderEditDraftState();redrawOverlay(false);},download:doc=>{void exportMesh(doc);},
    apply:(doc,line)=>applyMeshDelta(doc,line),applied:()=>appliedOnStage?.schema==='rig-review-applied/3',resetBuild:()=>resetRebuild(stageWorld()),message,confirm:text=>window.confirm(tr(text)),token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()});viewDisposers.push(()=>meshEditor?.dispose());
-  weightsView=bindWeightsView({pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,inspector:()=>selectedInspector(),slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,
+  weightsView=bindWeightsView({root:screenDom,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,inspector:()=>selectedInspector(screenDom),slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,
    model:()=>hasStageModel()?partModel??undefined:null,setup:slot=>assets?setupPoseMesh(assets,partModel,slot,document.createElement('div')):null,changed:()=>redrawOverlay(false),
    token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()});
   viewDisposers.push(()=>weightsView?.dispose());weightsView.refresh();
-  bonesPanel=bindBonesPanel({pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
+  bonesPanel=bindBonesPanel({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
    check:checkBones,editContext,apply:async ops=>{await applyBones(ops);},reset:resetBonesBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()});
   viewDisposers.push(()=>bonesPanel?.dispose());
   // #115: cuts, patches and limb joints on the stage; Apply runs rig-parts build through the patch runner.
-  cutsPanel=bindCutsPanel({pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
+  cutsPanel=bindCutsPanel({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
    apply:applyCuts,reset:resetCutsBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim(),route:path=>access.route(path)});
   viewDisposers.push(()=>cutsPanel?.dispose());
   // #111: the cloth recipe per tag; Apply runs rig-parts propose --cloth --write-config, then builds what it wrote.
-  clothPanel=bindClothPanel({project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
+  clothPanel=bindClothPanel({el,root:inputRoot,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
    apply:applyCloth,reset:resetClothBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()});
   viewDisposers.push(()=>clothPanel?.dispose());
-  physicsPanel=bindPhysicsPanel({preview:edits=>{const before=JSON.stringify(physicsPreview.read()),next=physicsPreview.sync(player,edits);if(player?.current&&!playing&&before!==JSON.stringify(next)){player.repose();drawRig(()=>drawPlayer(player!));}return physicsPreview.read();},previewRead:()=>physicsPreview.read(),apply:async ops=>{await applyPhysics(ops);},reset:resetPhysicsBuild,pane:editPane,saved:()=>persistence?.save(),
+  physicsPanel=bindPhysicsPanel({el,root:inputRoot,preview:edits=>{const before=JSON.stringify(physicsPreview.read()),next=physicsPreview.sync(player,edits);if(player?.current&&!playing&&before!==JSON.stringify(next)){player.repose();drawRig(()=>drawPlayer(player!));}return physicsPreview.read();},previewRead:()=>physicsPreview.read(),apply:async ops=>{await applyPhysics(ops);},reset:resetPhysicsBuild,pane:editPane,saved:()=>persistence?.save(),
    bonePoints:bones=>{if(!player)return null;const project=rigProject(),pane=el('rig-pane').getBoundingClientRect(),view=el('rig-root').parentElement!.getBoundingClientRect(),out=new Map<string,{x:number;y:number}>();for(const name of bones){try{const b=player.bone(name),p=project(b.x,b.y);out.set(name,{x:p.x+view.left-pane.left,y:p.y+view.top-pane.top});}catch{/* a bone this model lacks is not pickable */}}return out;}});
   viewDisposers.push(()=>physicsPanel?.dispose());
-  meshPanel=bindMeshPanel({pane:editPane,project:()=>player?rigProject():null,mapping:()=>chestMapping,bones:()=>activeSetupBones()??[],
+  meshPanel=bindMeshPanel({el,pane:editPane,project:()=>player?rigProject():null,mapping:()=>chestMapping,bones:()=>activeSetupBones()??[],
    apply:async(part,entry)=>{await applyMesh(part,entry);},reset:resetMeshBuild,folds:async()=>{await meshFolds();},changed:()=>{redrawOverlay(false);densityStrip?.changed();},saved:()=>persistence?.save(),
    token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()});
   viewDisposers.push(()=>meshPanel?.dispose());
   // #173: the density strip beside the Mesh panel's density field.
   densityStrip=bindDensityStrip({part:()=>meshPanel?.part()??null,entry:()=>meshPanel?.entry()??null,build:buildDensityStrip,load:async i=>{await stageLoadStripRow(stageJobs(), i);},back:()=>stageStripBack(stageJobs()),close:closeDensityStrip});
-  idlePanel=bindIdlePanel({apply:async(ops,keys)=>{await applyIdle(ops,keys);},reset:resetIdleBuild,pane:editPane,saved:()=>persistence?.save(),
+  idlePanel=bindIdlePanel({el,root:inputRoot,apply:async(ops,keys)=>{await applyIdle(ops,keys);},reset:resetIdleBuild,pane:editPane,saved:()=>persistence?.save(),
    preview:fn=>{idleAdjust=fn;setAdjust();},
    bonePoints:bones=>{if(!player)return null;const project=rigProject(),out=new Map<string,{x:number;y:number}>();for(const name of bones){try{const b=player.bone(name);out.set(name,project(b.x,b.y));}catch{/* a bone this model lacks has no handle */}}return out;}});
   viewDisposers.push(()=>idlePanel?.dispose());
-  rigFieldsPanel=bindRigFieldsPanel({apply:async ops=>{await applyRigFields(ops);},reset:resetRigFieldsBuild,reading:async(bone,relative)=>{await runReadings({readings:[{kind:'angle-range',bone,relative}]});},
-   part:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,inspector:()=>selectedInspector(),pause,saved:()=>persistence?.save(),
+  rigFieldsPanel=bindRigFieldsPanel({el,root:inputRoot,active:isActive,apply:async ops=>{await applyRigFields(ops);},reset:resetRigFieldsBuild,reading:async(bone,relative)=>{await runReadings({readings:[{kind:'angle-range',bone,relative}]});},
+   part:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,inspector:()=>selectedInspector(screenDom),pause,saved:()=>persistence?.save(),
    toPane:(x,y)=>{if(!player||!chestMapping.available)return null;const w=chestMapping.toWorld(x,y);return rigProject()(w.x,w.y);},
    toRig:(x,y)=>player&&chestMapping.available?canvasToCrop(rigProject(),chestMapping.toWorld,{x,y}):null,
    slotBox:slot=>{const frame=player?.posedFrame();if(!frame)return null;try{const b=partBounds(frame,slot);if(!b)return null;const project=rigProject(),a=project(b.x,b.y),c=project(b.x+b.width,b.y+b.height);return {left:Math.min(a.x,c.x),right:Math.max(a.x,c.x),top:Math.min(a.y,c.y),bottom:Math.max(a.y,c.y)};}catch{return null;}},
    dial:fn=>{dialAdjust=fn as BoneAdjust|null;setAdjust();},
    hasTurn:()=>{if(!player)return false;try{player.bone(TURN_BONE);return true;}catch{return false;}}});
   viewDisposers.push(()=>rigFieldsPanel?.dispose());
-  readingsPanel=bindReadingsPanel({run:()=>{void runReadings();},seek:seekReading});
-  retargetPanel=bindRetargetPanel({editContext,apply:body=>applyRetarget(body),reset:()=>{void resetRebuild(stageWorld());},seek:seekReading});
-  requirementsPanel=bindRequirementsPanel({editContext,check:runRequirements,seek:seekReading,animation:()=>animation,slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,hash:sha256Hex});
+  readingsPanel=bindReadingsPanel({el,run:()=>{void runReadings();},seek:seekReading});
+  retargetPanel=bindRetargetPanel({el,editContext,apply:body=>applyRetarget(body),reset:()=>{void resetRebuild(stageWorld());},seek:seekReading});
+  requirementsPanel=bindRequirementsPanel({el,editContext,check:runRequirements,seek:seekReading,animation:()=>animation,slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,hash:sha256Hex});
   const tickResize=new ResizeObserver(()=>renderReadingTicks());tickResize.observe(el('transport'));viewDisposers.push(()=>tickResize.disconnect());
   const carry=paired?(target:CameraTarget)=>target==='reference'?undefined:{threshold:CLICK_SLOP_PX,move:(dx:number,dy:number)=>{
    for(const side of ['a','b'] as const){const impulse=dragImpulse(dx,dy,pairScales[side]);if(impulse)pairPlayers[side]?.moved(impulse);}
   }}:rigPanCarry({player:()=>player},viewport.state,()=>drawnSceneCamera?.frame.zoom??1);
-  viewDisposers.push(viewport.bindNavigation(carry,panOnly=>!comments?.active()||!!panOnly));
+  viewDisposers.push(viewport.bindNavigation(carry,panOnly=>isActive()&&(!comments?.active()||!!panOnly)));
   for(const [id,key] of [['layer-images','images'],['layer-mesh','mesh'],['layer-bones','bones']] as const)input(id).onchange=()=>{layers[key]=input(id).checked;redrawOverlay(false);};
-  viewDisposers.push(bindLayerShortcuts(document));describeLayerToggles(document,el('layer-state').textContent??'');
+  viewDisposers.push(bindLayerShortcuts(shortcutDom));describeLayerToggles(screenDom,el('layer-state').textContent??'');
   input('idle-repeat').onchange=()=>{syncPlayerLoop();renderIdle();if(animation==='idle'&&canRepeatIdle())void playPreview();};
   bindEnvironment();
   for(const id of ['proposal-panel','checkpoint-detail'])el(id).addEventListener('focusin',pause);
   bindInspector();
-  if(!paired)document.addEventListener('visibilitychange',()=>{if(!screenRoot.isConnected)return;if(document.hidden){const resume=playing;pause();suspendedPreview=resume;}else if(suspendedPreview){suspendedPreview=false;void playPreview();}},{signal:lifecycle.signal});
+  if(!paired)document.addEventListener('visibilitychange',()=>{if(!isActive())return;if(document.hidden){const resume=playing;pause();suspendedPreview=resume;}else if(suspendedPreview){suspendedPreview=false;void playPreview();}},{signal:lifecycle.signal});
   const resize = viewport.observeResize();
-  window.addEventListener('beforeunload', event => { if (screenRoot.isConnected&&(dirty||pairReview?.dirty)) { event.preventDefault(); event.returnValue = ''; } },{signal:lifecycle.signal});
+  window.addEventListener('beforeunload', event => { if (isActive()&&(dirty||pairReview?.dirty)) { event.preventDefault(); event.returnValue = ''; } },{signal:lifecycle.signal});
   viewDisposers.push(()=>resize.disconnect());
 }
 
 /** The one shell and block binding, for either subject. */
 function bindAnimationInspection():void {
- animationPanel=new AnimationInspectionPanel({hideGateBanner:!!host?.direction,readOnlyReason:()=>paired?readOnly:sealedRecordRigReadOnly(),hasTurnDial:()=>inspectionSourceState==='ready'?!!turnPad:undefined,host:el('animation-inspection'),stage:editViewport,project:(x,y)=>rigProject()(x,y),enabled:()=>inspectionSourceState==='ready'&&selectedInspector(document)==='playback'&&!switchingSide,pause,preview:fn=>{animAdjust=fn;if(!player)return;player.adjust=composeStageAdjust(idleAdjust,dialAdjust,turnAdjust,animAdjust);if(!inDrawRig&&player.current&&!playing&&!switchingSide){if(paired){if(!pairTransport?.playing){player.seek(pairTransport?.time??time);player.draw();parts?.present(toolSide());redrawOverlay(true);}}else if(activeScene()||selectedSceneCamera())seek(time);else{player.seek(time);drawRig(()=>drawPlayer(player!));}}},apply:ops=>stageApplyAnimation(stageJobs(), ops),reset:()=>stageResetAnimation(stageJobs()),seek:exact=>{if(!Number.isFinite(exact)||exact<0||exact>duration){message('KEY_TIME_OUT_OF_DOMAIN: no substitute time was used.',true);return;}if(pairTransport)void pairTransport.seekTo(exact);else seekMarker(animation,exact,'Stored key');},select:value=>{const slot=value?.kind==='slot'?value.name:null;if((parts?.value()?.slot??null)!==slot)parts?.select(slot?{side:toolSide(),slot,mode:parts?.value()?.mode??'context'}:null);parts?.highlightBone(value?.kind==='bone'?value.name:null);redrawOverlay(false);}});viewDisposers.push(()=>animationPanel?.dispose());
+ animationPanel=new AnimationInspectionPanel({active:isActive,hideGateBanner:!!host?.direction,readOnlyReason:()=>paired?readOnly:sealedRecordRigReadOnly(),hasTurnDial:()=>inspectionSourceState==='ready'?!!turnPad:undefined,host:el('animation-inspection'),stage:editViewport,project:(x,y)=>rigProject()(x,y),enabled:()=>isActive()&&inspectionSourceState==='ready'&&selectedInspector(screenDom)==='playback'&&!switchingSide,pause,preview:fn=>{animAdjust=fn;if(!player)return;player.adjust=composeStageAdjust(idleAdjust,dialAdjust,turnAdjust,animAdjust);if(!inDrawRig&&player.current&&!playing&&!switchingSide){if(paired){if(!pairTransport?.playing){player.seek(pairTransport?.time??time);player.draw();parts?.present(toolSide());redrawOverlay(true);}}else if(activeScene()||selectedSceneCamera())seek(time);else{player.seek(time);drawRig(()=>drawPlayer(player!));}}},apply:ops=>stageApplyAnimation(stageJobs(), ops),reset:()=>stageResetAnimation(stageJobs()),seek:exact=>{if(!Number.isFinite(exact)||exact<0||exact>duration){message('KEY_TIME_OUT_OF_DOMAIN: no substitute time was used.',true);return;}if(pairTransport)void pairTransport.seekTo(exact);else seekMarker(animation,exact,'Stored key');},select:value=>{const slot=value?.kind==='slot'?value.name:null;if((parts?.value()?.slot??null)!==slot)parts?.select(slot?{side:toolSide(),slot,mode:parts?.value()?.mode??'context'}:null);parts?.highlightBone(value?.kind==='bone'?value.name:null);redrawOverlay(false);}});viewDisposers.push(()=>animationPanel?.dispose());
 }
 
 function bindWorkspace(hasModel=false,empty=false):void {
@@ -1786,11 +1847,12 @@ function bindWorkspace(hasModel=false,empty=false):void {
   // #1242: a comment added or removed, or Comment pressed or released, opens or closes the panel when commenting flips.
   let wasCommenting=false;
   const followCommenting=()=>{const now=commenting();if(now===wasCommenting)return;wasCommenting=now;if(now)workspace?.refresh();else workspace?.concealCommunication();};
-  const commentWatch=new MutationObserver(followCommenting);
+  const commentWatch=new MutationObserver(()=>{if(isActive())followCommenting();});
   commentWatch.observe(communicationPanel,{childList:true,subtree:true});commentWatch.observe(el('stage-comment'),{attributes:true,attributeFilter:['aria-pressed']});
+  viewDisposers.push(()=>commentWatch.disconnect());
   workspace=bindWorkspaceUI({root:screenRoot,regions:{layout,left:screenRoot.querySelector<HTMLElement>('.left-panel')!,main:el('stage-layout').parentElement!,stage:el('stage-layout'),bottom:screenRoot.querySelector<HTMLElement>('.inspector')!,right:communicationPanel,columns:{left:'rightWidth',right:'communicationWidth'},rightPending:communicationPending,bottomBound:()=>inspectorBlocks!==null,bottomHasControls:()=>paired&&selectedInspector(screenRoot)==='compare'},language:shell.language!,bottomPanel:rigInspector,changed:fitCamera,defaultTheme:theme=>appearance?.set(theme),currentTheme:()=>appearance?.get()});
   viewport.state.cameraSync=workspace.defaults().defaultCameraSync;input('camera-sync').checked=viewport.state.cameraSync;input('idle-repeat').checked=workspace.defaults().defaultIdleRepeat;
-  appearance=bindAppearance(select('settings-theme'),workspace.defaults().theme);
+  appearance=bindAppearance(select('settings-theme'),workspace.defaults().theme,managed?isActive:undefined);
   }
   if(empty)return;
   bindReviewDialog();
@@ -1798,7 +1860,7 @@ function bindWorkspace(hasModel=false,empty=false):void {
   const comments=rigInspector.comments.panel;comments.hidden=false;
   comments.querySelector('.review-dialog-header')?.after(el('comments-list-host'));
   communicationPanel.append(comments);
-  inspectorBlocks=bindInspectorBlocks({sections:[el('inspector-rig'),el('inspector-playback')].concat(paired?[el('inspector-compare')]:[]),available:host?.record&&(!host.record.hasPicture||!hasModel&&!partsOnly)?['feedback']:undefined,bottom:{strip:rigInspector.strip},changed:()=>{if(!paired&&!checkpointPair)syncQuestionImage();workspace?.refresh();persistence?.save();}});
+  inspectorBlocks=bindInspectorBlocks({root:screenDom,sections:[el('inspector-rig'),el('inspector-playback')].concat(paired?[el('inspector-compare')]:[]),available:host?.record&&(!host.record.hasPicture||!hasModel&&!partsOnly)?['feedback']:undefined,bottom:{strip:rigInspector.strip},changed:()=>{if(!paired&&!checkpointPair)syncQuestionImage();workspace?.refresh();persistence?.save();}});
   if(paired)inspectorBlocks.activate('compare');
   workspace?.refresh();
 }
@@ -1823,33 +1885,33 @@ async function start(): Promise<void> {
           message:(value,error,diagnostic)=>message(value,error,false,diagnostic),syncActRow:syncJobActRow,progress:setJobProgress,suspend:()=>{},dispose:disposeScreen});
       });
       if(disposed)return;
-      host=next;access=next.access;partsOnly=next.subject==='parts';
+      host=next;access=next.access;
       for(const [id,value]of loadingCopy)text(id,value);
       setSourceText(partStatus,partStatusCopy);
       for(const {control,disabled}of controls)control.disabled=disabled;
-      if(partsOnly){
-        partsCanvas.id='parts-canvas';el('rig-root').append(partsCanvas);el('reference-content').append(partsReference);
-        viewportProvider=createPartsViewportProvider({el,canvas:partsCanvas,message,reference:()=>partsReference.width>0?partsReference:null,
-          frameSize:target=>target==='reference'&&activeInterviewImage&&referenceSize?{w:referenceSize.width,h:referenceSize.height}:partsSubject?.frameSize(target)??null},viewportState);
-      }
+      if(next.subject==='parts')preparePartsProvider();
     }
     if(host?.record&&!host.record.hasPicture){await startRecord();return;}
     let writes: { capabilityRequired: boolean; control?: boolean };
     const opened=await api<ReviewResponse|PartsSubjectEntry|InterviewSubjectEntry>('/api/review');
+    await waitForActive();
     if('subject' in opened&&opened.subject==='interview'){
       await startRecord(opened);
-      if(ownerStage&&!disposed)bindOwnerStage(opened.sourceHash);
       return;
     }
     const [saved,accessState]=await Promise.all([api<ReviewSession|PartsSubjectSession>('/api/session'),api<{capabilityRequired:boolean;control?:boolean}>('/api/access')]);
-    if('subject' in opened&&opened.subject==='parts'){await startParts(opened,saved as PartsSubjectSession,accessState);return;}
+    await waitForActive();
+    if('subject' in opened&&opened.subject==='parts'){
+      if(managed&&!partsOnly)preparePartsProvider();
+      await startParts(opened,saved as PartsSubjectSession,accessState);return;
+    }
     data=opened as ReviewResponse;session=saved as ReviewSession;writes=accessState;
     if(!host&&data.capabilities.feedback)localCommentSource={publicationId:'local-package:'+data.manifest.id,sourceHash:data.sourceHash};
     const previous=data.manifest?.previousBuild;
     if(previous){
       const base=data.assetsBase==='/assets/'?access.route(data.assetsBase):data.assetsBase;
       previousBuildView=createPreviousBuildView(previous,{el,signal:lifecycle.signal,
-        url:path=>new URL(assetUrl(path,base),location.href).href,
+        url:path=>new URL(assetUrl(path,base),screenUrl.href).href,
         modelFetch:(url,hash)=>stageLoadInputs(url,hash,lifecycle.signal).fetch});
       viewDisposers.push(previousBuildView.dispose,controls.replaceViewSwitch(inspectionViewSwitch(chooseInspectionView,true,true)));
     }
@@ -1859,16 +1921,16 @@ async function start(): Promise<void> {
     actReadOnly = readOnlyReason(access, writes.capabilityRequired, host?.ownerActAccess);
     if(data.capabilities.preRig&&!host?.record){rigInspector.comments.button.disabled=true;rigInspector.act.hidden=true;}
     submittedBaseline=structuredClone(session);
-    text('package-title', data.manifest.title); text('revision', data.manifest.revision); document.title = `${data.manifest.title} · rig review`; text('source-hash', `source ${data.sourceHash.slice(0, 12)}`);
+    text('package-title', data.manifest.title); text('revision', data.manifest.revision); setScreenTitle(`${data.manifest.title} · rig review`); text('source-hash', `source ${data.sourceHash.slice(0, 12)}`);
     select('reference-select').replaceChildren(); for (const reference of data.manifest.references) select('reference-select').append(option(reference.id, `${reference.label} · ${reference.type}`));
     for (const reference of data.manifest.references.filter(item => item.type === 'video')) select('strip-reference').append(option(reference.id, reference.label));
     if (!data.manifest.references.length) { select('reference-select').append(option('', 'No references supplied')); select('reference-select').disabled = true; }
     // Checkpoints and reference fold away when the package supplies neither.
     (el('package-context') as HTMLDetailsElement).open = data.manifest.checkpoints.length > 0 || data.manifest.references.length > 0;
     const sourceFiles = el('source-files'); for (const file of data.manifest.authoring) { const a = document.createElement('a'); a.href = assetUrl(file.path); a.textContent = file.label; a.className = 'source-link'; a.target = '_blank'; a.rel = 'noopener'; sourceFiles.append(a); } if (!data.manifest.authoring.length) sourceFiles.textContent = 'No source files supplied';sourceFiles.parentElement!.hidden=!data.manifest.authoring.length;
-    populateChestBones(); bind(); parts=new PartExplorer(el('workspace-left'),el('selected-part'),previous=>{if(rigDifference){leaveRigDifference();renderLayout();}const part=parts?.value();if(!stageCorrectionRebinding&&(previous?.side!==part?.side||previous?.slot!==part?.slot||previous?.mode!==part?.mode))stageDraftRequestToken++;if(player&&inspectionSourceState==='ready')animationPanel?.capture(player,parts?.frame(toolSide()));else animationPanel?.capture(null,undefined);weightsView?.refresh();redrawOverlay(true);meshEditor?.selectionChanged();if(stageCorrectionPart&&!stageCorrectionRebinding&&(part?.slot??null)!==stageCorrectionPart){stageCorrectionPart=null;document.getElementById('stage-draft-label')?.remove();}animationPanel?.fromParts(part?.slot??null);meshPanel?.select(part?.slot??null);if(host)chestEditor?.sync();else if(part&&!stageCorrectionRebinding)void openStageCorrection({part:part.slot,instrument:'selection'});requirementsPanel?.selectionChanged();renderDropNotices();if(part){viewport.state.activeCamera='rig';if(view==='reference')setView('rig');if(selectedInspector(document)!=='playback')showInspector('rig');renderCameraControls();}if(!viewport.state.cameraRestoring&&(previous?.side!==part?.side||previous?.slot!==part?.slot))cameraAction(()=>fitActiveCamera(part?'rig':availableCamera()));persistence?.save();}); bindAnimationInspection(); updateStripControls(); renderCheckpoints(); renderProposals(); renderProvenance(); updateSavedState(); renderCues(); initReport();
+    populateChestBones(); bind(); parts=new PartExplorer(el('workspace-left'),el('selected-part'),previous=>{if(rigDifference){leaveRigDifference();renderLayout();}const part=parts?.value();if(!stageCorrectionRebinding&&(previous?.side!==part?.side||previous?.slot!==part?.slot||previous?.mode!==part?.mode))stageDraftRequestToken++;if(player&&inspectionSourceState==='ready')animationPanel?.capture(player,parts?.frame(toolSide()));else animationPanel?.capture(null,undefined);weightsView?.refresh();redrawOverlay(true);meshEditor?.selectionChanged();if(stageCorrectionPart&&!stageCorrectionRebinding&&(part?.slot??null)!==stageCorrectionPart){stageCorrectionPart=null;screenDom.getElementById('stage-draft-label')?.remove();}animationPanel?.fromParts(part?.slot??null);meshPanel?.select(part?.slot??null);if(host)chestEditor?.sync();else if(part&&!stageCorrectionRebinding)void openStageCorrection({part:part.slot,instrument:'selection'});requirementsPanel?.selectionChanged();renderDropNotices();if(part){viewport.state.activeCamera='rig';if(view==='reference')setView('rig');if(selectedInspector(screenDom)!=='playback')showInspector('rig');renderCameraControls();}if(!viewport.state.cameraRestoring&&(previous?.side!==part?.side||previous?.slot!==part?.slot))cameraAction(()=>fitActiveCamera(part?'rig':availableCamera()));persistence?.save();}); bindAnimationInspection(); updateStripControls(); renderCheckpoints(); renderProposals(); renderProvenance(); updateSavedState(); renderCues(); initReport();
     if(!host&&!data.capabilities.preRig)renderPendingSubjects([]);
-    const requestedId = new URLSearchParams(location.search).get('checkpoint'),initial=initialReviewSelection(data.manifest,requestedId,data.explicitReference?.id,data.initialAnimation??undefined),first=initial.checkpoint;
+    const requestedId = entryParams.get('checkpoint'),initial=initialReviewSelection(data.manifest,requestedId,data.explicitReference?.id,data.initialAnimation??undefined),first=initial.checkpoint;
     rigInput=data.manifest.model?{state:'pending'}:{state:'absent'};renderLayout();
     // A job rig subject lands in Animate before the model finishes loading (#709).
     if(host)showInspector(data.manifest.model?'playback':'rig',false);
@@ -1884,10 +1946,9 @@ async function start(): Promise<void> {
     else if (host?.ownerActAccess) message('Not submitted',false,true);
     else message(data.manifest.model ? 'Saves locally. The producer receives no feedback.' : 'No rig supplied. Review the available references and checkpoints.');
     frameHandle=requestAnimationFrame(tick);
-    const restored=await setupPersistence();if(localCommentSource)restoreLocalSentRows(session.feedback,'target');setupComments();renderPendingSubjects(host?.pendingSubjects?.()??[]);if(host?.direction)showRecordComments(true);else if(host?.record&&!data.manifest.model)showRecordComments();await loadRebuildStatus();void loadRequirements();renderChest();restoreEnvironment();physicsPanel?.restore();bonesPanel?.restore();cutsPanel?.restore();clothPanel?.restore();idlePanel?.restore();rigFieldsPanel?.restore();meshPanel?.restore();void refreshDensityStrip();renderIdle();if(idlePreviewOnOpen(restored,!!host)&&canRepeatIdle()&&automaticIdlePreview(assets?.animations.map(item=>item.name)??[],animation,first,!!requestedId))void playPreview();
+    const restored=await setupPersistence();await waitForActive();if(localCommentSource)restoreLocalSentRows(session.feedback,'target');setupComments();renderPendingSubjects(host?.pendingSubjects?.()??[]);if(host?.direction)showRecordComments(true);else if(host?.record&&!data.manifest.model)showRecordComments();await loadRebuildStatus();await waitForActive();void loadRequirements();renderChest();restoreEnvironment();physicsPanel?.restore();bonesPanel?.restore();cutsPanel?.restore();clothPanel?.restore();idlePanel?.restore();rigFieldsPanel?.restore();meshPanel?.restore();void refreshDensityStrip();renderIdle();if(idlePreviewOnOpen(restored,!!host)&&canRepeatIdle()&&automaticIdlePreview(assets?.animations.map(item=>item.name)??[],animation,first,!!requestedId))void playPreview();
     // Only an instance that serves agent control is asked for its config: a plain open has no control endpoint (#164).
-    if(!readOnly&&writes.control!==false)controlDispose=connectControl({sourceHash:data.sourceHash,mode:'single',route:access.route,headers:()=>access.headers(),observe:controlState,apply:applyControl,onStatus:value=>text('control-state',value)});
-    bindOwnerStage(data.sourceHash);
+    if(!readOnly&&writes.control!==false)bindScreenControl({sourceHash:data.sourceHash,mode:'single',route:access.route,headers:()=>access.headers(),observe:controlState,apply:applyControl,onStatus:value=>text('control-state',value)});
     if(host){
       if(!player&&video){
         await waitReferenceMetadata(video,lifecycle.signal);
@@ -1896,7 +1957,7 @@ async function start(): Promise<void> {
         if(!video.seeking&&video.readyState>=2&&video.currentTime===time)setReferenceInput({state:'loaded'});
       }
       if(!player&&(data.manifest.model||referenceInput.state!=='loaded'))throw new Error('JOB_VISUAL_UNAVAILABLE');
-      await restorePublicationNavigation();document.body.dataset.ready='true';
+      await restorePublicationNavigation();markScreenReady();
       const screen:JobRigMeshScreen={recordForms:renderRecordForms,pendingSubjects:renderPendingSubjects,progress:setJobProgress,message:(value,error,diagnostic)=>message(value,error,false,diagnostic),syncActRow:syncJobActRow,...host.record?{}:{incompatible:()=>navigationMissing,navigation:()=>({subject:'rig' as const,bookmark:navigationBookmark()})},suspend:suspendScreen,resume:resumeScreen,dispose:disposeScreen,
         hasMeshEdits:()=>!!meshEditor?.hasJobEdits(),meshEdits:async()=>meshEditor?.jobEdits()??null,chestLandmarks:()=>chestEditor?.jobEdits()??null};
       hostAttached=true;host.attach(screen);showInspector(data.manifest.model?'playback':'rig',false);host.displayed();
@@ -1915,18 +1976,20 @@ async function startParts(opened:PartsSubjectEntry,saved:PartsSubjectSession,wri
  if(!partsOnly)throw new Error('PARTS_SUBJECT_ENTRY_REQUIRED');
  readOnly=host?.record?tr('JOB_REVIEW_READ_ONLY'):readOnlyReason(access,writes.capabilityRequired);
  actReadOnly=readOnlyReason(access,writes.capabilityRequired,host?.ownerActAccess);
- text('package-title',subject.title);text('revision','Parts package, before rigging');text('source-hash',`source ${subject.sourceHash.slice(0,12)}`);document.title=subject.title;
+ text('package-title',subject.title);text('revision','Parts package, before rigging');text('source-hash',`source ${subject.sourceHash.slice(0,12)}`);setScreenTitle(subject.title);
  bindWorkspace();bindInspector(true);
  const base=host?'/api/stage-parts':'/api/parts';
  const request=async(path:string,init?:RequestInit)=>{
-  const response=await fetch(access.route(path),{...init,headers:access.headers(init?.headers)});
+  const signal=managed?(init?.signal?AbortSignal.any([init.signal,lifecycle.signal]):lifecycle.signal):init?.signal;
+  const response=await fetch(access.route(path),{...init,headers:access.headers(init?.headers),signal});
+  if(managed)await waitForActive();
   if(!response.ok){const body=await response.json();throw new Error(typeof body.error==='string'?body.error:body.error?.code??'PARTS_PAINT_FAILED');}return response;
  };
  const showCommentCount=()=>setSourceText(rigInspector.comments.button,`Comments (${issues.length+(generalRows?.length??0)})`);
  const changed=()=>{if(/^The source changed, so /.test(draftStatus??''))draftStatus=null;dirty=true;text('dirty','Unsubmitted changes');el('dirty').classList.add('dirty');parts?.refreshImages();rigInspector.actBar.setSaveState({kind:'unsaved',text:'Unsubmitted changes'});renderDraftState();showCommentCount();return persistence?.save();};
  text('rig-empty','Loading package…');
  if(generalRows||host?.record)restoreRecordComments();
- partsSubject=bindPartsSubject({data:subject,canvas:partsCanvas,referenceCanvas:partsReference,viewport,el,toolbar:primaryToolbar,commentsHost:el('comments-list-host'),openComments:openReview,hasPicture:()=>!activeInterviewImages,issues,
+ partsSubject=bindPartsSubject({root:inputRoot,active:isActive,data:subject,canvas:partsCanvas,referenceCanvas:partsReference,viewport,el,toolbar:primaryToolbar,commentsHost:el('comments-list-host'),openComments:openReview,hasPicture:()=>!activeInterviewImages,issues,
   ...(host?.record?{recordComments}:notes?{generalComments:notes,submitting:()=>saving}:{}),
   request,base,paintingPath:host?'/review-painting':'/api/parts/painting',mesh:()=>layers.mesh,restoreMesh:on=>{layers.mesh=on;input('layer-mesh').checked=on;},images:()=>layers.images,
   changed:()=>{if(host?.record){recordCommentsChanged();return;}if(generalRows)persistRecordComments();return changed();},
@@ -1936,17 +1999,17 @@ async function startParts(opened:PartsSubjectEntry,saved:PartsSubjectSession,wri
  parts.registerImages({thumbnail:(icon,item,glyph)=>thumbnails.showOriginal(icon,item,()=>partsSubject!.image(item.index),glyph),items:subject.items,selected:partsSubject.selected,solo:partsSubject.solo,visible:partsSubject.visible,select:partsSubject.select,isolate:partsSubject.isolate,show:partsSubject.show});
  const unavailable='PARTS_RIG_UNAVAILABLE: this parts subject has no compiled rig.';
  for(const node of el('proposal-panel').children)if(node.id!=='comments-list-host')(node as HTMLElement).hidden=true;
- for(const control of document.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLButtonElement>('#proposal-panel input,#proposal-panel select,#proposal-panel button,#strip-panel input,#strip-panel select,#strip-panel button'))if(!control.closest('#comments-list-host')){control.disabled=true;setSourceAttribute(control,'title',unavailable);}
+ for(const control of screenDom.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLButtonElement>('#proposal-panel input,#proposal-panel select,#proposal-panel button,#strip-panel input,#strip-panel select,#strip-panel button'))if(!control.closest('#comments-list-host')){control.disabled=true;setSourceAttribute(control,'title',unavailable);}
  el('checkpoint-detail').hidden=true;
  el('strip-panel').hidden=true;
  const renderPartsProvenance=()=>{text('provenance-version','Parts package, before rigging');el('provenance-rig').textContent=t('Not supplied');el('provenance-motion').hidden=true;el('provenance-motion-missing').hidden=false;text('provenance-motion','');};
- renderPartsProvenance();viewDisposers.push(onLanguageChange(renderPartsProvenance));
+ renderPartsProvenance();viewDisposers.push(onScreenLanguage(renderPartsProvenance));
  text('provenance-full',JSON.stringify({subject:'parts',sourceHash:subject.sourceHash,painting:subject.painting,images:subject.items.map(({name,imageHash})=>({name,imageHash}))},null,2));
- text('source-files',`source ${subject.sourceHash}`);const provenanceHint=document.querySelector<HTMLElement>('.provenance>.hint');if(provenanceHint)setSourceText(provenanceHint,'Source files remain unchanged.');
- for(const tab of document.querySelectorAll<HTMLButtonElement>('[data-block-target]'))if(!['selected-part','feedback'].includes(tab.dataset.blockTarget??'')){tab.disabled=true;setSourceAttribute(tab,'title',unavailable);}
- for(const tool of document.querySelectorAll<HTMLButtonElement>('[data-workspace-view-tools] button')){tool.hidden=false;tool.disabled=true;setSourceAttribute(tool,'title',unavailable);}
+ text('source-files',`source ${subject.sourceHash}`);const provenanceHint=screenDom.querySelector<HTMLElement>('.provenance>.hint');if(provenanceHint)setSourceText(provenanceHint,'Source files remain unchanged.');
+ for(const tab of screenDom.querySelectorAll<HTMLButtonElement>('[data-block-target]'))if(!['selected-part','feedback'].includes(tab.dataset.blockTarget??'')){tab.disabled=true;setSourceAttribute(tab,'title',unavailable);}
+ for(const tool of screenDom.querySelectorAll<HTMLButtonElement>('[data-workspace-view-tools] button')){tool.hidden=false;tool.disabled=true;setSourceAttribute(tool,'title',unavailable);}
  input('layer-images').disabled=false;input('layer-mesh').disabled=!subject.items.some(item=>item.mesh);input('layer-bones').disabled=true;
- describeLayerToggles(document,unavailable);
+ describeLayerToggles(screenDom,unavailable);
  for(const [id,key]of [['layer-images','images'],['layer-mesh','mesh']]as const)input(id).onchange=()=>{layers[key]=input(id).checked;partsSubject?.redraw();};
  const overlay=panelMake('input',{id:'parts-overlay',type:'checkbox',disabled:!subject.painting}),opacity=panelMake('input',{id:'parts-opacity',type:'range',min:'0',max:'1',step:'0.001',value:'0.5',disabled:!subject.painting});
  const overlayLabel=panelMake('label',{},overlay,tr('Overlay')),opacityLabel=panelMake('label',{},tr('Part opacity'),opacity);
@@ -1963,7 +2026,7 @@ async function startParts(opened:PartsSubjectEntry,saved:PartsSubjectSession,wri
    paintingOption.textContent=t('Original painting');
    previousOption.textContent=t('Previous draft · {0}',[previousDraft.id]);
   };
-  localizeOptions();viewDisposers.push(onLanguageChange(localizeOptions));
+  localizeOptions();viewDisposers.push(onScreenLanguage(localizeOptions));
   operand.onchange=()=>{
    const bound=partsSubject;
    if(!bound||label.hidden)return;
@@ -1978,17 +2041,17 @@ async function startParts(opened:PartsSubjectEntry,saved:PartsSubjectSession,wri
  const reference=select('reference-select');reference.replaceChildren(option('',subject.painting?'Original painting':'No references supplied'));reference.disabled=true;
  el('package-context').removeAttribute('open');el('reference-empty').hidden=!!subject.painting;el('rig-overlay').hidden=true;
  const state=rigInspector.actBar;state.setSaveState({kind:actReadOnly?'read-only':'unsaved',text:actReadOnly??'Not submitted'});
- viewDisposers.push(viewport.bindControls(unitScaleMessage),viewport.bindNavigation(undefined,()=>!el('stage-layout').getAttribute('aria-busy')?.includes('true')),bindLayerShortcuts(document));
+ viewDisposers.push(viewport.bindControls(unitScaleMessage),viewport.bindNavigation(undefined,()=>isActive()&&!el('stage-layout').getAttribute('aria-busy')?.includes('true')),bindLayerShortcuts(shortcutDom));
  const resize=viewport.observeResize();viewDisposers.push(()=>resize.disconnect());
  if(!host)renderPendingSubjects([]);
- viewport.requestFit();await partsSubject.ready();text('dirty','Not submitted');message(actReadOnly??(host?.ownerActAccess?'Not submitted':'Parts ready. Source files remain unchanged.'),false,!!host?.ownerActAccess&&!actReadOnly);referenceInput=subject.painting?{state:'loaded'}:{state:'absent'};renderLayout();
+ viewport.requestFit();await partsSubject.ready();await waitForActive();text('dirty','Not submitted');message(actReadOnly??(host?.ownerActAccess?'Not submitted':'Parts ready. Source files remain unchanged.'),false,!!host?.ownerActAccess&&!actReadOnly);referenceInput=subject.painting?{state:'loaded'}:{state:'absent'};renderLayout();
  setupPartsPersistence=async()=>{
   if(host?.record)return;
   const binding:InspectionBinding={mode:'single',sourceHash:subject.sourceHash,rigs:[null]};
   const legacyPartsScope='parts:'+access.key+':'+access.base+':'+subject.sourceHash;
   const partsDraftScope=host?.verdictComments?.jobId&&host?.verdictComments?.draftId?host.verdictComments.jobId+':'+host.verdictComments.draftId:access.key+':'+access.base;
   const partsScope='parts:'+partsDraftScope+':'+subject.sourceHash;
-  const connection=await connectInspectionPersistence({scope:partsScope,legacyScopes:partsScope!==legacyPartsScope?[legacyPartsScope]:[],binding,baseline:partsBaseline,session:()=>({subject:'parts' as const,issues}),reviewDirty:()=>dirty,
+  const connection=await connectInspectionPersistence({...persistenceOptions,scope:partsScope,legacyScopes:partsScope!==legacyPartsScope?[legacyPartsScope]:[],binding,baseline:partsBaseline,session:()=>({subject:'parts' as const,issues}),reviewDirty:()=>dirty,
    recover:value=>{try{if(!value||typeof value!=='object')return null;const row=value as PartsSubjectSession;if(row.subject!=='parts'||!Array.isArray(row.issues)||row.issues.length>1000||Object.keys(row).some(key=>!['subject','issues'].includes(key)))return null;const items=new Map(subject.items.map(item=>[item.name,{...item,imageHash:item.imageHash!}]));const restored=row.issues.map(issue=>{const parsed=parsePartsIssue(issue,false,true,false);assertPartsIssueBinding(parsed,items,subject.sourceHash);return parsed;});if(new Set(restored.map(issue=>issue.id)).size!==restored.length)return null;return {subject:'parts' as const,issues:restored};}catch{return null;}},
    restoreSession:(value,isDirty)=>{issues.splice(0,issues.length,...value.issues);dirty=isDirty;partsSubject?.refreshComments();showCommentCount();text('dirty',isDirty?'Unsubmitted changes':'Submitted');el('dirty').classList.toggle('dirty',isDirty);state.setSaveState({kind:isDirty?'unsaved':'saved',text:isDirty?'Unsubmitted changes':'Submitted'});},
    bookmark:()=>({schema:'rig-review-inspection/1',binding,animation:null,time:null,theme:appearance?.get()??'system',layers:{images:layers.images,meshes:layers.mesh,bones:false},view:{schema:'rig-review-view/1',cameras:{rig:null,a:null,b:null,reference:null}},selection:{}}),
@@ -2003,8 +2066,7 @@ async function startParts(opened:PartsSubjectEntry,saved:PartsSubjectSession,wri
  renderPendingSubjects(host?.pendingSubjects?.()??[]);
  if(host){await restorePublicationNavigation();hostAttached=true;host.attach({recordForms:renderRecordForms,message:(value,error,diagnostic)=>message(value,error,false,diagnostic),syncActRow:syncJobActRow,pendingSubjects:renderPendingSubjects,progress:setJobProgress,...host.record?{}:{incompatible:()=>navigationMissing,navigation:()=>({subject:'parts' as const,part:partsSubject!.selected(),solo:partsSubject!.solo(),view,camera:numericView()})},suspend:suspendScreen,resume:resumeScreen,dispose:disposeScreen});host.displayed();}
 
- if(ownerStage)bindOwnerStage(subject.sourceHash);
- document.body.dataset.ready='true';
+ markScreenReady();
 }
 /** Use the existing Comments-only presentation for subjects without rig capabilities. */
 function showRecordComments(preserveInspector=false):void {
@@ -2039,12 +2101,12 @@ async function startRecord(interview?:InterviewSubjectEntry):Promise<void> {
  parts=new PartExplorer(el('workspace-left'),el('selected-part'),()=>{},()=>{});text('checkpoints','No checkpoints supplied.');text('dirty','Not submitted');if(interview)message(unavailable);else message(actReadOnly??(host?.record?.questionPicture||host?.record?.planPicture?'':unavailable));
  text('package-title',interview?.label??host!.record!.label);text('revision','');text('source-hash',`source ${(interview?.sourceHash??host!.record!.sourceHash).slice(0,12)}`);
  el('rig-pane').hidden=false;el('rig-empty').hidden=false;text('rig-empty',unavailable);
- for(const region of document.querySelectorAll('.inspector,.workspace-secondary-toolbar'))for(const control of region.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|HTMLButtonElement>('input,select,textarea,button')){
+ for(const region of screenDom.querySelectorAll('.inspector,.workspace-secondary-toolbar'))for(const control of region.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|HTMLButtonElement>('input,select,textarea,button')){
   if(control===rigInspector.collapse||(!interview&&control===rigInspector.comments.button))continue;
   control.disabled=true;control.removeAttribute('title');
   const toggleLabel=control.closest('label.layer-toggle');if(toggleLabel)toggleLabel.removeAttribute('title');
   if(!control.hasAttribute('aria-label')&&!control.hasAttribute('aria-labelledby')&&control.getAttribute('aria-hidden')!=='true'){
-   const wrappingLabel=control.closest('label'),explicitLabel=control.id?document.querySelector<HTMLLabelElement>(`label[for="${control.id}"]`):null;
+   const wrappingLabel=control.closest('label'),explicitLabel=control.id?screenDom.querySelector<HTMLLabelElement>(`label[for="${control.id}"]`):null;
    const labelNode=control instanceof HTMLButtonElement?(control.childElementCount?control.childNodes[0]??null:control):wrappingLabel?(wrappingLabel.querySelector('span')??[...wrappingLabel.childNodes].find(node=>node.nodeType===3&&node.nodeValue?.trim())??null):explicitLabel;
    const labelText=sourceTextContent(labelNode).trim();
    if(labelText)setSourceAttribute(control,'aria-label',labelText);
@@ -2060,7 +2122,7 @@ async function startRecord(interview?:InterviewSubjectEntry):Promise<void> {
  const resize=viewport.observeResize();viewDisposers.push(()=>resize.disconnect());
  await workspace?.settle();if(disposed)return;
  if(host?.unavailable){message(t('job.refusal.'+host.unavailable),true,false,host.unavailable);}
- document.body.dataset.ready='true';
+ markScreenReady();
  if(!interview){host!.attach({recordForms:renderRecordForms,pendingSubjects:renderPendingSubjects,progress:setJobProgress,message:(value,error,diagnostic)=>message(value,error,false,diagnostic),syncActRow:syncJobActRow,suspend:suspendScreen,resume:resumeScreen,dispose:disposeScreen});host!.displayed();}
 }
 /** #1041 B: checkpoint, signoff and plan-approval forms are retired (#1227, #1229, #1230); record comments stay in Comments. */
@@ -2548,12 +2610,40 @@ async function restorePublicationNavigation():Promise<void> {
 function suspendScreen():void {
  if(suspended||disposed)return;
  stopProgressTimer();
- if(!partsOnly&&(!host?.record||host.record.hasPicture))pause();
- persistence?.dispose();persistence=null;suspended=true;cancelAnimationFrame(frameHandle);
+ if(managed)viewport.holdGeometry();
+ hiddenControlPlayback=false;
+ if(!controlWork&&!partsOnly&&(!host?.record||host.record.hasPicture)){
+  if(managed&&paired)pairTransport?.suspend();else pause();
+ }
+ if(managed){
+  persistence?.suspend();comments?.suspend();partsSubject?.suspendComments();turnPad?.suspend();
+  resumeGate=new Promise(resolve=>{releaseResume=resolve;});
+  if(editorWindow.rigReviewEditor===publicEditor)delete editorWindow.rigReviewEditor;
+  suspendedPreview=false;pairGesture=null;++activation;
+  screenRoot.inert=true;
+ }else{persistence?.dispose();persistence=null;}
+ suspended=true;cancelAnimationFrame(frameHandle);
 }
 async function resumeScreen():Promise<void> {
- if(disposed)return;
- (window as unknown as {rigReviewEditor:unknown}).rigReviewEditor=publicEditor;
+ if(disposed||!suspended)return;
+ if(managed){
+  const generation=++activation;
+  suspended=false;screenRoot.inert=false;editorWindow.rigReviewEditor=publicEditor;
+  releaseResume?.();releaseResume=undefined;resumeGate=undefined;
+  if(!screenStarted){if(paired)await pairTransport?.resume();return;}
+  await workspace?.settle();
+  if(!isActive()||activation!==generation)return;
+  setLanguageOnScreen();
+  appearance?.set(appearance.get());
+  fitCamera();turnPad?.resume();comments?.resume();partsSubject?.resumeComments();
+  if(paired)await pairTransport?.resume();
+  if(!isActive()||activation!==generation)return;
+  persistence?.resume();
+  hiddenControlPlayback=false;
+  if(!partsOnly&&!paired){cancelAnimationFrame(frameHandle);frameHandle=requestAnimationFrame(tick);}
+  return;
+ }
+ editorWindow.rigReviewEditor=publicEditor;
  const wasInert=screenRoot.inert;let ready=false;screenRoot.inert=true;document.body.removeAttribute('data-ready');
  try{
   await workspace?.settle();
@@ -2562,10 +2652,11 @@ async function resumeScreen():Promise<void> {
   else if(!host?.record||host.record.hasPicture)await setupPersistence(true);
   suspended=false;if(jobProgress)renderAskHeadline();
   if(!partsOnly&&(!host?.record||host.record.hasPicture))frameHandle=requestAnimationFrame(tick);ready=true;
- }finally{screenRoot.inert=ready?wasInert:true;if(ready&&!disposed)document.body.dataset.ready='true';}
+ }finally{screenRoot.inert=ready?wasInert:true;if(ready&&!disposed)markScreenReady();}
 }
 function disposeScreen():void {checkpointPair?.release();releaseInterview?.();releaseInterview=null;
- if(disposed)return;suspendScreen();disposed=true;lifecycle.abort();
+ if(disposed)return;suspendScreen();disposed=true;lifecycle.abort();releaseResume?.();releaseResume=undefined;
+ persistence?.dispose();persistence=null;disconnectLive?.();
  comments?.dispose();partsSubject?.dispose();turnPad?.dispose();inspectorBlocks?.dispose();inspectorTabs?.dispose();
  workspace?.dispose();controlDispose?.();appearance?.dispose();rigInspector.actBar.dispose();shell.dispose();
  viewDisposers.forEach(dispose=>dispose());handoffRefresh.cancel();
@@ -2573,6 +2664,7 @@ function disposeScreen():void {checkpointPair?.release();releaseInterview?.();re
   for(const side of ['a','b'] as const){releasePairThumbnails(side);pairOverlays[side]?.dispose();pairPlayers[side]?.dispose();pairAssets[side]?.dispose();}
   parts=null;
  }else{overlays?.dispose();player?.dispose();assets?.dispose();}
+ if(managed){video?.removeAttribute('src');video?.load();}
 }
 window.addEventListener('pagehide',disposeScreen,{once:true,signal:lifecycle.signal});
 /** Old feedback bookmarks keep their inspection mode; only an explicit reveal opens the act. */
@@ -2581,8 +2673,8 @@ function bindInspector(partsSubject=false):void {
  inspectorTabs?.dispose();
  rigInspector.row.reveal=()=>workspace?.revealInspector();
  inspectorTabs=bindInspectorTabs(()=>{const mode=inspectorTabs?.state();if(mode)inspectorBlocks?.activate(mode);if(!paired&&!checkpointPair)syncQuestionImage();workspace?.afterTab();renderLayout();if(paired)refreshPairMode();},()=>workspace?.beforeTab(),rigInspector.row);
- viewDisposers.push(bindHeaderModeAvailability(partsSubject?{model:false,parts:true}:{model:!!data.manifest.model,preRig:data.capabilities.preRig,parts:!!host?.record&&!data.manifest.model}));
- for(const mode of document.querySelectorAll<HTMLButtonElement>('[data-mode]'))if(mode.dataset.mode==='rig'||mode.dataset.mode==='playback'||paired&&mode.dataset.mode==='compare')mode.onclick=()=>{
+ viewDisposers.push(bindHeaderModeAvailability({root:screenDom,...partsSubject?{model:false,parts:true}:{model:!!data.manifest.model,preRig:data.capabilities.preRig,parts:!!host?.record&&!data.manifest.model}}));
+ for(const mode of screenDom.querySelectorAll<HTMLButtonElement>('[data-mode]'))if(mode.dataset.mode==='rig'||mode.dataset.mode==='playback'||paired&&mode.dataset.mode==='compare')mode.onclick=()=>{
   if(checkpointPair?.replayFor!==undefined)void syncCheckpointPair(false);
   showInspector(mode.dataset.mode!);
  };
@@ -2592,7 +2684,7 @@ function openReview():void {if(paired)void pairTransport?.pause(true).catch(erro
 /** #1242 owner ruling 11-25: the person is commenting: at least one comment, pinned or general, or the toolbar's
  * Comment pressed. On rig, direction and parts the right panel opens only then and otherwise leaves the stage wide. */
 function commenting():boolean {
-  return !!communicationPanel.querySelector('.stage-comment-item[data-comment-id]')||document.getElementById('stage-comment')?.getAttribute('aria-pressed')==='true';
+  return !!communicationPanel.querySelector('.stage-comment-item[data-comment-id]')||screenDom.getElementById('stage-comment')?.getAttribute('aria-pressed')==='true';
 }
 /** Something to communicate: a displayed record publication (#1228: its Comments and source stay open without an ask),
  * a pending question or record form, or the person commenting. */
@@ -2612,6 +2704,7 @@ function rigProject(authored=currentAuthoredProjection()){
  const root=el('rig-root');return (x:number,y:number)=>({x:parseFloat(root.style.left||'0')+x*viewport.state.rigScale,y:parseFloat(root.style.top||'0')-y*viewport.state.rigScale});
 }
 function redrawOverlay(fresh:boolean):void {
+ if(managed&&!mayRender())return;
  if(switchingSide)return;
  // Fit and editor notifications inside drawRig are followed by its fresh capture.
  if(rigDifference||!fresh&&inDrawRig)return;
@@ -2640,16 +2733,19 @@ function syncPlayerLoop():void {
 function canRepeatIdle():boolean{if(paired)return pairData?.animation==='idle'&&!!pairTransport?.end&&input('idle-repeat').checked;const track=selectedSceneCamera();if(track)return track.loop;const direction=activeScene();if(direction)return direction.take.loop;if(data?.direction?.candidateClip===animation)return data.direction.take.loop;return !!player&&!!assets?.animations.some(clip=>clip.name===animation)&&!axisInspection&&input('idle-repeat').checked&&duration>0;}
 function renderIdle():void {text('idle-state',canRepeatIdle()?animation&&animation!=='idle'?`${data.manifest?.animations?.find(a=>a.id===animation)?.label??animation} · repeating`:'Actual idle · repeat enabled':animation==='idle'?'Idle repeat paused':'Non-idle inspection · no automatic playback');}
 async function playPreview():Promise<void> {
- if(pairTransport){await pairTransport.play().catch(error=>message(errorText(error),true));return;}
- if((!player&&!video&&!sequence)||duration<=0)return;
+ if(pairTransport){if(mayRender()&&(!document.hidden||controlWork))await pairTransport.play().catch(error=>message(errorText(error),true));return;}
+ if(!mayRender()||document.hidden&&!controlWork||(!player&&!video&&!sequence)||duration<=0)return;
  const intent=++playbackIntent;desiredPlay=true;idleHeld=false;syncPlayerLoop();if(time>=duration)seek(0,{kind:'replay'});
  if(video&&referenceInput.state==='loaded'&&!previousBuildView?.active()){try{await video.play();}catch(error){pause();message(`Playback is paused: ${errorText(error)}. Use Play to retry.`,true);return;}}
- if(intent!==playbackIntent||!desiredPlay){if(!desiredPlay)video?.pause();return;}playing=true;lastFrame=0;player?.hold(false);player?.resume();button('play').textContent='Ⅱ';button('play').setAttribute('aria-label','Pause');
+ if(!mayRender()||intent!==playbackIntent||!desiredPlay){if(!desiredPlay)video?.pause();return;}playing=true;lastFrame=0;player?.hold(false);player?.resume();button('play').textContent='Ⅱ';button('play').setAttribute('aria-label','Pause');
 }
 function localDraft():boolean{return !!comments?.draft()||dirty;}
 function controlState():ControlInspection {
- const box=assets?.stage??player?.bounds(),center=viewport.paneFrame('rig')?.center??(box?{x:box.x+box.width/2,y:box.y+box.height/2}:null);
- return {part:parts?.value()??null,partGeneration:parts?.observation()?.generation??null,view:numericView(),theme:appearance?.get()??'system',layout:'auto',effectiveLayout:el('stage-layout').dataset.orientation==='vertical'?'column':'row',cameras:{rig:{zoom:player?viewport.state.zoom:1,pan:{x:center&&viewport.state.cameraCenter?(center.x-viewport.state.cameraCenter.x)*viewport.state.rigScale:0,y:center&&viewport.state.cameraCenter?(viewport.state.cameraCenter.y-center.y)*viewport.state.rigScale:0}},reference:{zoom:referenceSize?viewport.state.referenceZoom:1,pan:{x:referenceSize&&viewport.state.referenceCenter?(referenceSize.width/2-viewport.state.referenceCenter.x)*viewport.state.referenceScale:0,y:referenceSize&&viewport.state.referenceCenter?(referenceSize.height/2-viewport.state.referenceCenter.y)*viewport.state.referenceScale:0}}},animation:animation||null,time,playing,loop:canRepeatIdle()?'idle':'off',layers:{images:!!player&&layers.images,meshes:!!player&&layers.mesh,bones:!!player&&layers.bones},ready:!!data,seeking:seekingControl||!!video?.seeking||!!persistence?.restoring(),dirty:localDraft(),busy:saving||stripBusy||!!persistence?.restoring(),feedbackEligible:!persistence?.restoring(),comparison:controlComparison(layoutEligibility()),capabilities:{camera:!!player,referenceCamera:!!referenceSize,animation:!!player,time:duration>0,playback:duration>0,layers:{images:!!player,meshes:!!player,bones:!!player}}};
+ const rigFrame=viewport.paneFrame('rig'),referenceFrame=viewport.paneFrame('reference');
+ const rigScale=managed&&suspended&&rigFrame?rigFrame.baseScale*viewport.state.zoom:viewport.state.rigScale;
+ const referenceScale=managed&&suspended&&referenceFrame?referenceFrame.baseScale*viewport.state.referenceZoom:viewport.state.referenceScale;
+ const box=assets?.stage??player?.bounds(),center=rigFrame?.center??(box?{x:box.x+box.width/2,y:box.y+box.height/2}:null);
+ return {part:parts?.value()??null,partGeneration:parts?.observation()?.generation??null,view:numericView(),theme:appearance?.get()??'system',layout:'auto',effectiveLayout:el('stage-layout').dataset.orientation==='vertical'?'column':'row',cameras:{rig:{zoom:player?viewport.state.zoom:1,pan:{x:center&&viewport.state.cameraCenter?(center.x-viewport.state.cameraCenter.x)*rigScale:0,y:center&&viewport.state.cameraCenter?(viewport.state.cameraCenter.y-center.y)*rigScale:0}},reference:{zoom:referenceSize?viewport.state.referenceZoom:1,pan:{x:referenceSize&&viewport.state.referenceCenter?(referenceSize.width/2-viewport.state.referenceCenter.x)*referenceScale:0,y:referenceSize&&viewport.state.referenceCenter?(referenceSize.height/2-viewport.state.referenceCenter.y)*referenceScale:0}}},animation:animation||null,time,playing,loop:canRepeatIdle()?'idle':'off',layers:{images:!!player&&layers.images,meshes:!!player&&layers.mesh,bones:!!player&&layers.bones},ready:!!data,seeking:seekingControl||!!video?.seeking||!!persistence?.restoring(),dirty:localDraft(),busy:saving||stripBusy||!!persistence?.restoring(),feedbackEligible:!persistence?.restoring(),comparison:controlComparison(layoutEligibility()),capabilities:{camera:!!player,referenceCamera:!!referenceSize,animation:!!player,time:duration>0,playback:duration>0,layers:{images:!!player,meshes:!!player,bones:!!player}}};
 }
 async function applyControl(command:ControlCommand,signal:AbortSignal):Promise<void> {
  if(dispatchSharedControl(command,signal,()=>localDraft()||saving||stripBusy,!!player))return;
@@ -2659,7 +2755,14 @@ async function applyControl(command:ControlCommand,signal:AbortSignal):Promise<v
   if(command.type==='fit')fitActiveCamera(target);else updateCamera(target,{zoom:command.zoom,pan:{x:command.pan.x/frame.width,y:command.pan.y/frame.height}});return;
  }
  if(command.type==='animation'){if(!assets?.animations.some(a=>a.name===command.name))throw new Error('CONTROL_ANIMATION_UNAVAILABLE');chooseAnimation(command.name);return;}
- if(command.type==='playback'){if(command.value==='pause')pause();else{await playPreview();if(!playing)throw new Error('CONTROL_PLAYBACK_REFUSED');}return;}
+ if(command.type==='playback'){
+  if(command.value==='pause'){hiddenControlPlayback=false;pause();}
+  else{
+   await playPreview();if(!playing)throw new Error('CONTROL_PLAYBACK_REFUSED');
+   if(!isActive()&&managed){hiddenControlPlayback=true;cancelAnimationFrame(frameHandle);frameHandle=requestAnimationFrame(tick);}
+  }
+  return;
+ }
  if(command.type==='time'){
   if(!Number.isFinite(command.seconds)||command.seconds<0||command.seconds>duration)throw new Error('CONTROL_TIME_OUTSIDE_DOMAIN');
   pause();seekingControl=true;try{await inspectControlTime(command.seconds,signal,false,!previousBuildView?.active(),authoredControlSeek());}finally{seekingControl=false;}
@@ -2715,7 +2818,7 @@ function numericView():ControlView {
 }
 function inspectionBinding():InspectionBinding{return {mode:'single',sourceHash:data?.sourceHash??host!.record!.sourceHash,rigs:[data?.reviewedSource.rig?.sha256??null]};}
 // Persist the displayed inspection clock; the runtime clock accumulates across idle loops for physics.
-function inspectionBookmark():InspectionBookmark {if(rigDifference)return structuredClone(rigDifference.bookmark);const turn=turnPad?.snapshot(),turnSelection=turn?{turn}:{};return {schema:'rig-review-inspection/1',binding:inspectionBinding(),animation:animation||null,time:heldSceneCamera()?.frame.authoredSeconds??time,theme:appearance?.get()??'system',layers:{images:layers.images,meshes:layers.mesh,bones:layers.bones},view:numericView(),selection:{...turnSelection,part:parts?.value()??null,view:view==='reference'&&previousBuildView?.active()?'rig':view,checkpoint:checkpoint?.id??null,reference:select('reference-select').value||null,person:selectedPerson||null,inspector:document.querySelector<HTMLElement>('[data-mode][aria-pressed="true"]')?.dataset.mode??selectedInspector()??'rig',partSet:select('part-set').disabled?null:select('part-set').value,axis:axisInspection?{id:select('axis-select').value,value:Number(input('axis-value').value)}:null}};}
+function inspectionBookmark():InspectionBookmark {if(rigDifference)return structuredClone(rigDifference.bookmark);const turn=turnPad?.snapshot(),turnSelection=turn?{turn}:{};return {schema:'rig-review-inspection/1',binding:inspectionBinding(),animation:animation||null,time:heldSceneCamera()?.frame.authoredSeconds??time,theme:appearance?.get()??'system',layers:{images:layers.images,meshes:layers.mesh,bones:layers.bones},view:numericView(),selection:{...turnSelection,part:parts?.value()??null,view:view==='reference'&&previousBuildView?.active()?'rig':view,checkpoint:checkpoint?.id??null,reference:select('reference-select').value||null,person:selectedPerson||null,inspector:screenDom.querySelector<HTMLElement>('[data-mode][aria-pressed="true"]')?.dataset.mode??selectedInspector(screenDom)??'rig',partSet:select('part-set').disabled?null:select('part-set').value,axis:axisInspection?{id:select('axis-select').value,value:Number(input('axis-value').value)}:null}};}
 async function restoreInspection(bookmark:InspectionBookmark,signal:AbortSignal,preserveSeconds=false,keepCamera=true,feedback?:Feedback):Promise<void> {
  const pictureHost=feedback&&(host?.checkpointPairs||host?.record);
  if(pictureHost){
@@ -2725,7 +2828,7 @@ async function restoreInspection(bookmark:InspectionBookmark,signal:AbortSignal,
  await restoreTransaction(async()=>{
   if(!pictureHost)await prepareInspection(bookmark,signal);
   if(pictureHost||checkpointPair?.replayFor!==undefined)checkpointPair?.release();
- },()=>({bookmark:inspectionBookmark(),inputs:captureInputs()}),()=>applyInspection(bookmark,signal,preserveSeconds,keepCamera),async previous=>{await applyInspection(previous.bookmark,new AbortController().signal);restoreInputs(previous.inputs);});
+ },()=>({bookmark:inspectionBookmark(),inputs:captureInputs(inputRoot)}),()=>applyInspection(bookmark,signal,preserveSeconds,keepCamera),async previous=>{await applyInspection(previous.bookmark,new AbortController().signal);restoreInputs(previous.inputs,undefined,inputRoot);});
 }
 const navigationBookmark=()=>checkpointPair?structuredClone(checkpointPair.bookmark):inspectionBookmark();
 /** Read the SELECTED reference without replacing the currently inspected DOM/player. */
@@ -2846,7 +2949,7 @@ let inspectionOpening=false;
 async function setupPersistence(keepCameraOnResume=false):Promise<boolean> {
  let restoredChestFormPart:string|null=null;
  inspectionOpening=true;try{
- persistence=await connectInspectionPersistence({scope:'single:'+data.manifest.id+':'+data.sourceHash,binding:inspectionBinding(),baseline:submittedBaseline!,session:()=>session,reviewDirty:()=>dirty,restoreSession:(value,isDirty)=>{session=value;dirty=isDirty;renderProposals();renderCheckpoint();renderCheckpoints();renderProvenance();updateSavedState();},bookmark:navigationBookmark,restoreBookmark:(b,s)=>restoreInspection(b,s,session.feedback.some(f=>isTimeOnlyFeedback(f)&&JSON.stringify((f.context as any).comment.bookmark)===JSON.stringify(b)),keepCameraOnResume||bookmarkCameraKept(inspectionOpening,!!host)),
+ persistence=await connectInspectionPersistence({...persistenceOptions,scope:'single:'+data.manifest.id+':'+data.sourceHash,binding:inspectionBinding(),baseline:submittedBaseline!,session:()=>session,reviewDirty:()=>dirty,restoreSession:(value,isDirty)=>{session=value;dirty=isDirty;renderProposals();renderCheckpoint();renderCheckpoints();renderProvenance();updateSavedState();},bookmark:navigationBookmark,restoreBookmark:(b,s)=>restoreInspection(b,s,session.feedback.some(f=>isTimeOnlyFeedback(f)&&JSON.stringify((f.context as any).comment.bookmark)===JSON.stringify(b)),keepCameraOnResume||bookmarkCameraKept(inspectionOpening,!!host)),
  ui:()=>({chestFormPart,...(host?{chestLandmarkDraft:chestEditor?.jobDraftText()??null}:{}),inspectorScroll:workspace?.scroll()??'{}',...(inspectorBlocks?activeBlocksUI(inspectorBlocks.state()):{}),reportCategory:select('report-category').value,reportPage,reportEvent:selectedReportEvent?.id??null,reportTime:selectedReportTime??null,reportTarget:selectedReportTarget??null}),restoreUI:value=>{restoredChestFormPart=typeof value.chestFormPart==='string'?value.chestFormPart:null;if(typeof value.reportCategory==='string'&&[...select('report-category').options].some(o=>o.value===value.reportCategory))select('report-category').value=value.reportCategory;if(typeof value.reportPage==='number'&&Number.isSafeInteger(value.reportPage)&&value.reportPage>=0)reportPage=value.reportPage;selectedReportEvent=typeof value.reportEvent==='string'?data.report?.categories.flatMap(c=>c.events).find(e=>e.id===value.reportEvent)??null:null;selectedReportTime=typeof value.reportTime==='number'?value.reportTime:undefined;selectedReportTarget=typeof value.reportTarget==='number'?value.reportTarget:undefined;renderReportEvents();renderReportSelection();inspectorBlocks?.restore(restoreActiveBlocksUI(value));workspace?.restoreScroll(value.inspectorScroll);},afterInputs:draft=>{
   if(host){
    const saved=draft?.ui.chestLandmarkDraft;
@@ -2869,7 +2972,7 @@ function chestCircles():OverlayCircle[]{return readChestCircles(activeChestMappi
 function chestMarkers(){return readChestMarkers(activeChestMapping(),chestEditor,input);}
 function populateChestBones():void {
  const bones=activeSetupBones();
- const list=document.getElementById('lm-bones');if(list){list.replaceChildren();for(const name of bones??[])list.append(option(name,name));}
+ const list=screenDom.getElementById('lm-bones');if(list){list.replaceChildren();for(const name of bones??[])list.append(option(name,name));}
  const part=stageCorrectionPart??chestFormPart,seeded=rebuildStatus&&part?chestSeed(chestStatusForPart(rebuildStatus,part)):null;
  for(const row of chestRegionRows){
   const id=chestRowId(row,'bone'),nameId=chestRowId(row,'name'),node=select(id),current=node.value,seededRow=seeded?.rows.find(r=>r.row===row);
@@ -3058,15 +3161,15 @@ function rebindChestPart(status:RebuildStatusView,part:string):void {
  if(chestFormPart===part)return;
  const next=chestPartFields(status,part);
  const ids=[...chestInputIds,...LANDMARKS.flatMap(({key})=>['x','y'].map(axis=>`lm-${key}-${axis}`)),'lm-alpha','lm-clearance','lm-bone_r','lm-bone_l','bust-mode'];
- if(chestFormPart)chestPartDrafts.set(chestFormPart,Object.fromEntries(ids.flatMap(id=>{const node=document.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;return node?[[id,{value:node.value,...(node instanceof HTMLInputElement?{checked:node.checked}:{})}]]:[];})));
- for(const id of ids){const node=document.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;if(!node)continue;
+ if(chestFormPart)chestPartDrafts.set(chestFormPart,Object.fromEntries(ids.flatMap(id=>{const node=screenDom.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;return node?[[id,{value:node.value,...(node instanceof HTMLInputElement?{checked:node.checked}:{})}]]:[];})));
+ for(const id of ids){const node=screenDom.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;if(!node)continue;
   if(node instanceof HTMLInputElement){node.value=node.defaultValue;node.checked=node.defaultChecked;}
   else if(node instanceof HTMLTextAreaElement)node.value=node.defaultValue;
   else node.value=[...node.options].find(option=>option.defaultSelected)?.value??node.options[0]?.value??'';
  }
- for(const [id,value] of Object.entries(next.fields)){const node=document.getElementById(id) as HTMLInputElement|HTMLSelectElement|null;if(!node)continue;if(node instanceof HTMLInputElement&&node.type==='checkbox')node.checked=value==='true';else node.value=value;}
+ for(const [id,value] of Object.entries(next.fields)){const node=screenDom.getElementById(id) as HTMLInputElement|HTMLSelectElement|null;if(!node)continue;if(node instanceof HTMLInputElement&&node.type==='checkbox')node.checked=value==='true';else node.value=value;}
  input('bust-mode').value=next.mode;
- const saved=chestPartDrafts.get(part);if(saved)for(const [id,field] of Object.entries(saved)){const node=document.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;if(node){node.value=field.value;if(node instanceof HTMLInputElement&&field.checked!==undefined)node.checked=field.checked;}}
+ const saved=chestPartDrafts.get(part);if(saved)for(const [id,field] of Object.entries(saved)){const node=screenDom.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;if(node){node.value=field.value;if(node instanceof HTMLInputElement&&field.checked!==undefined)node.checked=field.checked;}}
  chestFormPart=part;chestEditor?.rebind();
  const refusal=next.seed.refusals.join(' · ');chestEditor?.notify(refusal||null,!!refusal,next.seed.refusals);
  el('chest-regions').dispatchEvent(new Event('input',{bubbles:true}));
@@ -3083,7 +3186,7 @@ function showRebuildStatus(rebuildStatus:RebuildStatusView):void {
  chestFormPart??=chestSeed(rebuildStatus).part;
  const scoped=chestStatusForPart(rebuildStatus,chestFormPart);
  const seed={...(seedFields(scoped,chestField)??{}),...(seedLandmarks(scoped,chestField)??{})};
- if(Object.keys(seed).length){for(const [id,value] of Object.entries(seed)){const node=document.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;if(!node)continue;if(node instanceof HTMLInputElement&&node.type==='checkbox')node.checked=value==='true';else node.value=value;}el('chest-regions').dispatchEvent(new Event('input',{bubbles:true}));}
+ if(Object.keys(seed).length){for(const [id,value] of Object.entries(seed)){const node=screenDom.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;if(!node)continue;if(node instanceof HTMLInputElement&&node.type==='checkbox')node.checked=value==='true';else node.value=value;}el('chest-regions').dispatchEvent(new Event('input',{bubbles:true}));}
  // #315: a config polygon the editor cannot read as an ellipse is named, never shown as an empty row.
  const refused=chestSeed(chestStatusForPart(rebuildStatus,chestFormPart)).refusals;if(refused.length)chestEditor?.notify(refused.join(' · '),true,refused);
  // #342: a rig with no contour mesh disables the chest tools before use and says why in words about the rig.
@@ -3128,7 +3231,7 @@ function chestPartForNotice():string|null {
 }
 function renderDropNotices():void {
  const slot=parts?.value()?.slot??stageDraftSelection?.slot??null,meshPart=meshPanel?.part()??slot,chestPart=chestPartForNotice();
- for(const node of document.querySelectorAll<HTMLElement>('[data-rebuild-drop]')){
+ for(const node of screenDom.querySelectorAll<HTMLElement>('[data-rebuild-drop]')){
   const panel=node.dataset.rebuildDrop as RebuildPanelKind;
   const part=panel==='mesh'?meshPart:panel==='mesh-edit'?slot:panel==='chest'?chestPart:null;
   let notice='';let isError=false;
@@ -3181,7 +3284,7 @@ const rigStageJobs:StageJobScreen={
  draft:rigStageDraft,readOnly:()=>readOnly,loadStatus:loadRebuildStatus,selected:()=>true,
  busy:()=>rebuildBusy,setBusy:setRigRebuildBusy,setScopedBusy:setRigRebuildBusy,
  world:()=>stageWorld(),swap:({url,prefix,hash},world)=>swapRig(url,prefix,hash,world),
- target:(next,stripId)=>({url:new URL(access.route(next.url),location.href).href,
+ target:(next,stripId)=>({url:new URL(access.route(next.url),screenUrl.href).href,
   prefix:access.route(stripId?`/density-strip/${stripId}/${next.id}/`:`/rebuild/${next.id}/`),hash:next.hash}),
  changed:stageChanged,message:(text,error)=>message(text,error),
  writeDraft:()=>writeRebuildDraft(el<HTMLTextAreaElement>('rebuild-applied'),appliedOnStage),
@@ -3235,10 +3338,10 @@ function readAppliedStage(){return rigStageJobState;}
 function renderAppliedBlocks(restoredJob:AnyJobView|null=null):void {
  reconcileAppliedBlocks(readAppliedStage(),{
   chestEditor,meshEditor,meshPanel,bonesPanel,rigFieldsPanel,cutsPanel,clothPanel,physicsPanel,idlePanel,retargetPanel,animationPanel,
- },renderDropNotices,restoredJob,document);
+ },renderDropNotices,restoredJob,screenDom);
 }
 function renderApplied():void {
- renderAppliedPanel(renderAppliedBlocks,readAppliedStage,()=>rebuildBusy&&(!paired||pairRebuildOwner===editSide)||!!readOnly,el,document);
+ renderAppliedPanel(renderAppliedBlocks,readAppliedStage,()=>rebuildBusy&&(!paired||pairRebuildOwner===editSide)||!!readOnly,el,screenDom);
 }
 function appliedStatus(text:string,error=false):void {setAppliedStatus(el('applied-status'),text,error);}
 async function undoApply():Promise<UndoView|null> {
@@ -3251,7 +3354,7 @@ async function applyPatch(patch:ConfigPatch,world:StageWorld|null=null):Promise<
  return stageApplyPatch(stageJobs(),patch,world,paired?pairSinks[editSide]:undefined);
 }
 /** The client's edit entry point for automation and the edit cards to come: apply a patch, return to the inspected build, read the stage. */
-(window as unknown as {rigReviewEditor:unknown}).rigReviewEditor=publicEditor={
+publicEditor={
  applyPatch,reset:()=>resetRebuild(),
  /** #166: undo the last Apply, and the applied records as the server holds them. */
  undo:()=>undoApply(),history:()=>appliedHistory?JSON.parse(JSON.stringify(appliedHistory)):null,
@@ -3289,7 +3392,7 @@ async function applyPatch(patch:ConfigPatch,world:StageWorld|null=null):Promise<
  /** Readings (#108): run (the pickers' choice, or the given readings), the last job, the ticks drawn and the worst lines shown. */
  /** #112: the exported schedule of a clip (the drawn one by default), Use for readings, and Check under this world. */
  world:{schedule:(name?:string)=>{const w=worldFor(name??animation);return 'error' in w?w:{text:w.text,sha256:w.sha256,summary:w.summary,form:w.export.form,tolerance:w.export.tolerance};},use:(on:boolean)=>{input('environment-use').checked=on;input('environment-use').dispatchEvent(new Event('change'));return useWorld();},check:()=>runEnvironmentCheck(),lines:()=>[...el('environment-check-lines').children].map(c=>c.textContent??'')},
- readings:{run:(readings?:import('../src/readings.ts').ReadingRequest[])=>runReadings(readings?{readings}:undefined),job:()=>readingsJob?JSON.parse(JSON.stringify(readingsJob)):null,ticks:()=>[...document.querySelectorAll<HTMLButtonElement>('#reading-ticks .reading-tick')].map(t=>({build:t.dataset.build,frame:Number(t.dataset.frame),left:t.style.left})),lines:()=>readingsPanel?.shownLines()??[],context:()=>readingsContext()},
+ readings:{run:(readings?:import('../src/readings.ts').ReadingRequest[])=>runReadings(readings?{readings}:undefined),job:()=>readingsJob?JSON.parse(JSON.stringify(readingsJob)):null,ticks:()=>[...screenDom.querySelectorAll<HTMLButtonElement>('#reading-ticks .reading-tick')].map(t=>({build:t.dataset.build,frame:Number(t.dataset.frame),left:t.style.left})),lines:()=>readingsPanel?.shownLines()??[],context:()=>readingsContext()},
  /** Idle tracks (#104): the panel's state and ops, its edits, Apply and Reset, the preview, and the inspection-only `sample`. */
  idle:{state:()=>idlePanel?.state()??null,ops:()=>idlePanel?.ops()??[],source:()=>idlePanel?.source()??null,keying:()=>idlePanel?.keying()??null,refusals:()=>idlePanel?.refusals()??[],
   select:(key:string)=>idlePanel?.select(key),field:(key:string,field:Parameters<IdlePanel['field']>[1],value:number|null)=>idlePanel?.field(key,field,value),linkAmp:(key:string,link:number,value:number)=>idlePanel?.linkAmp(key,link,value),
@@ -3301,7 +3404,7 @@ async function applyPatch(patch:ConfigPatch,world:StageWorld|null=null):Promise<
  mesh:{part:()=>meshPanel?.part()??null,select:(part:string)=>{meshPanel?.select(part);renderDropNotices();},entry:()=>meshPanel?.entry()??null,configEntry:()=>meshPanel?.configEntry()??null,set:(path:string[],value:import('../src/config-patch.ts').JsonValue|undefined)=>meshPanel?.set(path,value),setEntry:(entry:MeshEntry)=>meshPanel?.setEntry(entry),
   regions:()=>meshPanel?.regions.list()??[],addRegion:(region:import('../src/mesh-entry.ts').MeshRegion)=>meshPanel?.regions.add(region),moveRegion:(region:number,vertex:number,to:[number,number])=>meshPanel?.regions.move(region,vertex,to),drawRegions:(on:boolean)=>meshPanel?.regions.draw(on),placing:()=>meshPanel?.regions.placing()??null,
   precheck:()=>meshPanel?.precheck()??[],apply:()=>{const part=meshPanel?.part(),entry=meshPanel?.entry();return part&&entry?applyMesh(part,entry):Promise.resolve(null);},reset:()=>resetMeshBuild(),folds:()=>meshFolds(),
-  overlayTriangles:(slot:string)=>lastOverlay?.meshTriangles[slot]??null,status:()=>el('mesh-status').textContent,counts:()=>[...document.querySelectorAll('#mesh-counts code')].map(c=>c.textContent),readout:()=>[...document.querySelectorAll('#mesh-readout code')].map(c=>c.textContent),pending:()=>input('mesh-pending').value,lastPatch:()=>lastMeshPatch?JSON.parse(JSON.stringify(lastMeshPatch)):null,
+  overlayTriangles:(slot:string)=>lastOverlay?.meshTriangles[slot]??null,status:()=>el('mesh-status').textContent,counts:()=>[...screenDom.querySelectorAll('#mesh-counts code')].map(c=>c.textContent),readout:()=>[...screenDom.querySelectorAll('#mesh-readout code')].map(c=>c.textContent),pending:()=>input('mesh-pending').value,lastPatch:()=>lastMeshPatch?JSON.parse(JSON.stringify(lastMeshPatch)):null,
   /** #173: the density strip — build N values, the view, load a row as pending, back, close. */
   strip:{build:(values:number[])=>buildDensityStrip(values),view:()=>stripView?JSON.parse(JSON.stringify(stripView)):null,load:(i:number)=>stageLoadStripRow(stageJobs(), i),back:()=>stageStripBack(stageJobs()),close:()=>closeDensityStrip(),pending:()=>stripPending?{index:stripPending.index,candidate:stripPending.candidate}:null,
    applied:()=>appliedOnStage?JSON.parse(JSON.stringify(appliedOnStage)):null,stageHash:()=>stageModelHash}},
@@ -3311,19 +3414,19 @@ async function applyPatch(patch:ConfigPatch,world:StageWorld|null=null):Promise<
   apply:()=>cutsPanel?.apply()??Promise.resolve(null),reset:()=>resetCutsBuild(),applied:()=>cutsPanel?.appliedItems()??[]},
  /** #111: the Cloth block — the selected tag, its form values, the pending ops, the link preview, Apply and Reset. */
  cloth:{tag:()=>clothPanel?.tag()??'',select:(tag:string)=>clothPanel?.select(tag),values:(tag?:string)=>clothPanel?.values(tag)??{},set:(key:string,text:string,tag?:string)=>clothPanel?.set(key,text,tag),declare:(on:boolean,tag?:string)=>clothPanel?.declare(on,tag),
-  ops:()=>clothPanel?.ops()??[],links:()=>clothPanel?.links()??null,active:()=>clothPanel?.active()??false,setActive:(on:boolean)=>clothPanel?.setActive(on),apply:()=>clothPanel?.apply()??Promise.resolve(null),reset:()=>resetClothBuild(),applied:()=>clothPanel?.appliedItems()??[],status:()=>el('cloth-status').textContent,readout:()=>[...document.querySelectorAll('#cloth-readout code')].map(c=>c.textContent)},
+  ops:()=>clothPanel?.ops()??[],links:()=>clothPanel?.links()??null,active:()=>clothPanel?.active()??false,setActive:(on:boolean)=>clothPanel?.setActive(on),apply:()=>clothPanel?.apply()??Promise.resolve(null),reset:()=>resetClothBuild(),applied:()=>clothPanel?.appliedItems()??[],status:()=>el('cloth-status').textContent,readout:()=>[...screenDom.querySelectorAll('#cloth-readout code')].map(c=>c.textContent)},
  bones:{anchors:()=>bonesPanel?.anchors()??[],edits:()=>bonesPanel?.edits()??[],set:(path:string,value:[number,number])=>bonesPanel?.set(path,value),select:(name:string|null)=>bonesPanel?.select(name),
   active:()=>bonesPanel?.active()??false,setActive:(on:boolean)=>bonesPanel?.setActive(on),handles:()=>bonesPanel?.handles()??[],check:()=>bonesPanel?.check()??Promise.resolve(null),
   apply:()=>applyBones((bonesPanel?.edits()??[]).map(e=>({op:'replace' as const,path:e.path,value:[...e.value],name:e.name}))),reset:()=>resetBonesBuild(),
-  status:()=>el('bones-status').textContent,lines:()=>[...document.querySelectorAll('#bones-lint code, #bones-lint summary')].map(c=>c.textContent),compare:()=>[...document.querySelectorAll('#bones-compare code')].map(c=>c.textContent),pending:()=>input('bones-pending').value},
+  status:()=>el('bones-status').textContent,lines:()=>[...screenDom.querySelectorAll('#bones-lint code, #bones-lint summary')].map(c=>c.textContent),compare:()=>[...screenDom.querySelectorAll('#bones-compare code')].map(c=>c.textContent),pending:()=>input('bones-pending').value},
  /** Rig fields (#110): the block's source, edits and ops, each field's setter, the dial, the stage handles, Apply and Reset. */
  fields:{source:()=>rigFieldsPanel?.source()??null,edits:()=>rigFieldsPanel?.edits()??[],ops:()=>rigFieldsPanel?.ops()??[],
   region:(part:string,bone:string)=>rigFieldsPanel?.region(part,bone),still:(part:string,entry:{row:number;bone:string}|null)=>rigFieldsPanel?.still(part,entry),stop:(index:number,bounds:{inward?:number;outward?:number})=>rigFieldsPanel?.stop(index,bounds),
   inherit:(index:number,mode:string|null,link?:string)=>rigFieldsPanel?.inherit(index,mode,link),turn:(target:{pivot:number}|{part:string;depth:number})=>rigFieldsPanel?.turn(target),
   select:(kind:'part'|'still'|'stop'|'bone',value:string|number|null)=>rigFieldsPanel?.select(kind,value),setDial:(x:number)=>rigFieldsPanel?.setDial(x),dial:()=>rigFieldsPanel?.dialState()??null,handles:()=>rigFieldsPanel?.handles()??[],
-  apply:()=>applyRigFields(rigFieldsPanel?.ops()??[]),reset:()=>resetRigFieldsBuild(),status:()=>el('rig-fields-status').textContent,readout:()=>[...document.querySelectorAll('#rig-fields-readout code')].map(c=>c.textContent),pending:()=>input('rig-fields-pending').value},
+  apply:()=>applyRigFields(rigFieldsPanel?.ops()??[]),reset:()=>resetRigFieldsBuild(),status:()=>el('rig-fields-status').textContent,readout:()=>[...screenDom.querySelectorAll('#rig-fields-readout code')].map(c=>c.textContent),pending:()=>input('rig-fields-pending').value},
  /** Retarget (#114): the editor's map and flags, Apply (through the panel's own pre-check) and the listed lines shown. */
- retarget:{map:()=>retargetPanel?.map()??null,setMap:(map:PoseMap)=>retargetPanel?.setMap(map),include:(chain:string,on:boolean)=>retargetPanel?.include(chain,on),pick:(chain:string,index:number,bone:string)=>retargetPanel?.pick(chain,index,bone),flags:()=>retargetPanel?.flags()??null,setFlags:(flags:Partial<RetargetFlags>)=>retargetPanel?.setFlags(flags),apply:()=>{const button=document.getElementById('retarget-apply') as HTMLButtonElement|null;button?.click();},status:()=>el('retarget-status').textContent,lines:()=>retargetPanel?.shownLines()??[],refusals:()=>[...document.querySelectorAll('#retarget-refusals code')].map(c=>c.textContent)},
+ retarget:{map:()=>retargetPanel?.map()??null,setMap:(map:PoseMap)=>retargetPanel?.setMap(map),include:(chain:string,on:boolean)=>retargetPanel?.include(chain,on),pick:(chain:string,index:number,bone:string)=>retargetPanel?.pick(chain,index,bone),flags:()=>retargetPanel?.flags()??null,setFlags:(flags:Partial<RetargetFlags>)=>retargetPanel?.setFlags(flags),apply:()=>{const button=screenDom.getElementById('retarget-apply') as HTMLButtonElement|null;button?.click();},status:()=>el('retarget-status').textContent,lines:()=>retargetPanel?.shownLines()??[],refusals:()=>[...screenDom.querySelectorAll('#retarget-refusals code')].map(c=>c.textContent)},
  /** Keyed animation editor (#235): the single pending op list, dopesheet/inspector actions, preview state, Apply and Reset. */
  animation:{
   ops:()=>animationPanel?.ops()??[],
@@ -3358,7 +3461,7 @@ async function applyPatch(patch:ConfigPatch,world:StageWorld|null=null):Promise<
   setZoom:(z:number)=>animationPanel?.setZoom(z),
   apply:()=>stageApplyAnimation(stageJobs(),animationPanel?.ops()??[]),
   reset:()=>stageResetAnimation(stageJobs()),
-  status:()=>document.querySelector('[data-animation-editor-status]')?.textContent??'',
+  status:()=>screenDom.querySelector('[data-animation-editor-status]')?.textContent??'',
  },
  stage:(side?:PairSide)=>{
   const bound=side&&paired?readSideJobState(side):rigStageJobState,rig=side&&paired?pairPlayers[side]:player;
@@ -3447,7 +3550,7 @@ async function runReadings(override?:{readings:import('../src/readings.ts').Read
 }
 function readingsContext():ReadingsContext|null {return buildReadingsContext(readingsJob);}
 /** Requirements (#113): what the handoff's rig spec offers the panel, or why nothing does. */
-const loadRigRequirements=bindRequirementsCatalog({api,path:'/api/requirements',ui:directJobUiSink,panel:()=>requirementsPanel});
+const loadRigRequirements=bindRequirementsCatalog({root:screenDom,api,path:'/api/requirements',ui:directJobUiSink,panel:()=>requirementsPanel});
 function loadRequirements(){return paired?pairRequirements[editSide]():loadRigRequirements();}
 function runRequirements(body:RequirementsRequest):Promise<RequirementsJobView|RequirementsRefusal|null> {
  const side=paired?editSide:null;
@@ -3537,7 +3640,8 @@ async function swapRig(modelUrl:string,prefix:string,sha256:string,world:StageWo
  const keepAnimation=animation,keepTime=time,wasPlaying=playing,keepSet=select('part-set').disabled?'':select('part-set').value;
  inspectionSourceState='pending';partModel=null;pause();refreshAnimationInspection();
  const inputs=stageLoadInputs(modelUrl,sha256);
- const next=await loadModel({modelUrl,...inputs,resolvePage:(name,url)=>{const target=new URL(name,url);if(target.origin!==location.origin||!target.pathname.startsWith(prefix))throw new Error(`Model page escapes its build: ${name}`);return target.href;}}).catch(error=>{inspectionSourceState='failed';refreshAnimationInspection();throw error;});
+ const next=await loadModel({modelUrl,...inputs,resolvePage:(name,url)=>{const target=new URL(name,url);if(target.origin!==screenUrl.origin||!target.pathname.startsWith(prefix))throw new Error(`Model page escapes its build: ${name}`);return target.href;}}).catch(error=>{inspectionSourceState='failed';refreshAnimationInspection();throw error;});
+ try{await waitForActive();}catch(error){next.dispose();throw error;}
  let nextCamera:typeof sceneCameraBinding=null;
  if(data.manifest.sceneReport&&modelUrl===inspectedModel?.url){
   try{nextCamera=await loadSceneCamera(next,await inputs.modelDigest());}
@@ -3677,7 +3781,7 @@ function commentCaptureRefusal():string|null {
   meshEditor?.overlay()?'Edit Mesh':bonesPanel?.overlay()?'Bones anchors':cutsPanel&&(cutsPanel.overlayRegions().length||cutsPanel.overlayMarkers().length)?'Cuts/patches/joints':
   clothPanel?.overlayRegions().length?'Cloth links':meshPanel&&(meshPanel.overlayRegions().length||meshPanel.overlayCircles().length)?'Mesh regions':
   chestRegions().length||chestCircles().length||chestMarkers().length?'Chest regions/landmarks':rigFieldsPanel?.handles().length?'Rig fields stage handles':
-  (()=>{const handles=document.getElementById('idle-handles');return handles&&!handles.hidden&&handles.childElementCount>0;})()?'Idle tracks stage handles':null;
+  (()=>{const handles=screenDom.getElementById('idle-handles');return handles&&!handles.hidden&&handles.childElementCount>0;})()?'Idle tracks stage handles':null;
  return preview?commentPreviewRefusal(preview):null;
 }
 /** #1048: the shown plan picture or sealed question image takes reference-view pins. The camera is the shared reference viewport's image space,
@@ -3730,7 +3834,7 @@ function setupComments():void {
    updateSavedState();
   }else if(notes.rows.length)markDirty();
  }
- comments=bindStageComments<CommentRow,CommentPose>({answeredDirectionFeedback:host?.direction?.answeredDirectionFeedback,general:host?.record||host?.direction||notes?{
+ comments=bindStageComments<CommentRow,CommentPose>({root:inputRoot,shortcutActive:isActive,toggle:button('stage-comment'),answeredDirectionFeedback:host?.direction?.answeredDirectionFeedback,general:host?.record||host?.direction||notes?{
   create:summary=>({id:crypto.randomUUID(),summary}),matches:row=>!('target' in row),
   ...(notes?{...notes,refusal:()=>readOnly}:{}),
  }:undefined,listHost:el('comments-list-host'),openList:openReview,hasPicture:()=>checkpointPair?.replayFor===undefined&&(!activeInterviewImages||!!shownPlanPicture()),toolbar:el('stage-comment').parentElement!,viewports:host?.record&&!host.record.hasPicture?(recordPictures()?{reference:el('reference-viewport')}:{}):{rig:el('rig-viewport'),reference:el('reference-viewport')},
@@ -3750,7 +3854,7 @@ function setupComments():void {
    if(host?.checkpointPairs&&checkpointPair||host?.record&&(!host.record.hasPicture||shownPlanPicture()))return planPicturePose(view);
    if(activeInterviewImages)return null;
    if(view!=='rig'&&view!=='reference')return null;
-   const workspaceMode=document.querySelector<HTMLElement>('[data-mode][aria-pressed="true"]')?.dataset.mode;
+   const workspaceMode=screenDom.querySelector<HTMLElement>('[data-mode][aria-pressed="true"]')?.dataset.mode;
    if(workspaceMode!=='rig'&&workspaceMode!=='playback')return null;
    const drawn=heldSceneCamera(),authored=view==='rig'?currentAuthoredProjection():null;
    if(view==='rig'&&selectedSceneCamera()&&!authored)return null;
@@ -3806,11 +3910,11 @@ function canManageApplied():boolean{return Boolean(inspectedModel||data?.capabil
 function draftInspectedTarget():StageDraftModelTarget{
  const rig=data?.reviewedSource?.rig;
  if(!rig||typeof rig.path!=='string'||!rig.path||typeof rig.sha256!=='string'||!rig.sha256)throw new Error('STAGE_DRAFT_MISMATCH');
- return {buildId:'inspected',url:new URL(assetUrl(rig.path),location.href).href,prefix:access.route('/assets/'),sha256:rig.sha256};
+ return {buildId:'inspected',url:new URL(assetUrl(rig.path),screenUrl.href).href,prefix:access.route('/assets/'),sha256:rig.sha256};
 }
 function draftScratchTarget(buildId:unknown,modelUrl:unknown,modelHash:unknown):StageDraftModelTarget{
  if(typeof buildId!=='string'||!buildId||buildId==='inspected'||typeof modelUrl!=='string'||!modelUrl||typeof modelHash!=='string'||!modelHash)throw new Error('STAGE_DRAFT_MISMATCH');
- return {buildId,url:new URL(access.route(modelUrl),location.href).href,prefix:access.route(`/rebuild/${buildId}/`),sha256:modelHash};
+ return {buildId,url:new URL(access.route(modelUrl),screenUrl.href).href,prefix:access.route(`/rebuild/${buildId}/`),sha256:modelHash};
 }
 async function resolveStageDraftTarget(buildId:string):Promise<StageDraftModelTarget>{
  if(buildId==='inspected')return draftInspectedTarget();
@@ -3862,7 +3966,7 @@ async function prepareStageDraftBuild(
   target=options?.target??await resolveStageDraftTarget(buildId);
   if(target.buildId!==buildId||target.sha256!==nextModelHash||!target.url||!target.prefix)throw new Error('STAGE_DRAFT_MISMATCH');
   const inputs=stageLoadInputs(target.url,target.sha256);
-  nextAssets=await loadModel({modelUrl:target.url,...inputs,resolvePage:(name,url)=>{const pageUrl=new URL(name,url);if(pageUrl.origin!==location.origin||!pageUrl.pathname.startsWith(target.prefix))throw new Error(`Model page escapes its build: ${name}`);return pageUrl.href;}});
+  nextAssets=await loadModel({modelUrl:target.url,...inputs,resolvePage:(name,url)=>{const pageUrl=new URL(name,url);if(pageUrl.origin!==screenUrl.origin||!pageUrl.pathname.startsWith(target.prefix))throw new Error(`Model page escapes its build: ${name}`);return pageUrl.href;}});
   const loadedDoc=await loadModelDocument(target.url,target.sha256,inputs.fetch);
   if(!loadedDoc.ok)throw new Error('PART_SOURCE_CHANGED: model bytes differ from reviewed SHA-256');
   verifiedDoc=loadedDoc.document;
@@ -3904,18 +4008,18 @@ async function prepareStageDraftBuild(
  const prevPlayer=player,prevAssets=assets,prevPartModel=partModel,prevStageModelBones=stageModelBones,prevCommittedEntries=stageCommittedEntries;
  const prevInspectionSourceState=inspectionSourceState,prevStageModelHash=stageModelHash,prevStageSource=stageSource,prevSetupChestWorld=setupChestWorld,prevChestMapping=chestMapping,prevRigInput=rigInput,prevSelection=stageDraftSelection,prevStageDraftTarget=stageDraftTarget;
  const prevPartValue=parts?.value()??null,prevPartRefusal=parts?.refusal('single')??null;
- const prevView=view,prevEffectiveView=effectiveView,prevViewportState=structuredClone(viewport.state),prevInspector=selectedInspector(document);
- const prevInspectorStates=[...document.querySelectorAll<HTMLElement>('[data-inspector]')].map(node=>({node,pressed:node.getAttribute('aria-pressed'),selected:node.getAttribute('aria-selected')}));
+ const prevView=view,prevEffectiveView=effectiveView,prevViewportState=structuredClone(viewport.state),prevInspector=selectedInspector(screenDom);
+ const prevInspectorStates=[...screenDom.querySelectorAll<HTMLElement>('[data-inspector]')].map(node=>({node,pressed:node.getAttribute('aria-pressed'),selected:node.getAttribute('aria-selected')}));
  const prevAnimation=animation,prevTime=time,prevDuration=duration,prevWasPlaying=playing;
- const partSetNode=document.getElementById('part-set') as HTMLSelectElement|null;
+ const partSetNode=screenDom.getElementById('part-set') as HTMLSelectElement|null;
  const keepSet=!partSetNode||partSetNode.disabled?'':partSetNode.value;
- const animSelect=document.getElementById('animation-select') as HTMLSelectElement|null;
+ const animSelect=screenDom.getElementById('animation-select') as HTMLSelectElement|null;
  const prevAnimationOptions=animSelect?[...animSelect.childNodes]:[];
  const prevAnimationControl=animSelect?{disabled:animSelect.disabled,value:animSelect.value}:null;
  const prevSetOptions=partSetNode?[...partSetNode.childNodes]:[];
  const prevSetControl=partSetNode?{disabled:partSetNode.disabled,value:partSetNode.value}:null;
  const prevStageControls=['rig-empty','player-state','renderer-state','layer-images','layer-mesh','layer-bones'].map(id=>{
-  const node=document.getElementById(id) as HTMLInputElement|null;
+  const node=screenDom.getElementById(id) as HTMLInputElement|null;
   return {node,hidden:node?.hidden,disabled:node?.disabled,text:node?.textContent};
  });
  let nextPlayer:RigPlayer|null=null;
@@ -3966,11 +4070,11 @@ async function prepareStageDraftBuild(
   if(options?.world){
    wind.resume(options.world.wind);
    joltQueue=options.world.jolts.map(step=>({...step}));
-   const envApplied=document.getElementById('environment-applied') as HTMLInputElement|null;if(envApplied)envApplied.checked=options.world.applied;
-   const grav=document.getElementById('gravity') as HTMLInputElement|null;if(grav)grav.value=String(options.world.gravity);
+   const envApplied=screenDom.getElementById('environment-applied') as HTMLInputElement|null;if(envApplied)envApplied.checked=options.world.applied;
+   const grav=screenDom.getElementById('gravity') as HTMLInputElement|null;if(grav)grav.value=String(options.world.gravity);
    syncEnvironmentInputs();
   }
-  if(document.getElementById('environment-applied')&&environmentApplied()){
+  if(screenDom.getElementById('environment-applied')&&environmentApplied()){
    nextPlayer.environment(environmentFor(wind.read(),gravityValue()));
    applyEnvironment();
   }
@@ -3978,9 +4082,9 @@ async function prepareStageDraftBuild(
   renderTransport();renderCues();renderIdle();
   stageDraftSelection={part:mapping.part,slot:mapping.slot,skin:mapping.skin,attachment:mapping.attachment,sourceHash:stageData.sourceHash,buildId};
   stageDraftTarget=target;
-  const rigEmpty=document.getElementById('rig-empty');if(rigEmpty)rigEmpty.hidden=true;
-  if(document.getElementById('player-state'))text('player-state','Draft rig · structure evidence only');
-  for(const id of ['layer-images','layer-mesh','layer-bones']){const node=document.getElementById(id) as HTMLInputElement|null;if(node)node.disabled=false;}
+  const rigEmpty=screenDom.getElementById('rig-empty');if(rigEmpty)rigEmpty.hidden=true;
+  if(screenDom.getElementById('player-state'))text('player-state','Draft rig · structure evidence only');
+  for(const id of ['layer-images','layer-mesh','layer-bones']){const node=screenDom.getElementById(id) as HTMLInputElement|null;if(node)node.disabled=false;}
   populateChestBones();
   configureTurnPad(verifiedDoc);
   refreshAnimationInspection();
@@ -4077,12 +4181,12 @@ async function openStageCorrection(request:{part:string;sourceHash:string;buildI
  }
  if(request.instrument==='mesh'&&!layers.mesh){
   layers.mesh=true;
-  const layerMesh=document.getElementById('layer-mesh') as HTMLInputElement|null;if(layerMesh)layerMesh.checked=true;
+  const layerMesh=screenDom.getElementById('layer-mesh') as HTMLInputElement|null;if(layerMesh)layerMesh.checked=true;
  }
  meshPanel?.select(mapping.part);
  rebindChestPart(status!,mapping.part);
  stageCorrectionPart=mapping.part;
- let label=document.getElementById('stage-draft-label');if(!label){label=document.createElement('p');label.id='stage-draft-label';label.setAttribute('data-i18n','Draft rig · structure evidence only');document.querySelector('.viewbar')?.prepend(label);}label.textContent=tr('Draft rig · structure evidence only');
+ let label=screenDom.getElementById('stage-draft-label');if(!label){label=document.createElement('p');label.id='stage-draft-label';label.setAttribute('data-i18n','Draft rig · structure evidence only');screenDom.querySelector('.viewbar')?.prepend(label);}label.textContent=tr('Draft rig · structure evidence only');
  inspectorBlocks?.select('rig',request.instrument==='chest'?'chest-regions':request.instrument==='mesh'?'mesh-panel':'modeling-tools');
  if(request.instrument==='chest'&&button('chest-edit').getAttribute('aria-pressed')!=='true')button('chest-edit').click();
  if(request.instrument==='delta'&&button('mesh-edit').getAttribute('aria-pressed')!=='true')button('mesh-edit').click();
@@ -4113,14 +4217,14 @@ const pairFolds={a:bindPairFolds('a'),b:bindPairFolds('b')};
 
 const pairRequirementsCatalog:Partial<Record<PairSide,Parameters<RequirementsPanel['load']>[0]>>={};
 const pairRequirements=Object.fromEntries((['a','b'] as const).map(side=>[side,
- bindRequirementsCatalog({api,path:pairSidePrefix(side)+'/requirements',ui:pairSinks[side],panel:()=>requirementsPanel,
+ bindRequirementsCatalog({root:screenDom,api,path:pairSidePrefix(side)+'/requirements',ui:pairSinks[side],panel:()=>requirementsPanel,
   save:catalog=>{pairRequirementsCatalog[side]=catalog;}})
 ])) as Record<PairSide,typeof loadRigRequirements>;
 const pairHandoffs=Object.fromEntries((['a','b'] as const).map(side=>[side,handoffRefresh.bind({
  api,path:pairSidePrefix(side)+'/rebuild',ui:pairSinks[side],
  read:()=>readSideJobState(side).rebuildStatus,save:next=>{if(side===editSide)rebuildStatus=next;else if(sideBuilds[side])sideBuilds[side]!.rebuildStatus=next;},
 })])) as Record<PairSide,typeof singleHandoff>;
-const pairMode=()=>selectedInspector()==='rig'?'setup' as const:selectedInspector()==='playback'?'animate' as const:'compare' as const;
+const pairMode=()=>selectedInspector(screenDom)==='rig'?'setup' as const:selectedInspector(screenDom)==='playback'?'animate' as const:'compare' as const;
 const pairBinding=():InspectionBinding=>({mode:'compare',sourceHash:pairData!.sourceHash,
  rigs:[pairData!.a.reviewedSource.rig?.sha256??null,pairData!.b.reviewedSource.rig?.sha256??null]});
 
@@ -4164,7 +4268,7 @@ const pairStageJobs=Object.fromEntries((['a','b'] as const).map(side=>{
   loadStatus:()=>loadPairRebuildStatus(side),setBusy,setScopedBusy:setBusy,
   world:()=>selected()?stageWorld():null,schedule:()=>selected()&&useWorld()?worldFor(checkAnimation()):null,
   swap:({url,prefix,hash},world,clip)=>swapOrderedRig(side,url,prefix,hash,world,clip),
-  target:(next,stripId)=>({url:new URL(access.route(next.url),location.href).href,
+  target:(next,stripId)=>({url:new URL(access.route(next.url),screenUrl.href).href,
    prefix:access.route(stripId?`/compare-density-strip/${side}/${stripId}/${next.id}/`:`/compare-rebuild/${side}/${next.id}/`),hash:next.hash}),
   changed:change=>updateDensityPending(state,change,()=>refreshDensityStrip(side)),
   message:(value,error)=>ui.outcome('message',()=>message(value,error),()=>message('Inspecting both rigs at the actual reference video time.')),
@@ -4241,13 +4345,13 @@ function setEditSide(next:PairSide):void {
   idleAdjust=dialAdjust=animAdjust=null;turnAdjust=pairTurnAdjust[next]??null;
   const part=parts?.value();
   if(part&&part.side!==next)parts?.select(definition.feedbackCatalog.slots?.includes(part.slot)?{side:next,slot:part.slot,mode:part.mode}:null);
-  restoreInputs(defaultSideInputs);populateChestBones();
+  restoreInputs(defaultSideInputs,undefined,inputRoot);populateChestBones();
   const cached=sideAnimation[next]??null;
   if(cached&&partModel&&cached.document!==partModel){cached.document=null;cached.baseInspection=null;}
   animationPanel?.importSideState(cached);
   if(rebuildStatus)showRebuildStatus(rebuildStatus);
   else if(!cached)animationPanel?.setSourceLoading();
-  const inputs=sideInputs[next];if(inputs)restoreInputs(inputs);
+  const inputs=sideInputs[next];if(inputs)restoreInputs(inputs,undefined,inputRoot);
   refreshPhysics();refreshAnimationInspection();meshEditor?.selectionChanged();weightsView?.refresh();updateChestMapping();
   physicsPanel?.restore();bonesPanel?.restore();cutsPanel?.restore();clothPanel?.restore();idlePanel?.restore();rigFieldsPanel?.restore();meshPanel?.restore();
   readingsPanel?.catalog(definition.feedbackCatalog.slots??[],definition.feedbackCatalog.bones??[]);
@@ -4265,13 +4369,13 @@ let pairGesture:number|null=null;
 function bindPairFocus():void {
  for(const side of ['a','b'] as const){
   const pane=el(side+'-pane');
-  const activate=()=>{setEditSide(side);viewport.activateCamera(side);};
+  const activate=()=>{if(isActive()){setEditSide(side);viewport.activateCamera(side);}};
   pane.addEventListener('focusin',activate,{capture:true,signal:lifecycle.signal});
   pane.addEventListener('pointerdown',event=>{
    if(!comments?.active()&&pairGesture===null){activate();if(editSide===side)pairGesture=event.pointerId;}
   },{capture:true,signal:lifecycle.signal});
  }
- const end=(event:PointerEvent)=>{if(event.pointerId===pairGesture)queueMicrotask(()=>{pairGesture=null;});};
+ const end=(event:PointerEvent)=>{if(isActive()&&event.pointerId===pairGesture)queueMicrotask(()=>{pairGesture=null;});};
  for(const name of ['pointerup','pointercancel','lostpointercapture'] as const){
   window.addEventListener(name,end,{capture:true,signal:lifecycle.signal});
  }
@@ -4356,7 +4460,7 @@ async function loadOrderedRig(side:PairSide,value:CompareSide):Promise<number> {
  const prefix=access.route(value.assetsBase),hash=value.reviewedSource.rig?.sha256,model=value.manifest.model;
  if(!model||!hash)throw new Error(`${side.toUpperCase()}: compiled model Not supplied`);
  if(value.assetsBase!==`/compare-assets/${side}/`)throw new Error(`Unexpected ${side} assets base`);
- const url=new URL(assetUrl(model,prefix),location.href).href;
+ const url=new URL(assetUrl(model,prefix),screenUrl.href).href;
  const {rig,loaded,inputs,staging,duration}=await prepareOrderedRig(side,url,prefix,hash,pairData!.animation);
  el(side+'-root').append(staging);
  pairPlayers[side]=rig;pairAssets[side]=loaded;
@@ -4377,7 +4481,7 @@ async function loadOrderedRig(side:PairSide,value:CompareSide):Promise<number> {
 async function prepareOrderedRig(side:PairSide,url:string,prefix:string,hash:string,animation:string,at=0,scratch=false){
  const inputs=stageLoadInputs(url,hash,lifecycle.signal);
  const loaded=await loadModel({modelUrl:url,...inputs,resolvePage:(name,base)=>{
-  const page=new URL(name,base);if(page.origin!==location.origin||!page.pathname.startsWith(prefix))throw new Error(`${side}: model page escapes its package`);
+  const page=new URL(name,base);if(page.origin!==screenUrl.origin||!page.pathname.startsWith(prefix))throw new Error(`${side}: model page escapes its package`);
   return page.href;
  }});
  if(disposed){loaded.dispose();throw new DOMException('Reference seek aborted','AbortError');}
@@ -4390,13 +4494,13 @@ async function prepareOrderedRig(side:PairSide,url:string,prefix:string,hash:str
  return {rig,loaded,inputs,staging,duration:clip?.duration??0};
 }
 async function swapOrderedRig(side:PairSide,url:string,prefix:string,hash:string,world?:StageWorld|null,clip?:string):Promise<void> {
- const transport=pairTransport!,resume=transport.playing,at=transport.time??0;
+ const transport=pairTransport!,resume=transport.playing,at=transport.time??0,resumeGeneration=activation;
  await transport.pause(true);
  const prepared=await prepareOrderedRig(side,url,prefix,hash,clip??pairData!.animation,at,true);
  const {rig,loaded,inputs,staging}=prepared;
  const slots=pairData![side].feedbackCatalog.slots??[];
  const catalog=await loadPartModel(url,hash,slots,inputs.fetch).catch((error:unknown)=>({error}));
- if(disposed){rig.dispose();loaded.dispose();return;}
+ try{await waitForActive();}catch(error){rig.dispose();loaded.dispose();throw error;}
  if(transport.playing)await transport.pause(true);
  const finalTime=transport.time??at;
  const selected=editSide===side;
@@ -4422,7 +4526,7 @@ async function swapOrderedRig(side:PairSide,url:string,prefix:string,hash:string
   if(state.partModel)idlePanel?.model(boneSetup(state.partModel));
  }
  fitCamera();redrawOverlay(true);
- if(resume)void transport.play().catch(error=>message(errorText(error),true));
+ if(resume&&isActive()&&resumeGeneration===activation)void transport.play().catch(error=>message(errorText(error),true));
 }
 function presentOrderedPose():void {
  time=pairTransport?.time??0;
@@ -4453,7 +4557,7 @@ function configurePairTurn():void {
  const a=pairData!.a.feedbackCatalog.turnDials??[],b=pairData!.b.feedbackCatalog.turnDials??[],dials=sharedTurnDials(a,b);
  if(!dials.length)return;
  const host=panelMake('div',{id:'turn-pad-host'});el('stage-layout').before(host);
- turnPad=bindTurnPad({host,stages:[el('a-viewport'),el('b-viewport')],dials,blocked:()=>!pairTransport?.ready||pairTransport.seeking||!!persistence?.restoring(),
+ turnPad=bindTurnPad({active:isActive,host,stages:[el('a-viewport'),el('b-viewport')],dials,blocked:()=>!pairTransport?.ready||pairTransport.seeking||!!persistence?.restoring(),
   draw:state=>{
    try{for(const [side,source] of [['a',a],['b',b]] as const){
     const rig=pairPlayers[side];if(!rig)continue;
@@ -4470,7 +4574,7 @@ function pairBookmark():InspectionBookmark {
  return {schema:'rig-review-inspection/1',binding:pairBinding(),animation:source.animation,time:pairTransport?.time??null,
   theme:appearance?.get()??'system',layers:{images:layers.images,meshes:layers.mesh,bones:layers.bones},view:viewport.numericView(),
   selection:{...(turn?{turn}:{}),part:parts?.value()??null,reference:source.reference.sha256,
-   inspector:pairMode()==='compare'?'view':selectedInspector(),mode:pairMode(),side:editSide}};
+   inspector:pairMode()==='compare'?'view':selectedInspector(screenDom),mode:pairMode(),side:editSide}};
 }
 async function restorePairBookmark(bookmark:InspectionBookmark,signal:AbortSignal):Promise<void> {
  const source=pairData!,transport=pairTransport!;
@@ -4505,8 +4609,8 @@ async function restorePairBookmark(bookmark:InspectionBookmark,signal:AbortSigna
   for(const target of ['a','b','reference'] as const)if(bookmark.view.cameras[target]&&!paneFrame(target,true))throw new Error('Saved '+target+' camera is unavailable');
   if(bookmark.view.cameras.rig)throw new Error('Saved single-rig camera is unavailable in comparison');
   if(signal.aborted)throw new Error('Inspection restore superseded');
- },()=>({bookmark:pairBookmark(),inputs:captureInputs()}),()=>apply(bookmark,signal),async previous=>{
-  await apply(previous.bookmark,new AbortController().signal);restoreInputs(previous.inputs);transport.restoreAudio();
+ },()=>({bookmark:pairBookmark(),inputs:captureInputs(inputRoot)}),()=>apply(bookmark,signal),async previous=>{
+  await apply(previous.bookmark,new AbortController().signal);restoreInputs(previous.inputs,undefined,inputRoot);transport.restoreAudio();
  });
 }
 function applyPairLayers(value:{images:boolean;meshes:boolean;bones:boolean}):void {
@@ -4563,9 +4667,12 @@ async function applyPairControl(command:ControlCommand,signal:AbortSignal):Promi
    const view=command.type==='fit'?{zoom:1,pan:{x:0,y:0}}:{zoom:command.zoom,pan:{x:command.pan.x/frame.width,y:command.pan.y/frame.height}};
    updateCamera(target,view,command.target==='rig'?['a','b']:undefined);return;
   }
-  case 'playback':if(command.value==='play')await transport.play(signal);else await transport.pause(true);return;
+  case 'playback':
+   if(command.value==='play'){await transport.play(signal);if(managed&&!isActive())hiddenControlPlayback=transport.playing;}
+   else{hiddenControlPlayback=false;await transport.pause(true);}
+   return;
   case 'time':
-   transport.requireTime(command.seconds);await transport.seekTo(command.seconds);
+   hiddenControlPlayback=false;transport.requireTime(command.seconds);await transport.seekTo(command.seconds);
    if(signal.aborted||!transport.trace)throw new Error('CONTROL_REFERENCE_UNAVAILABLE');
  }
 }
@@ -4586,7 +4693,7 @@ function beginPairInspectionStatus():(value:string)=>void {
 }
 function bindPairComments():void {
  const source=pairData!,transport=pairTransport!,review=pairReview!;
- comments=bindStageComments({toolbar:el('stage-comment').parentElement!,listHost:el('comments-list-host'),openList:openReview,
+ comments=bindStageComments({root:inputRoot,shortcutActive:isActive,toggle:button('stage-comment'),toolbar:el('stage-comment').parentElement!,listHost:el('comments-list-host'),openList:openReview,
   viewports:{a:el('a-viewport'),b:el('b-viewport'),reference:el('reference-viewport')},
   pose:view=>{
    const trace=transport.feedbackTrace;if(view==='rig'||!trace)return null;
@@ -4616,7 +4723,7 @@ function bindPairComments():void {
 }
 async function connectPairPersistence():Promise<boolean> {
  const source=pairData!,review=pairReview!,transport=pairTransport!;
- persistence=await connectInspectionPersistence({scope:'compare:'+source.a.manifest.id+':'+source.a.sourceHash+':'+source.b.manifest.id+':'+source.b.sourceHash,
+ persistence=await connectInspectionPersistence({...persistenceOptions,scope:'compare:'+source.a.manifest.id+':'+source.a.sourceHash+':'+source.b.manifest.id+':'+source.b.sourceHash,
   binding:pairBinding(),baseline:review.baseline,session:()=>review.session,reviewDirty:()=>review.dirty,restoreSession:review.restore,
   bookmark:pairBookmark,restoreBookmark:restorePairBookmark,
   ui:()=>({inspectorScroll:workspace?.scroll()??'{}',frameBasis:select('frame-basis').value,pickedSide:editSide,workspaceMode:pairMode(),...activeBlocksUI(inspectorBlocks?.state()??{})}),
@@ -4632,13 +4739,13 @@ async function connectPairPersistence():Promise<boolean> {
 }
 async function startOrderedPair():Promise<void> {
  const [source,initial,writes]=await Promise.all([api<CompareResponse>('/api/compare'),api<CompareSession>('/api/compare/session'),api<{capabilityRequired:boolean;control?:boolean}>('/api/access')]);
- if(disposed)return;
+ await waitForActive();
  if(source.id!==initial.id||source.sourceHash!==initial.sourceHash||JSON.stringify(source.binding)!==JSON.stringify(initial.binding))
   throw new Error('Comparison and submission session refer to different source identities. Reopen the review.');
  pairData=source;data=pairSideData(source.a);animation=source.animation;
  readOnly=readOnlyReason(access,writes.capabilityRequired);actReadOnly=readOnly;
  text('package-title',source.title);text('revision',`${source.animation} · A/B order and reference video hash are fixed`);
- document.title=source.title+' · rig review compare';
+ setScreenTitle(source.title+' · rig review compare');
  el('player-state').hidden=true;el('renderer-state').hidden=true;el('layout-state').hidden=true;
  const reference=video!;
  reference.tabIndex=0;
@@ -4653,14 +4760,14 @@ async function startOrderedPair():Promise<void> {
   const part=parts?.value(),side=part?.side;
   if(!viewport.state.cameraRestoring&&(side==='a'||side==='b')){
    setEditSide(side);viewport.activateCamera(side);
-   if(selectedInspector()!=='playback')showInspector('rig');
+   if(selectedInspector(screenDom)!=='playback')showInspector('rig');
   }
   presentOrderedPose();animationPanel?.fromParts(part?.slot??null);meshPanel?.select(part?.slot??null);
   meshEditor?.selectionChanged();weightsView?.refresh();requirementsPanel?.selectionChanged();renderDropNotices();
   if(!viewport.state.cameraRestoring&&(previous?.side!==side||previous?.slot!==part?.slot))cameraAction(()=>fitActiveCamera());
   redrawOverlay(true);persistence?.save();
  });
- pairTransport=bindPairTransport({data:source,access,video:reference,signal:lifecycle.signal,el,input,select,button,api,text,message,players:pairPlayers,
+ pairTransport=bindPairTransport({data:source,access,video:reference,signal:lifecycle.signal,...(managed?{active:mayRender,visible:isActive,url:screenUrl}:{}),el,input,select,button,api,text,message,players:pairPlayers,
   beginInspectionStatus:beginPairInspectionStatus,
   player:(side,mode)=>{
    const rig=pairPlayers[side]!;
@@ -4681,7 +4788,8 @@ async function startOrderedPair():Promise<void> {
  });
  updateStripControls();
  const result=await Promise.allSettled([pairTransport.loadReference(),loadOrderedRig('a',source.a),loadOrderedRig('b',source.b)] as const);
- if(disposed)return;
+ await waitForActive();
+ await pairTransport.resume();
  pairTransport.initialize(result);duration=pairTransport.end??0;
  const endTime=duration.toFixed(4);
  // Reserve the longest tabular time readout even when a seek briefly clears it.
@@ -4692,7 +4800,7 @@ async function startOrderedPair():Promise<void> {
  if(sideBuilds[initialSide])restoreSideBuild(sideBuilds[initialSide]!);
  el('stage-layout').dataset.editSide=initialSide;el('stage-layout').dataset.pickedSide=initialSide;
  viewport.state.activeCamera=player?initialSide:'reference';
- pairPaneLabels(null);viewDisposers.push(onLanguageChange(()=>pairPaneLabels(pairTransport?.trace??null)));renderOrderedLayout();movePairHandles();
+ pairPaneLabels(null);viewDisposers.push(onScreenLanguage(()=>pairPaneLabels(pairTransport?.trace??null)));renderOrderedLayout();movePairHandles();
  if(pairTransport.ready){
   configurePairTurn();
   for(const id of ['layer-images','layer-mesh','layer-bones',...environmentInputs])el<HTMLInputElement>(id).disabled=false;
@@ -4700,7 +4808,9 @@ async function startOrderedPair():Promise<void> {
   readingsPanel?.catalog(data.feedbackCatalog.slots??[],data.feedbackCatalog.bones??[]);
   syncEnvironmentInputs();refreshPhysics();refreshAnimationInspection();refreshPairMode();void loadRequirements();void refreshDensityStrip();void refreshApplied();
   await pairTransport.seekTo(0);
+  await waitForActive();
   const restored=await connectPairPersistence();
+  await waitForActive();
   bindPairComments();
   renderIdle();
   input('idle-repeat').onchange=()=>{renderIdle();if(canRepeatIdle())void playPreview();};
@@ -4715,22 +4825,27 @@ async function startOrderedPair():Promise<void> {
   text('domain',unavailable);
   message(unavailable,true);
  }
- if(pairTransport.ready)document.body.dataset.ready='true';
+ if(pairTransport.ready)markScreenReady();
  if(readOnly)message(readOnly,true);
  if(!readOnly&&writes.control!==false){
-  controlDispose=connectControl({sourceHash:source.sourceHash,mode:'compare',route:access.route,headers:()=>access.headers(),
+  bindScreenControl({sourceHash:source.sourceHash,mode:'compare',route:access.route,headers:()=>access.headers(),
    observe:pairControlState,apply:applyPairControl,onStatus:value=>text('control-state',value)});
  }
- bindOwnerStage(source.sourceHash);
 }
-void start();
-return {dispose:disposeScreen};
+if(isActive())editorWindow.rigReviewEditor=publicEditor;
+const ready=start().then(async()=>{
+ if(!managed||disposed)return;
+ try{await waitForActive();await workspace?.settle();await waitForActive();}
+ catch(error){if(!disposed)throw error;return;}
+ screenStarted=true;persistence?.resume();turnPad?.resume();comments?.resume();partsSubject?.resumeComments();markScreenReady();
+});
+return {dispose:disposeScreen,suspend:suspendScreen,resume:resumeScreen,ready};
 }
 
 // Package entries mount directly; the live host invokes the rig composition for each publication.
 if (!rigHost()) {
   const root = document.getElementById('app');
-  if (root?.dataset.reviewScreen === 'workspace') mountOwnerWorkspace(root);
+  if (root?.dataset.reviewScreen === 'workspace') mountOwnerWorkspace(root,mountRigScreen);
   else if (/^\/jobs\/[^/]+\/$/.test(location.pathname)) void mountJobScreen(document.body);
   else mountRigScreen();
 }

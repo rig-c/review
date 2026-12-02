@@ -31,7 +31,7 @@ function transport(player:RigPlayer,direction:DirectionInspection,peer?:RigPlaye
    action();if(peer&&paired==='seek'){peer.seek(player.time);peer.draw();}
    else if(previousBuildView&&typeof paired==='function')paired(previousBuildView);
   },
-  heldPhysicsFailed:false,document:{hidden:false},selectedInspector:()=>'playback',seekingControl:false,
+  heldPhysicsFailed:false,document:{hidden:false},screenDom:{},selectedInspector:()=>'playback',seekingControl:false,
   input:()=>({checked:false}),renderSequenceFrame:noop,renderTransport:noop,pause:noop,message:(value:string)=>{throw Error(value);},errorText:String};
  const run=new Function('scope',`with(scope){${transpiler.transformSync(tick+'\n'+seek)};return {tick:tickPlaying,heldTick:tickHeldPhysics,seek};}`)(scope) as {
   tick(now:number):void;heldTick(now:number):void;seek(seconds:number):void;

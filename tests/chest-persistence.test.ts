@@ -23,9 +23,9 @@ async function chestPersistenceFixture(){
   class HTMLSelectElement extends HTMLInputElement{constructor(id){super(id);this.options=[];}}
   class HTMLTextAreaElement extends HTMLInputElement{}
   const nodes=new Map();const get=id=>{if(!nodes.has(id))nodes.set(id,new HTMLInputElement(id));return nodes.get(id);};
-  const document={getElementById:get},input=get,select=get,el=get;
+  const document={getElementById:get},screenDom=document,inputRoot=document,input=get,select=get,el=get;
   const LANDMARKS=deps.LANDMARKS,chestInputIds=deps.chestInputIds;
-  const paired=false;
+  const paired=false,persistenceOptions={},waitForActive=async()=>{};
   let persistence=null,inspectionOpening=false,captured,selected=null,rebuildStatus=null;
   const parts={value:()=>selected?{slot:selected}:null},connectInspectionPersistence=async adapter=>{captured=adapter;return {restored:true};};
   const data={manifest:{id:'chests'},sourceHash:'source'},submittedBaseline={},session={feedback:[]},dirty=false;

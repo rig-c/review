@@ -492,11 +492,12 @@ export function createHandoffRefresh(line:()=>HTMLElement) {
 }
 
 /** Requirements (#113): the producer's spec, or the refusal in the same catalog slot. */
-export function bindRequirementsCatalog({api,path,save,panel,ui}:JobApi&{
+export function bindRequirementsCatalog({api,path,save,panel,ui,root=document}:JobApi&{
+ root?:Pick<Document,'getElementById'>;
  save?:(catalog:RequirementsCatalogView)=>void;panel:()=>RequirementsPanel|null;ui:ScopedJobUiSink;
 }):()=>Promise<void> {
  const clear=()=>{
-  const line=document.getElementById('requirements-state');
+  const line=root.getElementById('requirements-state');
   if(!line)return;
   line.textContent='Reading the producer handoff…';
   line.classList.remove('error');

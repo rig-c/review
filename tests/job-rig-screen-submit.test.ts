@@ -35,6 +35,7 @@ async function mainSend(host: Pick<RigHost, 'submitComments'>) {
   const click = new Bun.Transpiler({loader: 'ts'}).transformSync(source.slice(start, end));
   return new Function('host', 'jobSubmissionRefusal', `
     const session = {}, sendComments = {disabled: false}, general = [{id: 'draft', summary: 'unsent comment'}];
+    const managed = false, disposed = false;
     let dirty = true, saving = false, commentSending = false, commentSendState = null;
     const sent = [], messages = [], saveStates = [];
     const rigInspector = {actBar: {setSaveState: value => saveStates.push(value)}};

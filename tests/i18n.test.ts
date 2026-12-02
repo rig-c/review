@@ -1332,9 +1332,9 @@ test('#743 live host notices and act status retain English source and render in 
    for (const id of ['message', 'review-message', 'review-draft-state', 'status-copy']) {
     const node = doc.createElement('span'); node.id = id; root.append(node);
    }
-   const render = new Function('el', 'setSourceText', 'setSourceAttribute', 'titledIds', 'host', 'paired',
+   const render = new Function('el', 'setSourceText', 'setSourceAttribute', 'titledIds', 'host', 'paired', 'disposed',
     transpiler.transformSync(text + message) + ';return message;')(
-     (id: string) => doc.getElementById(id), setSourceText, setSourceAttribute, new Set(['message']), {}, false);
+     (id: string) => doc.getElementById(id), setSourceText, setSourceAttribute, new Set(['message']), {}, false, false);
    // Use the existing act bar renderer and its copies, through the same source-text writer.
    const renderStatus = new Function('options', 'setSourceText', 'setSourceAttribute',
     transpiler.transformSync('let current=null,retry=null;'+saveState) + ';return setSaveState;')({
@@ -1426,7 +1426,7 @@ test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN wh
    const viewDisposers:(()=>void)[]=[];
    const el=(id:string)=>doc.getElementById(id)!;
    const text=(id:string,v:string)=>setSourceText(el(id),v);
-   const runParts=new Function('text','el','t','viewDisposers','onLanguageChange','renderProvenance',transpiler.transformSync(mainSource.slice(partsStart,partsEnd)));
+   const runParts=new Function('text','el','t','viewDisposers','onScreenLanguage','renderProvenance',transpiler.transformSync(mainSource.slice(partsStart,partsEnd)));
    setLanguagePreference('ko');
    runParts(text,el,t,viewDisposers,()=>{},()=>{});
    applyDomI18n(doc as unknown as Document);
@@ -1450,7 +1450,7 @@ test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN wh
    const text=(id:string,v:string)=>setSourceText(el(id),v);
    const session:any={sourceHash:'s'.repeat(64),reviewedSource:{packageRevision:'v1',rig:null,motion:null}};
    const data:any={report:null,a:{reviewedSource:{packageRevision:'v1',rig:{sha256:'abcdef0123456789'.padEnd(64,'0')},motion:null}},b:{reviewedSource:{packageRevision:'v2',rig:null,motion:null}},reference:{sha256:'fedcba9876543210'.padEnd(64,'0')}};
-   const renderProv=new Function('session','text','el','t','viewDisposers','onLanguageChange',transpiler.transformSync(mainSource.slice(rpStart,rpEnd))+';return renderProvenance;')(session,text,el,t,viewDisposers,()=>{});
+   const renderProv=new Function('session','text','el','t','viewDisposers','onScreenLanguage',transpiler.transformSync(mainSource.slice(rpStart,rpEnd))+';return renderProvenance;')(session,text,el,t,viewDisposers,()=>{});
    const initRep=new Function('data','el','text',transpiler.transformSync(mainSource.slice(reportStart,reportEnd))+';return initReport;')(data,el,text);
    const runCmp=new Function('el','data','session','document','text',transpiler.transformSync(compareSource.slice(cmpStart,cmpEnd))+';return provenance;')(el,data,{binding:{}},doc,(id:string,v:string)=>{el(id).textContent=v;});
    setLanguagePreference('ko');

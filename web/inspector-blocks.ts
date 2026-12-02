@@ -26,6 +26,7 @@ export function activeBlocksUI(state:ActiveBlocks):DraftUI {return {[inspectorBl
 export function restoreActiveBlocksUI(ui:DraftUI):ActiveBlocks {return parseActiveBlocks(ui[inspectorBlocksKey]);}
 
 export interface InspectorBlocksOptions {
+ root?:Pick<Document,'getElementById'>;
  /** Sections carrying `data-inspector-panel`, each with a `.block-row` first child (or a child panel that has one). */
  sections:HTMLElement[];
  /** Subject capabilities hide inapplicable existing tabs before binding keyboard navigation. */
@@ -67,7 +68,7 @@ export function bindInspectorBlocks(options:InspectorBlocksOptions):InspectorBlo
   const children=[...section.children],directRow=children.find(isRow) as HTMLElement|undefined;
   const scrollRoot=directRow?section:children.find(node=>[...node.children].some(isRow)) as HTMLElement|undefined;if(!scrollRoot)continue;
   const row=directRow??[...scrollRoot.children].find(isRow) as HTMLElement;
-  const doc=section.ownerDocument,inside=(id:string)=>{const node=id?doc.getElementById(id):null;return node&&scrollRoot.contains(node)?node:null;};
+  const doc=section.ownerDocument,inside=(id:string)=>{const node=id?(options.root??doc).getElementById(id):null;return node&&scrollRoot.contains(node)?node:null;};
   const tabs:Tab[]=[];
   for(const button of row.querySelectorAll<HTMLButtonElement>('button[data-block-target]')){
    const id=button.dataset.blockTarget??'',panel=inside(id);if(!panel)continue;
@@ -175,7 +176,7 @@ export function bindInspectorBlocks(options:InspectorBlocksOptions):InspectorBlo
 }
 
 /** Compose the real rig acts into C6; all fields, action nodes and their listeners retain identity. */
-export function mountRigInspector(root:Document=document,actHome?:HTMLElement):BottomPanel&{body:HTMLElement;actBar:ActBar;answersRendered:boolean;syncActRow:()=>void;comments:{button:HTMLButtonElement;panel:HTMLElement}} {
+export function mountRigInspector(root:Pick<Document,'getElementById'|'querySelectorAll'|'querySelector'>=document,actHome?:HTMLElement):BottomPanel&{body:HTMLElement;actBar:ActBar;answersRendered:boolean;syncActRow:()=>void;comments:{button:HTMLButtonElement;panel:HTMLElement}} {
  const inspector=root.querySelector<HTMLElement>('.inspector')!,body=inspector.querySelector<HTMLElement>('.inspector-body')!,heading=inspector.querySelector<HTMLElement>('.inspector-heading')!;
  const feedback=root.getElementById('inspector-feedback')!,dialog=root.getElementById('review-dialog')!;
  const actions=dialog.querySelector<HTMLElement>('.review-dialog-actions')!;

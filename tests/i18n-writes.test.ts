@@ -201,7 +201,7 @@ test('#448 the real pending row renders passed, failed and unavailable states in
 test('#448 Compare renders every applied check in its actual history list',async()=>{
  const workspace=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
  expect(workspace).toContain('renderApplied as renderAppliedPanel');
- expect(workspace).toMatch(/renderAppliedPanel\(renderAppliedBlocks,readAppliedStage,\(\)=>[^\n]+,el,document\)/);
+ expect(workspace).toMatch(/renderAppliedPanel\(renderAppliedBlocks,readAppliedStage,\(\)=>[^\n]+,el,screenDom\)/);
  expect(workspace.slice(workspace.indexOf('function setEditSide('))).toContain('renderApplied();');
  const base={id:'',kind:'patch',op:'rig',what:'replace /motion/tracks/0/amp',modelHash:'0123456789abcdef',kept:true} as const;
  const check={schema:'rig-review-check-summary/1',pass:true,exitCode:0,line:'check: PASS',bars:{},gate:true} as const;

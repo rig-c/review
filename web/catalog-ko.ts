@@ -101,8 +101,6 @@ export const koCatalog: Readonly<Record<string, string>> = {
   "WORKSPACE_TARGET_UNKNOWN": "WORKSPACE_TARGET_UNKNOWN",
   "rig-review-open-workspace/1": "rig-review-open-workspace/1",
   "rig-review-open-targets/1": "rig-review-open-targets/1",
-  "rig-review-workspace-visibility/1": "rig-review-workspace-visibility/1",
-  "rig-review-workspace-ready/1": "rig-review-workspace-ready/1",
   "rig-review-owner-workspace/1:": "rig-review-owner-workspace/1:",
   // jscpd:ignore-end
   "Producer check passed": "프로듀서 검사 통과",

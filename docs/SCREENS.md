@@ -35,9 +35,8 @@ merge (R0). This documentation update adds no UI or public contract.
   - Its header moved onto the shared owner shell in #655 slice 4.
   - Its host and bundle move behind the single entry in #655 S5–S7 with no
     visible change (0 differing pixels, EN/KO, standalone and owner frame).
-  - Its layout and controls stay unchanged until S8 (status bar, header,
-    toolbars and view controls, inspector, parts explorer on the shared
-    components) is ruled. S8 waits until the rework's steps have all run once.
+  - #1363 moved the A/B comparison into the shared inspection workspace. The
+    reference and two builds use one playhead and the shared view controls.
   - Card D is **PARKED**, not planned work.
 
 ## 2. Components
@@ -48,14 +47,17 @@ The existing shell owns the header, language, workspace regions and status line.
 
 - **Shipped:** Setup · Animate · Compare in the header is the sole mode switch
   (#741). The bottom panel selects content, never a second mode.
+- The owner workspace uses target tabs in the shared header (#1363). Selecting
+  a tab shows its inspection in the shared workspace. The previous target pauses
+  and keeps its camera and source-bound draft. An unavailable tab carries its
+  existing refusal code and leaves the active inspection in place.
 - The existing workspace places the parts list at left, the toolbars above the
   main view, the resizable Inspector directly below it, and the communication
   panel at the right (#1041). The bottom panel holds the controllers tied to the
   view; the right panel holds communication with the AI. Place any new element
   by this rule.
 - Reuse `workspace-ui.ts`, `workspace-layout.ts` and `workspace-preferences.ts`
-  for shell composition, resizing, drawers and browser preferences. Embedded
-  inspection retains the existing header-hiding behavior.
+  for shell composition, resizing, drawers and browser preferences.
 - Changing a mode or content tab does not apply, approve or submit anything.
 
 #### C1a Stage navigation
@@ -257,7 +259,7 @@ These are subjects and hosts of the existing tool, not designs for new screens.
 | Remaining interview-modal work | Planned B (#722) | Extend existing interview component |
 | Remaining record-modal feedback cleanup | Planned C (#715) | Move existing memo feedback to Comments without changing contracts |
 | Legacy job-window owner surfaces | #756 shipped in [2.13.0](../CHANGELOG.md#2130); remainder removed in [4.0.0](../CHANGELOG.md#400) | Existing shared inspection and record-dialog homes |
-| Hub and owner workspace | F (#734) shipped in [2.13.0](../CHANGELOG.md#2130); hub removed in [4.0.0](../CHANGELOG.md#400) | Owner workspace remains on the single entry |
+| Hub and owner workspace | F (#734) shipped in [2.13.0](../CHANGELOG.md#2130); hub removed in [4.0.0](../CHANGELOG.md#400) | The single entry shows owner targets as tabs (#1363) |
 
 ## 4. Migration order
 

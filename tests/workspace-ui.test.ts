@@ -440,7 +440,7 @@ test('#735 source-only startup disables Comments without changing its preserved 
  const initialize=new Function('scope','with(scope){return '+new Bun.Transpiler({loader:'ts'}).transformSync('(async()=>{'+source.slice(a,b)+'})()')+';}');
  for(const preRig of [false,true]){
   const comment=new Host('button'),act=new Host();
-  const scope={data:null,session:null,readOnly:null,actReadOnly:null,host:null,rigInspector:{act,comments:{button:comment}},access:{},readOnlyReason:()=>null,
+  const scope={data:null,session:null,readOnly:null,actReadOnly:null,host:null,waitForActive:async()=>{},rigInspector:{act,comments:{button:comment}},access:{},readOnlyReason:()=>null,
    api:async(path:string)=>path==='/api/review'?{capabilities:{preRig}}:path==='/api/session'?{status:'pending'}:{capabilityRequired:false}};
   await initialize(scope);expect((comment as any).disabled??false).toBe(preRig);expect(act.hidden).toBe(preRig);
  }
@@ -493,7 +493,7 @@ for(const live of [false,true])test('#840 '+(live?'live row':'standalone heading
   binding.restore('rig');binding.dispose();
   expect(page.all().filter(node=>node.attrs.get('aria-labelledby')?.startsWith('block-tab-')).map(node=>[node.id,node.getAttribute('role'),node.getAttribute('aria-labelledby')])).toEqual(innerBefore);
   const source=await mainSource(),a=source.indexOf('    let writes:',source.indexOf('async function start():')),b=source.indexOf('    submittedBaseline=',a);
-  const scope={data:null as unknown,session:null as unknown,readOnly:null as unknown,actReadOnly:null as unknown,host:null,rigInspector:mounted,access:{},readOnlyReason:()=>null,button:(id:string)=>document.getElementById(id)!,api:async(path:string)=>path==='/api/review'?{capabilities:{preRig:true}}:path==='/api/session'?{status:'pending'}:{capabilityRequired:false}};
+  const scope={data:null as unknown,session:null as unknown,readOnly:null as unknown,actReadOnly:null as unknown,host:null,waitForActive:async()=>{},rigInspector:mounted,access:{},readOnlyReason:()=>null,button:(id:string)=>document.getElementById(id)!,api:async(path:string)=>path==='/api/review'?{capabilities:{preRig:true}}:path==='/api/session'?{status:'pending'}:{capabilityRequired:false}};
   await new Function('scope','with(scope){return '+new Bun.Transpiler({loader:'ts'}).transformSync('(async()=>{'+source.slice(a,b)+'})()')+';}')(scope);
   const preRig=bindInspectorTabs(()=>{},()=>{},row);
   try{preRig.select('feedback');expect(preRig.state()).toBe('rig');expect(originals[2]!.hidden).toBe(true);expect((mounted.comments.button as any).disabled).toBe(true);expect(mounted.act.hidden).toBe(true);expect(row.tabs.map(tab=>tab.id)).toEqual(['rig','playback']);}

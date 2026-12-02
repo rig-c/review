@@ -1079,10 +1079,13 @@ test.each([true, false])('#1156 timeline keeps idle locked with supported dial=%
 
   // Execute the gate options wired by the actual single-package workspace.
   const main = readFileSync(new URL('../web/main.ts', import.meta.url), 'utf8');
-  const start = main.indexOf('new AnimationInspectionPanel({hideGateBanner:') + 'new AnimationInspectionPanel('.length;
+  const constructor = 'new AnimationInspectionPanel(';
+  const start = main.indexOf(constructor + '{active:isActive,hideGateBanner:') + constructor.length;
+  expect(start).toBeGreaterThanOrEqual(constructor.length);
   const end = main.indexOf(",host:el('animation-inspection')", start);
-  const options = new Function('host', 'sealedRecordRigReadOnly', 'inspectionSourceState', 'turnPad',
-    `return (${main.slice(start, end)}});`)(undefined, () => null, 'ready', hasDial ? {state: {dials}} : null);
+  expect(end).toBeGreaterThan(start);
+  const options = new Function('host', 'isActive', 'paired', 'sealedRecordRigReadOnly', 'inspectionSourceState', 'turnPad',
+    `return (${main.slice(start, end)}});`)(undefined, () => true, false, () => null, 'ready', hasDial ? {state: {dials}} : null);
 
   const oldDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const oldWin = Object.getOwnPropertyDescriptor(globalThis, 'window');

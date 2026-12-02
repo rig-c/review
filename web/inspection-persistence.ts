@@ -332,6 +332,7 @@ interface PersistenceSession {id:string;revision:string;sourceHash:string;status
 interface PersistenceAdapter<T> {
  recover?:(value:unknown,baseline:T)=>T|null;
  legacyScopes?:readonly string[];
+ root?:HTMLElement;url?:URL;active?:()=>boolean;whenActive?:()=>Promise<void>;signal?:AbortSignal;
  scope:string;binding:InspectionBinding;baseline:T;session:()=>T;reviewDirty:()=>boolean;
  restoreSession:(value:T,dirty:boolean)=>void;bookmark:()=>InspectionBookmark;
  restoreBookmark:(bookmark:InspectionBookmark,signal:AbortSignal)=>Promise<void>;
@@ -339,32 +340,40 @@ interface PersistenceAdapter<T> {
  /** Saved UI state accompanies restored inputs. Discard restores the initial inputs without saved UI state. */
  afterInputs:(draft?:Pick<LocalInspectionDraft,'ui'>)=>void;onConflict:(conflict:boolean)=>void;onStatus:(message:string)=>void;
 }
-export interface PersistenceConnection {restored:boolean;restoring:()=>boolean;save:()=>Promise<void>;submitted:(session:unknown)=>Promise<void>;dispose:()=>void}
+export interface PersistenceConnection {restored:boolean;restoring:()=>boolean;save:()=>Promise<void>;submitted:(session:unknown)=>Promise<void>;suspend:()=>void;resume:()=>void;dispose:()=>void}
 const viewInputIds=new Set(['part-search','part-solo','camera-sync','appearance','layer-images','layer-mesh','layer-bones','animation-select','reference-select','person-select','axis-select','axis-value','scrub','frame-number','frame-scrub','time-input','frame-input','part-set']);
 /** Restore once after normal startup; snapshots never perform a server mutation. */
 export async function connectInspectionPersistence<T>(adapter:PersistenceAdapter<T>):Promise<PersistenceConnection> {
  let restoring=true,closed=false,conflict=false,timer:ReturnType<typeof setTimeout>|undefined;
- let navigationGeneration=0,navigationAbort:AbortController|null=null,navigationQueue=Promise.resolve(),lastNavigationHash=location.hash;
+ const {root,url:targetUrl,signal}=adapter,inputRoot=root??document,holdRoot=root??document.body;
+ const locationUrl=()=>targetUrl??new URL(location.href),active=()=>!closed&&!signal?.aborted&&(adapter.active?.()??true);
+ let navigationGeneration=0,navigationAbort:AbortController|null=null,navigationQueue=Promise.resolve(),lastNavigationHash=locationUrl().hash;
  let previousInert:boolean|null=null;
- const holdRestore=(value:boolean)=>{restoring=value;const body=document.body;if(value){if(body&&previousInert===null){previousInert=body.inert;body.inert=true;}}else if(body&&previousInert!==null){body.inert=previousInert;previousInert=null;}};
- let baseline=await sessionFingerprint(adapter.baseline);const status=adapter.onStatus,initialInputs=captureInputs();
+ const holdRestore=(value:boolean)=>{restoring=value;if(value){if(holdRoot&&previousInert===null){previousInert=holdRoot.inert;holdRoot.inert=true;}}else if(holdRoot&&previousInert!==null){holdRoot.inert=previousInert;previousInert=null;}};
+ let baseline=await sessionFingerprint(adapter.baseline);signal?.throwIfAborted();
+ const status=(value:string)=>{if(!closed&&!signal?.aborted)adapter.onStatus(value);},initialInputs=captureInputs(inputRoot);
  const store=new InspectionDraftStore(adapter.scope,adapter.binding,status,undefined,Date.now,undefined,adapter.legacyScopes);
  const recover=adapter.recover??((value:unknown,baseline:T)=>recoverSession(value,baseline as T & PersistenceSession) as T|null);
  let draft=await store.read(session=>recover(session,adapter.baseline)!==null);
- const notices=[document.getElementById('draft-recovery'),document.getElementById('review-draft-recovery')].filter((node):node is HTMLElement=>node!==null);
+ if(adapter.whenActive)await adapter.whenActive();
+ signal?.throwIfAborted();
+ const notices=[...inputRoot.querySelectorAll<HTMLElement>('#draft-recovery,#review-draft-recovery')];
  const clearNotices=()=>{for(const node of notices)node.replaceChildren();};
  const appendAction=(label:string,onclick:()=>void)=>{for(const node of notices){const button=actionButton(label,onclick);node.append(button);}};
  clearNotices();
  const download=(raw:string)=>{const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='review-local-draft.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  let explicit:InspectionBookmark|null=null;
- try{explicit=decodeBookmark(location.hash,adapter.binding);}catch(error){status(error instanceof Error?error.message:String(error));}
+ try{explicit=decodeBookmark(locationUrl().hash,adapter.binding);}catch(error){status(error instanceof Error?error.message:String(error));}
  let recovered:T|null=null,sameBaseline=false;
  if(draft){
   recovered=recover(draft.session,adapter.baseline);
   const prior=recovered?recover(adapter.baseline,draft.session as T):null;
   sameBaseline=draft.baseline===baseline||(prior!==null&&draft.baseline===await sessionFingerprint(prior));
+  signal?.throwIfAborted();
   if(!draft.reviewDirty&&(!sameBaseline||!recovered||draft.baseline!==baseline)){await store.clear();draft=null;recovered=null;}
  }
+ if(adapter.whenActive)await adapter.whenActive();
+ signal?.throwIfAborted();
  const raw=store.recovery();
  const restoreFailed=!!raw&&!draft;
  if(restoreFailed){conflict=true;adapter.onConflict(true);status('Saved draft could not be restored. Your draft has not been deleted. Download or discard it before submitting.');}
@@ -379,34 +388,38 @@ export async function connectInspectionPersistence<T>(adapter:PersistenceAdapter
  }
  if(raw&&(conflict||!draft))appendAction('Download saved local draft',()=>{download(raw);if(restoreFailed){conflict=false;adapter.onConflict(false);clearNotices();status('Saved draft downloaded · not submitted');}});
  if(conflict&&recovered)appendAction('Recover local draft as pending',()=>{try{adapter.restoreSession(('status'in(adapter.baseline as object)?{...recovered,status:'pending'}:recovered) as T,true);conflict=false;adapter.onConflict(false);clearNotices();status('Recovered local draft as pending · not submitted');save();}catch(error){status(`Local draft recovery refused: ${error instanceof Error?error.message:String(error)}`);}});
- if(conflict&&!restoreFailed)appendAction('Discard conflicting local draft',async()=>{adapter.restoreSession(structuredClone(adapter.baseline),false);restoreInputs(initialInputs,viewInputIds);adapter.afterInputs();await store.clear();conflict=false;adapter.onConflict(false);clearNotices();status('Local draft discarded · current submitted review retained.');save();});
- const selected=location.hash.startsWith('#review=')?explicit:draft?.bookmark;
- let restored=location.hash.startsWith('#review=')||!!draft;
- if(selected){try{await adapter.restoreBookmark(selected,new AbortController().signal);restored=true;}catch(error){status(`Inspection was not restored: ${error instanceof Error?error.message:String(error)}`);}}
+ if(conflict&&!restoreFailed)appendAction('Discard conflicting local draft',async()=>{adapter.restoreSession(structuredClone(adapter.baseline),false);restoreInputs(initialInputs,viewInputIds,inputRoot);adapter.afterInputs();await store.clear();if(closed||signal?.aborted)return;conflict=false;adapter.onConflict(false);clearNotices();status('Local draft discarded · current submitted review retained.');save();});
+ const linked=locationUrl().hash.startsWith('#review=');
+ const selected=linked?explicit:draft?.bookmark;
+ let restored=linked||!!draft;
+ if(selected){try{await adapter.restoreBookmark(selected,signal??new AbortController().signal);restored=true;}catch(error){status(`Inspection was not restored: ${error instanceof Error?error.message:String(error)}`);}}
+ if(adapter.whenActive)await adapter.whenActive();
+ signal?.throwIfAborted();
  if(draft){
   const excluded=new Set([...viewInputIds,'review-status','status']);if(conflict||!draft.reviewDirty){excluded.add('checkpoint-note');for(const key of Object.keys(draft.inputs))if(key.startsWith('radio:outcome:'))excluded.add(key);}
-  restoreInputs(draft.inputs,excluded);adapter.afterInputs({ui:draft.ui});
+  restoreInputs(draft.inputs,excluded,inputRoot);adapter.afterInputs({ui:draft.ui});
  }
  if(raw&&!draft)appendAction('Discard unusable local draft',async()=>{await store.clear();conflict=false;adapter.onConflict(false);clearNotices();status('Unusable local draft discarded for this review only.');save();});
  let writes=Promise.resolve();
+ let held:Pick<LocalInspectionDraft,'bookmark'|'ui'>|null=null;
  restoring=false;
  if(draft&&!conflict&&store.migrated())await save();
  else if(draft&&!conflict&&draft.baseline!==baseline)save();
  function snapshot():LocalInspectionDraft {
-  return structuredClone<LocalInspectionDraft>({schema:'rig-review-local-draft/1',sourceHash:adapter.binding.sourceHash,baseline,savedAt:new Date().toISOString(),reviewDirty:adapter.reviewDirty(),bookmark:parseBookmark(adapter.bookmark(),adapter.binding),inputs:captureInputs(),session:adapter.session(),ui:adapter.ui()});
+  return structuredClone<LocalInspectionDraft>({schema:'rig-review-local-draft/1',sourceHash:adapter.binding.sourceHash,baseline,savedAt:new Date().toISOString(),reviewDirty:adapter.reviewDirty(),bookmark:held?.bookmark??parseBookmark(adapter.bookmark(),adapter.binding),inputs:captureInputs(inputRoot),session:adapter.session(),ui:held?.ui??adapter.ui()});
  }
  async function persist(value:LocalInspectionDraft,navigation:number):Promise<void> {
   value.baseline=baseline;
-  if(await store.write(value)&&!closed&&!restoring&&navigation===navigationGeneration){const url=new URL(location.href);url.hash=encodeBookmark(value.bookmark);history.replaceState(null,'',url);lastNavigationHash=url.hash;}
+  if(await store.write(value)&&active()&&!restoring&&navigation===navigationGeneration){const url=locationUrl();url.hash=encodeBookmark(value.bookmark);if(!targetUrl)history.replaceState(null,'',url);lastNavigationHash=url.hash;}
  }
  function save():Promise<void> {
-  if(closed||restoring||conflict)return Promise.resolve();
+  if(closed||signal?.aborted||restoring||conflict)return Promise.resolve();
   try{const value=snapshot(),navigation=navigationGeneration;writes=writes.then(()=>persist(value,navigation)).catch(error=>{status(`Local view was not saved: ${error instanceof Error?error.message:String(error)}`);});
   }catch(error){status(`Local view was not saved: ${error instanceof Error?error.message:String(error)}`);}
   return writes;
  }
  function navigateView():void {
-  if(closed||location.hash===lastNavigationHash)return;
+  if(!active()||location.hash===lastNavigationHash)return;
   lastNavigationHash=location.hash;const generation=++navigationGeneration;
   navigationAbort?.abort();navigationAbort=null;if(timer)clearTimeout(timer);
   let bookmark:InspectionBookmark|null=null;
@@ -423,14 +436,25 @@ export async function connectInspectionPersistence<T>(adapter:PersistenceAdapter
    finally{if(!closed&&generation===navigationGeneration){navigationAbort=null;holdRestore(false);save();}}
   });
  }
- window.addEventListener('hashchange',navigateView);window.addEventListener('popstate',navigateView);
- function schedule():void {if(timer)clearTimeout(timer);timer=setTimeout(save,120);}
- const events=['input','change','click','pointerup','wheel'] as const;for(const event of events)window.addEventListener(event,schedule,{passive:true});
- const interval=setInterval(()=>{if(!document.hidden)save();},1000);
- const copy=document.getElementById('copy-view');const copyView=async()=>{if(closed)return;try{const url=inspectionLink(location.href,adapter.bookmark());await navigator.clipboard.writeText(url.href);history.replaceState(null,'',url);lastNavigationHash=url.hash;status('View link copied · source-bound numeric region, no review decisions.');}catch(error){status(`View link was not copied: ${error instanceof Error?error.message:String(error)}`);}};if(copy)copy.onclick=copyView;
+ if(!targetUrl){window.addEventListener('hashchange',navigateView);window.addEventListener('popstate',navigateView);}
+ function schedule():void {if(!active())return;if(timer)clearTimeout(timer);timer=setTimeout(()=>{if(active())void save();},120);}
+ const eventRoot=root??window,events=['input','change','click','pointerup','wheel'] as const;
+ for(const event of events)eventRoot.addEventListener(event,schedule,{passive:true});
+ let interval:ReturnType<typeof setInterval>|undefined;
+ function resume():void {held=null;if(interval===undefined)interval=setInterval(()=>{if(active()&&!document.hidden)void save();},1000);}
+ function suspend():void {
+  if(timer!==undefined)clearTimeout(timer);timer=undefined;
+  if(interval!==undefined)clearInterval(interval);interval=undefined;
+  try{held={bookmark:parseBookmark(adapter.bookmark(),adapter.binding),ui:adapter.ui()};}catch{/* Keep the previous view if it cannot be measured. */}
+  void save();++navigationGeneration;
+ }
+ resume();
+ const copy=inputRoot.querySelector<HTMLButtonElement>('#copy-view');
+ const copyView=async()=>{if(!active())return;const generation=navigationGeneration;try{const url=inspectionLink(locationUrl().href,adapter.bookmark());await navigator.clipboard.writeText(url.href);if(!active()||generation!==navigationGeneration)return;if(targetUrl)targetUrl.hash=url.hash;else history.replaceState(null,'',url);lastNavigationHash=url.hash;status('View link copied · source-bound numeric region, no review decisions.');}catch(error){if(active())status(`View link was not copied: ${error instanceof Error?error.message:String(error)}`);}};
+ if(copy)copy.onclick=copyView;
  return {restored,restoring:()=>restoring,save,submitted:session=>{
-  if(closed)return Promise.resolve();
+  if(closed||signal?.aborted)return Promise.resolve();
   const submitted=structuredClone(session),value=snapshot(),navigation=navigationGeneration;
   writes=writes.then(async()=>{baseline=await sessionFingerprint(submitted);await store.clear();await persist(value,navigation);});return writes;
- },dispose:()=>{save();closed=true;++navigationGeneration;navigationAbort?.abort();holdRestore(false);window.removeEventListener('hashchange',navigateView);window.removeEventListener('popstate',navigateView);if(copy?.onclick===copyView)copy.onclick=null;if(timer)clearTimeout(timer);clearInterval(interval);for(const event of events)window.removeEventListener(event,schedule);}};
+ },suspend,resume,dispose:()=>{if(closed)return;if(!held)save();closed=true;++navigationGeneration;navigationAbort?.abort();holdRestore(false);window.removeEventListener('hashchange',navigateView);window.removeEventListener('popstate',navigateView);if(copy?.onclick===copyView)copy.onclick=null;if(timer)clearTimeout(timer);clearInterval(interval);for(const event of events)eventRoot.removeEventListener(event,schedule);}};
 }

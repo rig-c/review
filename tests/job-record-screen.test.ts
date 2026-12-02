@@ -434,7 +434,7 @@ test('#784 and #1229 model-less reference package prepares and mounts with no as
 });
 
 test('#839 record parts pictures keep ordinary inspector eligibility without compiled rig data',async()=>{
- const h=await harness('parts','fixture','interview-picks'),f=h.f;try{
+ const h=await harness('parts','fixture','interview-picks'),f=h.f,viewDisposers:(()=>void)[]=[];try{
   h.dom.set('ResizeObserver',class{observe(){}disconnect(){}});h.dom.set('MutationObserver',class{observe(){}disconnect(){}});h.dom.set('window',new EventTarget());h.dom.set('requestAnimationFrame',()=>1);h.dom.set('cancelAnimationFrame',()=>{});
   Object.assign(h.dom.document,{addEventListener(){},removeEventListener(){}});
   const create=h.dom.document.createElement;h.dom.document.createElement=(tag:string)=>{const node=create(tag);node.style.setProperty=()=>{};return node;};
@@ -446,8 +446,8 @@ test('#839 record parts pictures keep ordinary inspector eligibility without com
   expect(opened.subject).toBe('parts');expect(f.workspace.result.kind).toBe('option-set');
   let available:unknown='not-bound',inspector=false;
   const element={querySelector:()=>({append(){}}),parentElement:{},checked:false},defaults={defaultCameraSync:false,defaultIdleRepeat:false,theme:'system'};
-  const environment={questionPanel:{},recordPanel:{},host:{record:{hasPicture:true},ownerActAccess:null},partsOnly:true,paired:false,localCommentSource:null,data:undefined,screenRoot:element,shell:{language:{}},rigInspector:{body:{append(){}},strip:{},comments:{button:{},panel:{querySelector:()=>null}}},communicationPanel:{append(){}},communicationPending:()=>false,viewport:{state:{}},appearance:null,workspace:null,inspectorBlocks:null,partsSubmittedIssues:new Set(),readOnly:null,actReadOnly:null,
-   el:()=>element,input:()=>element,select:()=>element,text(){},document:{},tr:(key:string)=>key,readOnlyReason:()=>null,access:{},fitCamera(){},bindAppearance:()=>({}),bindReviewDialog(){},bindInspector(){inspector=true;},
+  const environment={managed:false,screenDom:h.dom.document,viewDisposers,questionPanel:{},recordPanel:{},host:{record:{hasPicture:true},ownerActAccess:null},partsOnly:true,paired:false,localCommentSource:null,data:undefined,screenRoot:element,shell:{language:{}},rigInspector:{body:{append(){}},strip:{},comments:{button:{},panel:{querySelector:()=>null}}},communicationPanel:{append(){}},communicationPending:()=>false,viewport:{state:{}},appearance:null,workspace:null,inspectorBlocks:null,partsSubmittedIssues:new Set(),readOnly:null,actReadOnly:null,
+   el:()=>element,input:()=>element,select:()=>element,text(){},setScreenTitle(){},document:{},tr:(key:string)=>key,readOnlyReason:()=>null,access:{},fitCamera(){},bindAppearance:()=>({}),bindReviewDialog(){},bindInspector(){inspector=true;},
    bindWorkspaceUI:()=>({defaults:()=>defaults,refresh(){}}),bindInspectorBlocks:(options:{available:unknown})=>{available=options.available;return {};}};
   const run=new Function('environment',`with(environment){${new Bun.Transpiler({loader:'ts'}).transformSync(gate+'\n'+parts)};return startParts;}`)(environment);
   await run(opened,{issues:[]},{capabilityRequired:true});expect(available).toBeUndefined();expect(inspector).toBe(true);
@@ -455,7 +455,7 @@ test('#839 record parts pictures keep ordinary inspector eligibility without com
   const bind=new Function('environment',`with(environment){${new Bun.Transpiler({loader:'ts'}).transformSync(gate)};return bindWorkspace;}`)(environment);
   environment.partsOnly=false;bind(true);expect(available).toBeUndefined();bind(false);expect(available).toEqual(['feedback']);
   environment.partsOnly=true;environment.host.record.hasPicture=false;bind(false);expect(available).toEqual(['feedback']);
- }finally{await h.close();}
+ }finally{viewDisposers.forEach(dispose=>dispose());await h.close();}
 });
 
 test('#839 a question without option images retains its actual parts backdrop',async()=>{

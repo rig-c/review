@@ -7,7 +7,7 @@
  * baseline guard; Reset returns to the inspected build. The source draft keeps the pending ops (`#rig-fields-pending`);
  * the generated controls carry no ids.
  */
-import {panelNode as node,panelMake as make} from './view-controls.ts';
+import {panelNode,panelMake as make} from './view-controls.ts';
 import {arcBound,dragRow,readingPair,fieldsApplyEnabled,fieldsDraftEdits,fieldsDraftText,INHERIT_MODES,rigFieldOps,rigFieldsSource,seedStill,setInherit,setRegion,setStill,setStop,setTurn,stillParts,stopArcs,turnDial,TURN_DIAL_RANGE,TURN_PREVIEW_LABEL,type FieldEdit,type RigFieldsSource,type RigPoint,type StillEntry} from '../src/rig-fields.ts';
 import type {JsonValue,PatchOp} from '../src/config-patch.ts';
 import {SVG} from './stage-pick.ts';
@@ -16,6 +16,7 @@ import {svg} from './svg-elements.ts';
 type DialAdjust=((bones:{bone(name:string):{x:number}})=>void)|null;
 interface PaneBox {left:number;right:number;top:number;bottom:number}
 export interface RigFieldsDeps {
+ el?:typeof panelNode;root?:ParentNode;active?:()=>boolean;
  apply:(ops:PatchOp[])=>Promise<void>;
  reset:()=>Promise<void>;
  /** The angle-range reading (#108) of a bone relative to another, on the inspected and the latest scratch build. */
@@ -70,6 +71,7 @@ export function arcPath(c:{x:number;y:number},a:number,b:number,r=ARC_R):string 
 }
 
 export function bindRigFieldsPanel(deps:RigFieldsDeps):RigFieldsPanel {
+ const node=deps.el??panelNode;
  const stateLine=node('rig-fields-state'),regionArea=node('rig-fields-region'),stillArea=node('rig-fields-still'),stopsArea=node('rig-fields-stops'),inheritArea=node('rig-fields-inherit'),turnArea=node('rig-fields-turn');
  const pending=node('rig-fields-pending-list'),applyButton=node<HTMLButtonElement>('rig-fields-apply'),resetButton=node<HTMLButtonElement>('rig-fields-reset'),readingButton=node<HTMLButtonElement>('rig-fields-reading');
  const statusOut=node('rig-fields-status'),readoutArea=node('rig-fields-readout'),draft=node<HTMLTextAreaElement>('rig-fields-pending'),stage=node('rig-fields-stage'),dialLabel=node('rig-fields-dial-label');
@@ -227,7 +229,7 @@ export function bindRigFieldsPanel(deps:RigFieldsDeps):RigFieldsPanel {
  resetButton.onclick=()=>{if(busy)return;void deps.reset();};
  readingButton.onclick=()=>{const pair=pairNow();if(pair&&!busy)void deps.reading(pair.bone,pair.relative);};
  const observer=new MutationObserver(()=>place());
- for(const selector of document.querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
+ for(const selector of (deps.root??document).querySelectorAll('[data-inspector]'))observer.observe(selector,{attributes:true,attributeFilter:['aria-pressed','aria-selected']});
 
  const panel:RigFieldsPanel={
   load(config,reason){

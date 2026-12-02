@@ -71,6 +71,7 @@ export function hitVertex(overlay:OverlayWeights,project:OverlayProject,at:Overl
 }
 
 export interface WeightsViewHost {
+ root?:Pick<Document,'getElementById'|'querySelectorAll'>;
  pane:HTMLElement;canvas:HTMLElement;
  project:()=>OverlayProject|null;
  inspector:()=>string|undefined;
@@ -85,7 +86,8 @@ export interface WeightsViewHost {
 export interface WeightsView {overlay:()=>OverlayWeights|null;refresh:()=>void;sync:()=>void;dispose:()=>void;state:()=>{show:boolean;mode:WeightsMode;bone:string|null;code:string|null;hover:number|null}}
 
 export function bindWeightsView(host:WeightsViewHost):WeightsView {
- const node=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
+ const root=host.root??document;
+ const node=<T extends HTMLElement>(id:string)=>root.getElementById(id) as T;
  const show=node<HTMLButtonElement>('weights-show'),modeSelect=node<HTMLSelectElement>('weights-mode'),boneSelect=node<HTMLSelectElement>('weights-bone');
  const stateText=node<HTMLElement>('weights-state'),legend=node<HTMLElement>('weights-legend'),readout=node<HTMLElement>('weights-hover');
  let on=false,hover:number|null=null,weights:MeshWeights|null=null,mesh:SetupMesh|null=null,loadCode:string|null=null,code:string|null=null,current:OverlayWeights|null=null,loaded:{slot:string|null;model:unknown}|null=null;

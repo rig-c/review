@@ -1,7 +1,7 @@
 /** Browser workspace presentation. Source selection, player clocks and review decisions stay with the page. */
 import {WorkspacePreferenceStore,panelBounds,defaultWorkspacePanels,type WorkspaceLanguage,type WorkspacePreferences,type WorkspaceTheme} from './workspace-preferences.ts';
 import {allocateWorkspaceLayout,bindWorkspaceSeparator,bindWorkspaceDrawer,defaultWorkspaceColumns,InspectorScrollMemory,inspectorTabs,settleAnimationFrames,workspaceMinimums,workspaceStageStackMinimum,type InspectorTab,type WorkspaceColumns,type WorkspacePanel,type SeparatorRange,type DesiredWorkspacePanels,type WorkspaceLayoutSpace} from './workspace-layout.ts';
-import {bindDomI18n,getLinkLanguage,resolveLanguage,setLanguagePreference,setLinkLanguage,tr,onLanguageChange} from './i18n.ts';
+import {bindDomI18n,getLanguage,getLinkLanguage,resolveLanguage,setLanguagePreference,setLinkLanguage,tr,onLanguageChange} from './i18n.ts';
 import {panelMake,actionButton,labelledControl} from './view-controls.ts';
 
 /** Header availability belongs to the shared shell, independently of the removed step chips. */
@@ -41,6 +41,13 @@ export interface WorkspaceHeader {
  stages:HTMLElement|null;status:HTMLParagraphElement|null;language:HTMLSelectElement|null;languageLabel:HTMLLabelElement|null;
  dispose:()=>void;
 }
+function workspaceLanguagePicker(id:string):HTMLSelectElement {
+ const language=panelMake('select',{id});
+ language.dataset.appPreference='';
+ for(const [value,label] of [['en','En'],['ko','Kr']])language.append(panelMake('option',{value,textContent:label}));
+ language.setAttribute('aria-label','Language');
+ return language;
+}
 export function mountWorkspaceShell(options:WorkspaceHeaderOptions):WorkspaceHeader {
  const rig=options.compatibility==='rigStep1',paired=!!options.paired;
  const header=panelMake('header',{className:'topbar'});
@@ -59,10 +66,7 @@ export function mountWorkspaceShell(options:WorkspaceHeaderOptions):WorkspaceHea
  header.append(modeSwitch);
  const dirty=rig?panelMake('span',{id:'dirty',className:'subtle',textContent:'Loading…'}):null;
  if(dirty)header.append(panelMake('div',{className:'top-actions'},dirty));
- const language=panelMake('select',{id:'settings-language'});
- language.dataset.appPreference='';
- for(const [value,label] of [['en','En'],['ko','Kr']])language.append(panelMake('option',{value,textContent:label}));
- language.setAttribute('aria-label','Language');
+ const language=workspaceLanguagePicker('settings-language');
  const languageLabel=paired&&options.embedded?labelledControl('Language ',language):null;
  if(!languageLabel)header.append(language);
  if(options.embedded&&rig)header.hidden=true;
@@ -129,8 +133,11 @@ function measureToolbar(toolbar:HTMLElement,zoom:HTMLElement|null|undefined) {
 /** `currentTheme`, when given, is the appearance the Settings theme select shows; otherwise it shows the saved default. */
 export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceRegions;changed:()=>void;defaultTheme:(theme:WorkspaceTheme)=>void;currentTheme?:()=>WorkspaceTheme|undefined;language?:HTMLSelectElement;leftCollapse?:HTMLButtonElement;bottomPanel?:{kind:string;strip:HTMLElement;act:HTMLElement;actHome:HTMLElement;collapse:HTMLButtonElement}}):WorkspaceUI {
  const scope=options.root??document,dialogs={} as Record<WorkspacePanel,HTMLDialogElement>;
+ // The owner swaps the connected root. Keep each drawer with the screen that created it.
+ const ownerRoot=options.root?.dataset?.ownerWorkspace!==undefined?options.root:null;
+ const drawerHost=ownerRoot??document.body;
  const require=<T extends HTMLElement=HTMLElement>(id:string,optional=false)=>{const selector='#'+id,node=(options.root?.id===id?options.root:scope.querySelector<HTMLElement>(selector))??Object.values(dialogs).map(dialog=>dialog.id===id?dialog:dialog.querySelector<HTMLElement>(selector)).find(Boolean)??null;if(!node&&!optional)throw new Error('Missing workspace element: '+id);return node as T;};
- const regions=options.regions,layout=regions?.layout??document.querySelector<HTMLElement>('.layout')!,main=regions?.main??layout.querySelector<HTMLElement>('main')!,stage=regions?.stage??require('stage-layout'),inspector=regions?regions.bottom:document.querySelector<HTMLElement>('.inspector')!,explorer=regions?regions.right:document.getElementById('parts-explorer');
+ const regions=options.regions,layout=regions?.layout??scope.querySelector<HTMLElement>('.layout')!,main=regions?.main??layout.querySelector<HTMLElement>('main')!,stage=regions?.stage??require('stage-layout'),inspector=regions?regions.bottom:scope.querySelector<HTMLElement>('.inspector')!,explorer=regions?regions.right:scope.querySelector<HTMLElement>('#parts-explorer');
  const leftCollapse=options.leftCollapse;
  let leftCollapsed=false;
  layout.classList.add('workspace-layout');
@@ -146,6 +153,7 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
  const header=[...left.children].find(node=>node.className.split(' ').includes('left-header'))??null;
  const sourceList=document.createElement('div');sourceList.className='workspace-sources';sourceList.append(...[...left.childNodes].filter(node=>node!==header));left.append(sourceList);
  const settings=leftCollapse?null:document.createElement('section');
+ const pairLanguage=settings&&ownerRoot?.dataset.ownerWorkspace==='compare'?workspaceLanguagePicker('settings-panel-language'):null;
  // The header holds the expand/collapse control; the body is hidden while collapsed (a workspace preference, default collapsed).
  const settingsToggle=settings&&document.createElement('button'),settingsBody=settings&&document.createElement('div');
  if(settings&&settingsToggle&&settingsBody){
@@ -154,6 +162,7 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
  settingsBody.innerHTML='<label>Theme <select id="settings-theme" data-app-preference><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select></label><label><input id="settings-sync" data-app-preference type="checkbox">Sync cameras by default</label><label><input id="settings-idle" data-app-preference type="checkbox">Repeat</label><button id="settings-reset" type="button">Reset layout</button><p class="hint">Defaults apply to new inspections. Links and source drafts retain their explicit view.</p><p id="settings-state" class="hint" role="status"></p>';
  const sharedLanguage=options.language??require<HTMLSelectElement>('settings-language');
  if(!sharedLanguage.closest('header'))settingsBody.firstElementChild!.after(sharedLanguage.parentElement!);
+ if(pairLanguage)settingsBody.firstElementChild!.after(labelledControl('Language ',pairLanguage));
  sourceList.append(settings);
  }
  const status=settings?require('settings-state'):null;
@@ -193,7 +202,7 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
   const targetPanel=leftCollapse&&panel===columns.left;
   const dialog=document.createElement('dialog');dialog.className='workspace-drawer';dialog.id='workspace-drawer-'+panel;dialog.dataset.panel=panel;const close=document.createElement('button');close.type='button';close.textContent=targetPanel?'Close':'Close '+labels[panel];close.className='workspace-drawer-close';
   // The drawer's header stays above its scrolling panel: title and the close action.
-  const header=document.createElement('div');header.className='sticky-header workspace-drawer-header';const title=document.createElement('span');title.textContent=labels[panel];header.append(title,close);dialog.append(header);document.body.append(dialog);dialogs[panel]=dialog;
+  const header=document.createElement('div');header.className='sticky-header workspace-drawer-header';const title=document.createElement('span');title.textContent=labels[panel];header.append(title,close);dialog.append(header);drawerHost.append(dialog);dialogs[panel]=dialog;
   if(leftCollapse&&targetPanel){
    const redock=(event:Event)=>{
     if(!leftCollapsed||allocateWorkspaceLayout(available,desired,columns).leftMode!=='panel')return;
@@ -202,7 +211,33 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
    trigger.addEventListener('click',redock);
    disposers.push(()=>trigger.removeEventListener('click',redock));
   }
-  disposers.push(bindWorkspaceDrawer({trigger,drawer:dialog,label:labels[panel],close,modal:()=>panel!==communicationKey||!hasInterviewForm()}));
+  const modal=()=>panel!==communicationKey||!hasInterviewForm();
+  if(ownerRoot){
+   const mark=()=>{if(!dialog.open)dialog.toggleAttribute('data-owner-modal',modal());};
+   trigger.addEventListener('click',mark);
+   disposers.push(()=>trigger.removeEventListener('click',mark));
+  }
+  disposers.push(bindWorkspaceDrawer({trigger,drawer:dialog,label:labels[panel],close,modal:()=>!ownerRoot&&modal()}));
+ }
+ if(ownerRoot){
+  // The inspection is modal within its own stage. The outer target navigation remains reachable.
+  const openModal=()=>ownerRoot.querySelector<HTMLDialogElement>(':scope>.workspace-drawer[data-owner-modal][open]');
+  const inert=new Set<HTMLElement>();
+  const unblock=()=>{for(const region of inert)region.inert=false;inert.clear();};
+  const drawerChanged=new MutationObserver(()=>{
+   if(!openModal()){unblock();return;}
+   for(const region of ownerRoot.querySelectorAll<HTMLElement>(':scope>:is(.layout,.workspace-act-row,.status-bar)')){
+    if(!region.inert){region.inert=true;inert.add(region);}
+   }
+  });
+  for(const dialog of Object.values(dialogs))drawerChanged.observe(dialog,{attributes:true,attributeFilter:['open']});
+  const closeOnEscape=(event:KeyboardEvent)=>{
+   if(event.defaultPrevented||event.key!=='Escape')return;
+   const drawer=openModal();if(!drawer)return;
+   event.preventDefault();drawer.close();
+  };
+  ownerRoot.addEventListener('keydown',closeOnEscape);
+  disposers.push(()=>{drawerChanged.disconnect();unblock();ownerRoot.removeEventListener('keydown',closeOnEscape);});
  }
  const bottomCollapseKey=bottom?`rig-review-bottom-collapsed/${bottom.kind}`:'';
  let collapsed=false;
@@ -217,9 +252,10 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
  };
  const panelFor=(tab:InspectorTab)=>require('inspector-'+tab);
  const userByTab=new Map<InspectorTab,boolean>(),extentByTab=new Map<InspectorTab,string>(),extentOf=(panel:HTMLElement)=>`${panel.scrollWidth}:${panel.scrollHeight}:${panel.clientWidth}:${panel.clientHeight}`;
- const capture=()=>{if(!tabs.length)return;const tab=active(),section=require('inspector-'+tab),panel=panelFor(tab),saved=memory.snapshot()[tab];if(!section.hidden&&(!saved||saved.x<=Math.max(0,panel.scrollWidth-panel.clientWidth)&&saved.y<=Math.max(0,panel.scrollHeight-panel.clientHeight)))memory.capture(tab,panel,false);};
- const restore=()=>{if(disposed||!tabs.length)return;const tab=active(),panel=panelFor(tab);if(panel.clientWidth>0||panel.clientHeight>0)extentByTab.set(tab,extentOf(panel));memory.restore(tab,panel);};
- const schedule=()=>{if(!disposed&&!frame)frame=requestAnimationFrame(()=>{frame=0;apply();});};
+ const attached=()=>!ownerRoot||ownerRoot.isConnected;
+ const capture=()=>{if(!tabs.length||!attached())return;const tab=active(),section=require('inspector-'+tab),panel=panelFor(tab),saved=memory.snapshot()[tab];if(!section.hidden&&(!saved||saved.x<=Math.max(0,panel.scrollWidth-panel.clientWidth)&&saved.y<=Math.max(0,panel.scrollHeight-panel.clientHeight)))memory.capture(tab,panel,false);};
+ const restore=()=>{if(disposed||!tabs.length||!attached())return;const tab=active(),panel=panelFor(tab);if(panel.clientWidth>0||panel.clientHeight>0)extentByTab.set(tab,extentOf(panel));memory.restore(tab,panel);};
+ const schedule=()=>{if(!disposed&&!frame&&attached())frame=requestAnimationFrame(()=>{frame=0;apply();});};
  const dock=(panel:WorkspacePanel,drawer:boolean)=>{
   const element=node(panel),dialog=dialogs[panel],trigger=buttons[panel];trigger.hidden=!drawer;handles[panel].hidden=drawer;
   if(bottom&&panel==='inspectorHeight'){
@@ -232,7 +268,7 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
  };
  const bindings=present.map(panel=>bindWorkspaceSeparator({element:handles[panel],panel,...(sides[panel]?{side:sides[panel]}:{}),controls:node(panel).id,label:leftCollapse&&panel===columns.left?labels[panel]:'Resize '+labels[panel],range:()=>workspaceResizeRange(available,desired,panel,shownColumns),resolveDesired:value=>workspaceResizeTarget(available,desired,panel,value,shownColumns),desired:()=>desired[panel],resize:value=>{desired={...desired,[panel]:value};apply();},commit:value=>store.update({panels:{[panel]:value}})}));
  function apply():void {
-  if(disposed||applying)return;applying=true;
+  if(disposed||applying||!attached())return;applying=true;
   try{
    const quiet=!!communicationKey&&!communicationShown(),shown:WorkspaceColumns={left:leftCollapsed?null:columns.left,right:quiet?null:columns.right};
    if(communicationKey){explorer!.hidden=quiet;handles[communicationKey].hidden=quiet;if(quiet){buttons[communicationKey].hidden=true;if(dialogs[communicationKey].open)dialogs[communicationKey].close();}}
@@ -333,7 +369,8 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
   // A stored or default 'system' becomes the browser's language once (ko → ko, else en) and is kept (#873).
   const shown=value.language==='system'?resolveLanguage('system'):value.language;
   if(value.language==='system'&&!languageMigrated){languageMigrated=true;store.update({language:shown});}
-  setLanguagePreference(shown);settingsToggle.setAttribute('aria-expanded',String(!value.settingsCollapsed));settingsBody.hidden=value.settingsCollapsed;settings.dataset.collapsed=String(value.settingsCollapsed);theme.value=options.currentTheme?.()??value.theme;language.value=getLinkLanguage()??shown;sync.checked=value.defaultCameraSync;idle.checked=value.defaultIdleRepeat;status.textContent=tr(store.status().detail);};
+  if(!ownerRoot)setLanguagePreference(shown);
+  settingsToggle.setAttribute('aria-expanded',String(!value.settingsCollapsed));settingsBody.hidden=value.settingsCollapsed;settings.dataset.collapsed=String(value.settingsCollapsed);theme.value=options.currentTheme?.()??value.theme;language.value=ownerRoot?getLanguage():getLinkLanguage()??shown;sync.checked=value.defaultCameraSync;idle.checked=value.defaultIdleRepeat;status.textContent=tr(store.status().detail);};
  const revealInspector=()=>{
   if(!inspector)return;
   if(bottom&&collapsed){collapsed=false;try{localStorage.setItem(bottomCollapseKey,'false');}catch{}apply();}
@@ -361,7 +398,20 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
   disposers.push(()=>{leftCollapse.onclick=null;});
  }
  if(theme&&language&&sync&&idle&&settingsToggle){
-  theme.onchange=()=>{store.update({theme:theme.value as WorkspaceTheme});options.defaultTheme(store.get().theme);};language.onchange=()=>{setLinkLanguage(null);store.update({language:language.value as WorkspaceLanguage});setLanguagePreference(store.get().language);};sync.onchange=()=>{store.update({defaultCameraSync:sync.checked});};idle.onchange=()=>{store.update({defaultIdleRepeat:idle.checked});};require<HTMLButtonElement>('settings-reset').onclick=()=>store.resetLayout();settingsToggle.onclick=()=>{store.update({settingsCollapsed:!store.get().settingsCollapsed});};
+  theme.onchange=()=>{store.update({theme:theme.value as WorkspaceTheme});options.defaultTheme(store.get().theme);};sync.onchange=()=>{store.update({defaultCameraSync:sync.checked});};idle.onchange=()=>{store.update({defaultIdleRepeat:idle.checked});};require<HTMLButtonElement>('settings-reset').onclick=()=>store.resetLayout();settingsToggle.onclick=()=>{store.update({settingsCollapsed:!store.get().settingsCollapsed});};
+  const chooseLanguage=(picker:HTMLSelectElement,save:boolean)=>{
+   const value=picker.value as WorkspaceLanguage;
+   setLinkLanguage(null);
+   if(save)store.update({language:value});
+   setLanguagePreference(save?store.get().language:value);
+  };
+  language.onchange=()=>chooseLanguage(language,!ownerRoot);
+  if(pairLanguage)pairLanguage.onchange=()=>chooseLanguage(pairLanguage,true);
+  if(ownerRoot){
+   const syncLanguage=(value:string)=>{language.value=value;if(pairLanguage)pairLanguage.value=value;};
+   const offLanguage=onLanguageChange(syncLanguage);syncLanguage(getLanguage());
+   disposers.push(()=>{offLanguage();language.onchange=null;if(pairLanguage)pairLanguage.onchange=null;});
+  }
  }
  bindDomI18n(document);const unsubscribe=store.subscribe(value=>{desired={...value.panels};renderSettings();schedule();});renderSettings();
  for(const tab of tabs){

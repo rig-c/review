@@ -8,7 +8,7 @@
  * A kind the rig cannot offer (no mesh slot, no ik or transform constraint, fewer than two slots) is disabled with the
  * reason. Scene targets, stage-point targets, the part exception lists and waivers (`may_fold`) are not written here.
  */
-import {panelNode as node,panelMake as make,labelledControl as labelled} from './view-controls.ts';
+import {panelNode,panelMake as make,labelledControl as labelled} from './view-controls.ts';
 import {jsonPost,requestRefusalText} from './rebuild-client.ts';
 import {KIND_FIELDS,REQUIREMENT_KINDS,REQUIREMENT_NAME,REQUIREMENTS_CONTEXT_SCHEMA,requirementEntry,requirementsDocument,requirementsFileText,type BonePoint,type Requirement,type RequirementKind,type RequirementRow,type RequirementsBuild,type RequirementsContext,type RequirementsRequest} from '../src/requirements.ts';
 import type {RequirementsJob} from '../src/requirements-run.ts';
@@ -39,6 +39,7 @@ export async function runRequirementsRequest(body:RequirementsRequest,{
 }
 
 export interface RequirementsPanelDeps {
+ el?:typeof panelNode;
  editContext?:()=>number;
  /** Runs the check of this file text's requirements; the panel shows what comes back. */
  check:(body:RequirementsRequest)=>Promise<RequirementsJobView|RequirementsRefusal|null>;
@@ -106,6 +107,7 @@ function measuredFor(row:RequirementRow|undefined,field:string):number|null {
 const options=(select:HTMLSelectElement,values:readonly string[],label=(v:string)=>v)=>{const keep=select.value;select.replaceChildren(...values.map(v=>make('option',{value:v,textContent:label(v)})));if(values.includes(keep))select.value=keep;};
 
 export function bindRequirementsPanel(deps:RequirementsPanelDeps):RequirementsPanel {
+ const node=deps.el??panelNode;
  const body=node('requirements-body');
  const state=make('p',{className:'hint',id:'requirements-state',textContent:'Reading the producer handoff…'});
  const kind=make('select',{id:'requirements-kind'}),animation=make('select',{id:'requirements-animation'});
