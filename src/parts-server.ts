@@ -3,6 +3,7 @@ import { PNG } from 'pngjs';
 import { readFile } from 'node:fs/promises';
 import { appRoot, buildWeb, entryHtml } from './build.ts';
 import { accessGate } from './open-protocol.ts';
+import { bindLocalServer } from './server.ts';
 import { createLiveLifecycle, LIVE_PATH, type LiveExitInfo, type UpgradableServer } from './live-lifecycle.ts';
 import {preparePartsComment} from './parts-comment-crops.ts';
 import {serveReference} from './reference.ts';
@@ -113,7 +114,7 @@ export async function startPartsServer(pkg: PartsViewPackage, options: PartsServ
         message === 'JOB_IDEMPOTENCY_CONFLICT' ? 409 : 400);
     }
   };
-  const server = Bun.serve({ hostname: '127.0.0.1', port: options.port ?? 4317, websocket: live.websocket, async fetch(req, srv) { const res = await handle(req, srv.port, srv); return res as Response; } });
+  const server = bindLocalServer(options.port ?? 4317, live, handle);
   rawStop = server.stop.bind(server);
   server.stop = ((closeActiveConnections?: boolean) => { live.stop(); return rawStop!(closeActiveConnections); }) as typeof server.stop;
   const shutdown = async () => {
