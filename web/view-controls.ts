@@ -5,55 +5,6 @@ import type {partsViewJson} from '../src/parts-view.ts';
 import {setSourceAttribute,tr,t,setSourceText} from './i18n.ts';
 import {sharedCommentMarkup,sharedViewToolsMarkup,rigLayerControlsMarkup} from '../src/rig-workspace-markup.ts';
 
-type CameraTarget=NonNullable<ControlView['activeCamera']>;
-type PartsControlSubject=Pick<ReturnType<typeof partsViewJson>,'items'|'painting'|'previousDraft'>;
-
-/** The capabilities used by the view controls, independent of the mounted screen. */
-export interface StageControlContext {
- readonly applyAxis:() => void;
- readonly chooseAxis:() => void;
- readonly controls:Pick<ReturnType<typeof createViewControls>,'setDisabled'>;
- readonly drawPlayer:(player:RigPlayer) => void;
- readonly drawRig:(draw:() => void) => void;
- readonly el:<T extends HTMLElement = HTMLElement>(id:string) => T;
- readonly errorText:(error:unknown) => string;
- readonly fitCamera:() => void;
- readonly input:(id:string) => HTMLInputElement;
- readonly isActive:() => boolean;
- lastPoseFrame:number;
- readonly layers:{images:boolean;mesh:boolean};
- readonly message:(value:string,error?:boolean) => void;
- readonly onScreenLanguage:(refresh:() => void) => () => void;
- readonly option:(value:string,label:string) => HTMLOptionElement;
- readonly partsOnly:boolean;
- readonly partsSubject:{
-  redraw():void;
-  paintingDifferenceAvailable():boolean;
-  setComparison(mode:'difference'|'overlay'|'part',operand?:'previous-draft'|'painting'):Promise<boolean>;
-  opacity(value:number):void;
-  differenceAvailable():boolean;
- }|null;
- readonly player:RigPlayer|null;
- readonly renderLayout:() => void;
- readonly renderSequenceFrame:() => void;
- readonly screenDom:Pick<Document,'getElementById'|'querySelectorAll'>;
- readonly select:(id:string) => HTMLSelectElement;
- selectedPerson:string;
- readonly selectedSceneCamera:() => object|null;
- readonly shortcutDom:Pick<Document,'getElementById'|'addEventListener'|'removeEventListener'>;
- readonly showInspector:(name:string) => void;
- readonly showReference:(id:string) => Promise<void>;
- readonly text:(id:string,value:string) => void;
- readonly unitScaleMessage:(target:CameraTarget) => void;
- view:SingleLayout;
- readonly viewDisposers:(() => void)[];
- readonly viewport:{
-  bindControls(onUnitScale:(target:CameraTarget) => void):() => void;
-  bindNavigation(carryRig:undefined,enabled:() => boolean):() => void;
-  observeResize():Pick<ResizeObserver,'disconnect'>;
- };
-}
-
 /** Local inspection controls; these never write source or review state. */
 export const panelNode=<T extends HTMLElement>(id:string)=>{const found=document.getElementById(id);if(!found)throw new Error(`Missing UI element: ${id}`);return found as T;};
 export const panelMake=<K extends keyof HTMLElementTagNameMap>(tag:K,props:Record<string,unknown>={},...children:(Node|string)[]):HTMLElementTagNameMap[K]=>{const item=document.createElement(tag);Object.assign(item,props);item.append(...children);return item;};
@@ -407,6 +358,55 @@ export function bindInspectorTabs(changed:()=>void,beforeChange:()=>void=()=>{},
  for(const mode of modes){const click=()=>activate(mode.id,true);mode.button.onclick=click;disposers.push(()=>{if(mode.button.onclick===click)mode.button.onclick=null;});}
  if(row.initialize){active??=tabs[0];if(active)render(active);}else reflect();
  return {select:id=>activate(id,true),restore:id=>activate(id,false),state:()=>active?.id,dispose(){disposed=true;for(const dispose of disposers)dispose();scrolls.clear();}};
+}
+
+type CameraTarget=NonNullable<ControlView['activeCamera']>;
+type PartsControlSubject=Pick<ReturnType<typeof partsViewJson>,'items'|'painting'|'previousDraft'>;
+
+/** The capabilities used by the view controls, independent of the mounted screen. */
+export interface StageControlContext {
+ readonly applyAxis:() => void;
+ readonly chooseAxis:() => void;
+ readonly controls:Pick<ReturnType<typeof createViewControls>,'setDisabled'>;
+ readonly drawPlayer:(player:RigPlayer) => void;
+ readonly drawRig:(draw:() => void) => void;
+ readonly el:<T extends HTMLElement = HTMLElement>(id:string) => T;
+ readonly errorText:(error:unknown) => string;
+ readonly fitCamera:() => void;
+ readonly input:(id:string) => HTMLInputElement;
+ readonly isActive:() => boolean;
+ lastPoseFrame:number;
+ readonly layers:{images:boolean;mesh:boolean};
+ readonly message:(value:string,error?:boolean) => void;
+ readonly onScreenLanguage:(refresh:() => void) => () => void;
+ readonly option:(value:string,label:string) => HTMLOptionElement;
+ readonly partsOnly:boolean;
+ readonly partsSubject:{
+  redraw():void;
+  paintingDifferenceAvailable():boolean;
+  setComparison(mode:'difference'|'overlay'|'part',operand?:'previous-draft'|'painting'):Promise<boolean>;
+  opacity(value:number):void;
+  differenceAvailable():boolean;
+ }|null;
+ readonly player:RigPlayer|null;
+ readonly renderLayout:() => void;
+ readonly renderSequenceFrame:() => void;
+ readonly screenDom:Pick<Document,'getElementById'|'querySelectorAll'>;
+ readonly select:(id:string) => HTMLSelectElement;
+ selectedPerson:string;
+ readonly selectedSceneCamera:() => object|null;
+ readonly shortcutDom:Pick<Document,'getElementById'|'addEventListener'|'removeEventListener'>;
+ readonly showInspector:(name:string) => void;
+ readonly showReference:(id:string) => Promise<void>;
+ readonly text:(id:string,value:string) => void;
+ readonly unitScaleMessage:(target:CameraTarget) => void;
+ view:SingleLayout;
+ readonly viewDisposers:(() => void)[];
+ readonly viewport:{
+  bindControls(onUnitScale:(target:CameraTarget) => void):() => void;
+  bindNavigation(carryRig:undefined,enabled:() => boolean):() => void;
+  observeResize():Pick<ResizeObserver,'disconnect'>;
+ };
 }
 
 export function bindRigReferenceControls(stage:StageControlContext):void {
