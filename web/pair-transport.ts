@@ -17,8 +17,10 @@ type PairInputs={a:InputState;b:InputState;reference:InputState;domain:PairDomai
 type PairTransportHost={
  data:CompareResponse;access:InstanceAccess;video:HTMLVideoElement;signal:AbortSignal;
  el:<T extends HTMLElement=HTMLElement>(id:string)=>T;
+ input:(id:string)=>HTMLInputElement;select:(id:string)=>HTMLSelectElement;button:(id:string)=>HTMLButtonElement;
  api:<T>(path:string)=>Promise<T>;
  text:(id:string,value:string)=>void;message:(value:string,error?:boolean)=>void;
+ beginInspectionStatus?:()=>((value:string)=>void);
  players:Partial<Record<Side,RigPlayer>>;
  player:(side:Side,mode:SeekMode)=>InspectionPlayer;
  seekMode:(time:number,continuing:boolean)=>Exclude<SeekMode,'present'>;
@@ -28,8 +30,7 @@ type PairTransportHost={
 
 /** The ordered pair is driven by decoded Reference time, with the single screen owning cameras and tools. */
 export function bindPairTransport(host:PairTransportHost) {
- const {data,access,video,el,api,text,message,players}=host;
- const input=(id:string)=>el<HTMLInputElement>(id),select=(id:string)=>el<HTMLSelectElement>(id),button=(id:string)=>el<HTMLButtonElement>(id);
+ const {data,access,video,el,input,select,button,api,text,message,players}=host;
  const describe=(value:unknown)=>value instanceof Error?value.message:String(value);
  const inspectionPlayer=host.player;
  let domain:CompareDomain|null=null,trace:CompareTrace|null=null,lastPresented:ReferenceSample|null=null;
@@ -135,13 +136,13 @@ function seekReferenceFrame(target: number, signal: AbortSignal,selected:VideoFr
   return new Promise((resolve, reject) => {
     let seeked = false, presented: ReferenceSample | null = null, cancelFrame: (() => void) | undefined;
     const hasFrames = typeof video.requestVideoFrameCallback === 'function';
-    const timer = setTimeout(() => finish(new Error('Timed out waiting for reference video seek / decoded-frame response.')), 10000);
-    const cleanup = () => { clearTimeout(timer); video.removeEventListener('seeked', onSeeked); video.removeEventListener('error', onError); signal.removeEventListener('abort', onAbort); cancelFrame?.(); };
-    const finish = (error?: Error) => { if (error) { cleanup(); reject(error); } else if (seeked && presented) { cleanup(); resolve(presented); } };
-    const onSeeked = () => { seeked = true; if (!hasFrames) presented = { time: video.currentTime, source: 'current-time' }; finish(); };
-    const onError = () => finish(new Error('Reference video seek failed'));
-    const onAbort = () => finish(new DOMException('Newer reference seek requested', 'AbortError'));
-    if (signal.aborted) { finish(new DOMException('Reference seek aborted', 'AbortError')); return; }
+    const timer = setTimeout(() => settleDecodedReferenceSeek(new Error('Timed out waiting for reference video seek / decoded-frame response.')), 10000);
+    const releaseReferenceSeekListeners = () => { clearTimeout(timer); video.removeEventListener('seeked', onSeeked); video.removeEventListener('error', onError); signal.removeEventListener('abort', onAbort); cancelFrame?.(); };
+    const settleDecodedReferenceSeek = (error?: Error) => { if (error) { releaseReferenceSeekListeners(); reject(error); } else if (seeked && presented) { releaseReferenceSeekListeners(); resolve(presented); } };
+    const onSeeked = () => { seeked = true; if (!hasFrames) presented = { time: video.currentTime, source: 'current-time' }; settleDecodedReferenceSeek(); };
+    const onError = () => settleDecodedReferenceSeek(new Error('Reference video seek failed'));
+    const onAbort = () => settleDecodedReferenceSeek(new DOMException('Newer reference seek requested', 'AbortError'));
+    if (signal.aborted) { settleDecodedReferenceSeek(new DOMException('Reference seek aborted', 'AbortError')); return; }
     signal.addEventListener('abort', onAbort, { once: true }); video.addEventListener('seeked', onSeeked); video.addEventListener('error', onError, { once: true });
     try {
       // Registered while paused before changing currentTime, so a fast seek
@@ -149,15 +150,15 @@ function seekReferenceFrame(target: number, signal: AbortSignal,selected:VideoFr
       if (hasFrames) cancelFrame = requestDecodedReferenceTime(video, time => {
         const actual = selected ? referenceFrameAtTime(referenceFrames!, time) : null;
         if (selected && actual?.index !== selected.index) {
-          finish(new ReferenceSelectionUnavailable('REFERENCE_FRAME_MISMATCH: decoded frame does not match selected reference PTS; choose another supported time to inspect'));
+          settleDecodedReferenceSeek(new ReferenceSelectionUnavailable('REFERENCE_FRAME_MISMATCH: decoded frame does not match selected reference PTS; choose another supported time to inspect'));
           return;
         }
         presented = { time, source: 'video-frame' };
-        finish();
+        settleDecodedReferenceSeek();
       });
       video.currentTime = seekPosition;
-      if (!video.seeking) { seeked = true; if (!hasFrames) presented = { time: video.currentTime, source: 'current-time' }; finish(); }
-    } catch (error) { finish(new Error(describe(error))); }
+      if (!video.seeking) { seeked = true; if (!hasFrames) presented = { time: video.currentTime, source: 'current-time' }; settleDecodedReferenceSeek(); }
+    } catch (error) { settleDecodedReferenceSeek(new Error(describe(error))); }
   });
 }
 
@@ -166,6 +167,7 @@ async function seekTo(target: number,producer:{side:Side;frame:number;time:numbe
   if(!continuing)idleHeld=true;
   let selected:VideoFrame|null=null;
   try { requireCommonTime(target, domain);if(referenceFrames&&typeof video.requestVideoFrameCallback==='function')selected=inspectionReferenceFrame(referenceFrames,target,domain); } catch (error) { message(describe(error), true); return; }
+  const reportInspection=host.beginInspectionStatus?.()??message;
   stop(); seekAbort?.abort(); seekAbort = new AbortController(); const signal = seekAbort.signal, generation = ++latestSeek; seeking = true; invalidateTrace('Synchronizing reference video and both rigs');
   try {
     const sample=await seekReferenceFrame(target,signal,selected);
@@ -176,7 +178,8 @@ async function seekTo(target: number,producer:{side:Side;frame:number;time:numbe
     const value=inspected.inspection!;
     if (generation !== latestSeek || signal.aborted) return;
     requestedProducer=producer;endStopReason=endReason;seeking = false; lastPresented = { time: value.reference, source: value.source }; renderTrace(value);renderPresentation(inspected);
-    message(endReason??'Inspecting both rigs at the actual reference video time.');
+    if(endReason!==null)message(endReason);
+    else reportInspection('Inspecting both rigs at the actual reference video time.');
   } catch (error) { if (!signal.aborted && generation === latestSeek){if(error instanceof ReferenceSelectionUnavailable){stop();invalidateTrace(describe(error));message(describe(error),true);}else failPair(error);} }
   finally { if (generation === latestSeek) { seeking = false; frameControls(); } }
 }

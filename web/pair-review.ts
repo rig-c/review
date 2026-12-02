@@ -7,6 +7,7 @@ import {setSourceText,tr} from './i18n.ts';
 type PairReviewHost={
  data:CompareResponse;initial:CompareSession;
  el:<T extends HTMLElement=HTMLElement>(id:string)=>T;
+ button:(id:string)=>HTMLButtonElement;
  api:<T>(path:string,init?:RequestInit)=>Promise<T>;
  text:(id:string,value:string)=>void;message:(value:string,error?:boolean)=>void;
  download:(name:string,content:string,mime:string)=>void;
@@ -16,11 +17,10 @@ type PairReviewHost={
 
 /** Compare's ordered feedback and exports use the existing session and act row. */
 export function bindPairReview(host:PairReviewHost) {
- const {data,el,api,text,message,download}=host;
- const button=(id:string)=>el<HTMLButtonElement>(id);
+ const {data,el,button,api,text,message,download}=host;
  const describe=(value:unknown)=>value instanceof Error?value.message:String(value);
  let session=host.initial,submittedBaseline=structuredClone(session),saving=false,dirty=false;
- function savedState():void {
+ function renderPairSubmissionState():void {
   text('save-state',dirty?'Unsubmitted changes':session.updatedAt?'Submitted':'Not submitted');
   el('save-state').classList.toggle('dirty',dirty);
   button('submit').disabled=saving||host.conflicting()||!!host.readOnly()||session.feedbackWarnings.length>0;
@@ -45,10 +45,10 @@ function renderFeedback(): void {
     row.append(title, summary);
     for (const warning of session.feedbackWarnings.filter(value => value.id === feedback.id)) { const note = document.createElement('p'); note.className = 'hint'; note.textContent = `Validation warning · ${warning.error}`; row.append(note); }
     const details = document.createElement('details'), heading = document.createElement('summary'), source = document.createElement('pre'); heading.textContent = 'Saved feedback and inspection context'; source.className = 'feedback-json'; source.textContent = JSON.stringify(feedback, null, 2); details.append(heading, source);
-    const remove = actionButton('Delete', () => { session.feedback = session.feedback.filter(value => value.id !== feedback.id); session.feedbackWarnings = session.feedbackWarnings.filter(warning => warning.id !== feedback.id); changed(); });
+    const remove = actionButton('Delete', () => { session.feedback = session.feedback.filter(value => value.id !== feedback.id); session.feedbackWarnings = session.feedbackWarnings.filter(warning => warning.id !== feedback.id); markPairDraftChanged(); });
     row.append(details);if((feedback.context as any)?.comment?.schema!=='rig-review-comment/1'||!submittedBaseline?.feedback.some(f=>f.id===feedback.id))row.append(remove); list.append(row);
   }
-  savedState();
+  renderPairSubmissionState();
 }
 
 const md = (value: string) => value.replace(/[\\`*_{}\[\]<>]/g, '\\$&');
@@ -73,7 +73,7 @@ function issue(feedback: CompareFeedback) {
   const unchecked=session.feedback.map(f=>appliedCheckRefusal((f.context as Record<string,unknown>|undefined)?.applied)).find(Boolean);
   if(unchecked){message(unchecked,true);return;}
   if(saving)return;
-  saving=true;savedState();
+  saving=true;renderPairSubmissionState();
   const payload=submission(session),feedback=session.feedback;
   try{
    const saved=await api<CompareSession>('/api/compare/session',{
@@ -86,17 +86,17 @@ function issue(feedback: CompareFeedback) {
    renderFeedback();
    message(dirty?'Changes were made during submission. Submit again.':'Submitted');
   }catch(error){message(`Submission failed: ${describe(error)}`,true);}
-  finally{saving=false;savedState();}
+  finally{saving=false;renderPairSubmissionState();}
  };
   button('export-json').onclick = () => { download(`${session.id}-feedback.json`, JSON.stringify({ ...session, schema: 'rig-review-compare-feedback/1', issues: session.feedback.map(issue) }, null, 2) + '\n', 'application/json'); };
   button('export-markdown').onclick = () => { download(`${session.id}-issues.md`, [`# ${md(data.title)}`, '', 'Ordered A/B and reference provenance:', ...JSON.stringify(session.binding, null, 2).split('\n').map(line => '    ' + line), '', 'Validation warnings:', ...JSON.stringify(session.feedbackWarnings, null, 2).split('\n').map(line => '    ' + line), '', ...session.feedback.flatMap(feedback => { const entry = issue(feedback); return [`## ${md(entry.title)}`, '', entry.body, '', '---', '']; })].join('\n'), 'text/markdown'); };
 
- function changed():void {dirty=true;renderFeedback();host.saveDraft();}
+ function markPairDraftChanged():void {dirty=true;renderFeedback();host.saveDraft();}
  provenance();renderFeedback();
  return {get session(){return session;},get baseline(){return submittedBaseline;},get dirty(){return dirty;},
   get saving(){return saving;},
   restore:(value:CompareSession,isDirty:boolean)=>{session=value;dirty=isDirty;provenance();renderFeedback();},
-  changed,savedState};
+  markPairDraftChanged,renderPairSubmissionState};
 }
 
 export function mountPairReview(panel:HTMLElement,act:HTMLElement,view:HTMLElement,transport:HTMLElement,readouts:HTMLElement,strip:HTMLElement):void {

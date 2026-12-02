@@ -4543,11 +4543,20 @@ async function applyPairControl(command:ControlCommand,signal:AbortSignal):Promi
    if(signal.aborted||!transport.trace)throw new Error('CONTROL_REFERENCE_UNAVAILABLE');
  }
 }
+const PAIR_APPLIED_COMMENT_REFUSAL='COMMENT_APPLIED_BUILD_UNSUPPORTED: return to the inspected source before commenting on this applied scratch build';
+let pairAppliedCommentRefusalRevision=0;
 function pairCommentRefusal():string|null {
  const other=sideBuilds[editSide==='a'?'b':'a'];
- if(appliedOnStage||other?.appliedOnStage)return 'COMMENT_APPLIED_BUILD_UNSUPPORTED: return to the inspected source before commenting on this applied scratch build';
+ if(appliedOnStage||other?.appliedOnStage)return PAIR_APPLIED_COMMENT_REFUSAL;
  if(other?.stripPending)return commentPreviewRefusal('Density strip candidate');
  return commentCaptureRefusal();
+}
+function beginPairInspectionStatus():(value:string)=>void {
+ const refusalRevision=pairAppliedCommentRefusalRevision;
+ return value=>{
+  if(refusalRevision!==pairAppliedCommentRefusalRevision&&sourceTextContent(el('message'))===PAIR_APPLIED_COMMENT_REFUSAL&&pairCommentRefusal()===PAIR_APPLIED_COMMENT_REFUSAL)return;
+  message(value);
+ };
 }
 function bindPairComments():void {
  const source=pairData!,transport=pairTransport!,review=pairReview!;
@@ -4572,7 +4581,10 @@ function bindPairComments():void {
   bookmark:pairBookmark,restore:value=>restorePairBookmark(parseBookmark(value,pairBinding()),new AbortController().signal),
   feedback:()=>review.session.feedback,locked:id=>!!review.baseline.updatedAt&&review.baseline.feedback.some(row=>row.id===id),
   add:(feedback,side)=>review.session.feedback.push({...feedback,side:side??'a'}),
-  changed:review.changed,error:value=>message(value,true),refusal:pairCommentRefusal,
+  changed:review.markPairDraftChanged,error:value=>{
+   if(value.startsWith('COMMENT_APPLIED_BUILD_UNSUPPORTED:'))pairAppliedCommentRefusalRevision++;
+   message(value,true);
+  },refusal:pairCommentRefusal,
   shortcutBlocked:()=>!!meshEditor?.active(),blocked:()=>review.saving||transport.seeking||!!persistence?.restoring()||!transport.ready||pairToolBusy(),
  });
 }
@@ -4588,7 +4600,7 @@ async function connectPairPersistence():Promise<boolean> {
    if(ui.frameBasis==='a'||ui.frameBasis==='b')select('frame-basis').value=ui.frameBasis;
    transport.frameControls();inspectorBlocks?.restore(restoreActiveBlocksUI(ui));workspace?.restoreScroll(ui.inspectorScroll);
   },afterInputs:()=>{transport.restoreAudio();renderChest();restoreEnvironment();},
-  onConflict:value=>{draftConflict=value;review.savedState();},onStatus:value=>text('review-draft-state',value),
+  onConflict:value=>{draftConflict=value;review.renderPairSubmissionState();},onStatus:value=>text('review-draft-state',value),
  });
  return persistence.restored;
 }
@@ -4622,7 +4634,8 @@ async function startOrderedPair():Promise<void> {
   if(!viewport.state.cameraRestoring&&(previous?.side!==side||previous?.slot!==part?.slot))cameraAction(()=>fitActiveCamera());
   redrawOverlay(true);persistence?.save();
  });
- pairTransport=bindPairTransport({data:source,access,video:reference,signal:lifecycle.signal,el,api,text,message,players:pairPlayers,
+ pairTransport=bindPairTransport({data:source,access,video:reference,signal:lifecycle.signal,el,input,select,button,api,text,message,players:pairPlayers,
+  beginInspectionStatus:beginPairInspectionStatus,
   player:(side,mode)=>{
    const rig=pairPlayers[side]!;
    return {get time(){return rig.time;},pause:()=>rig.pause(),seek:to=>stepOrderedRig(side,rig,mode,to),
@@ -4636,7 +4649,7 @@ async function startOrderedPair():Promise<void> {
   repeat:canRepeatIdle,presented:presentOrderedPose,redraw:redrawOverlay,labels:pairPaneLabels,
   clear:()=>{for(const overlay of Object.values(pairOverlays))overlay.clear();},
  });
- pairReview=bindPairReview({data:source,initial,el,api,text,message,download,
+ pairReview=bindPairReview({data:source,initial,el,button,api,text,message,download,
   readOnly:()=>readOnly,conflicting:()=>draftConflict,refreshComments:()=>comments?.refresh(),saveDraft:()=>persistence?.save(),
   submitted:value=>persistence?.submitted(value),
  });
@@ -4646,7 +4659,7 @@ async function startOrderedPair():Promise<void> {
  pairTransport.initialize(result);duration=pairTransport.end??0;
  const endTime=duration.toFixed(4);
  // Reserve the longest tabular time readout even when a seek briefly clears it.
- el('time').style.minWidth=`${2*endTime.length+5}ch`;
+ el('time').style.setProperty('--pair-time-width',`${2*endTime.length+5}ch`);
  button('play').hidden=!pairTransport.ready;
  const initialSide=pairPlayers.a?'a':pairPlayers.b?'b':'a';
  editSide=initialSide;player=pairPlayers[initialSide]??null;assets=pairAssets[initialSide]??null;data=pairSideData(source[initialSide]);

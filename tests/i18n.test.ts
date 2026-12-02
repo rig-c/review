@@ -710,8 +710,8 @@ test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comme
     appliedCheckRefusal:()=>null,
     document:doc,
     submittedBaseline:null,
-    changed:()=>{},
-    savedState:()=>{},
+    markPairDraftChanged:()=>{},
+    renderPairSubmissionState:()=>{},
    });
    applyDomI18n(doc as unknown as Document);
    const row=feedbackList.children[0]!;

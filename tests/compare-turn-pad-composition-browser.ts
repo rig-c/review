@@ -1,4 +1,4 @@
-/** #1303. Run from the Review root with --out DIR. Requires Chromium and ffprobe. */
+/** #1303. Run from the Review root with --out DIR, or use --build-only to verify instrumentation. */
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -92,12 +92,12 @@ function captureReceiver(source: string, lane: string, start: string, end: strin
 
 async function buildProbe() {
   const result = await Bun.build({
-    entrypoints: ['web/main.ts'], target: 'browser', format: 'esm', conditions: playBuildConditions(),
+    entrypoints: ['web/main.ts'], target: 'browser', format: 'esm', conditions: playBuildConditions(), throw: false,
     plugins: [{ name: 'observe-turn-pad-composition', setup(build) {
       build.onLoad({ filter: /\/web\/(main|pair-transport|turn-pad)\.ts$/ }, async ({ path }) => {
         let source = await readFile(path, 'utf8');
         if (path.endsWith('/main.ts')) {
-          source = replaceOnce(source, 'function setAdjust():void', receivers + 'function setAdjust():void');
+          source = replaceOnce(source, 'function setAdjust(', receivers + 'function setAdjust(');
           source = captureReceiver(source, 'idle', 'fn=>{idleAdjust=fn;', '},');
           source = captureReceiver(source, 'dial', 'fn=>{dialAdjust=fn', '},');
           source = captureReceiver(source, 'animation', 'fn=>{animAdjust=fn;', '},apply:ops=>stageApplyAnimation');
@@ -113,7 +113,11 @@ async function buildProbe() {
       });
     } }],
   });
-  if (!result.success || !result.outputs[0]) throw new Error(result.logs.map(log => log.message).join('\n'));
+  if (!result.success || !result.outputs[0]) {
+    const diagnostics = result.logs.map(({message, position}) => position?.file
+      ? `${position.file}:${position.line}:${position.column}: ${message}` : message);
+    throw new Error(['Turn pad probe bundle failed', ...diagnostics].join('\n'));
+  }
   return result.outputs[0];
 }
 
@@ -349,21 +353,26 @@ async function run(out: string) {
 
 if (import.meta.main) {
   try {
-    const index = Bun.argv.indexOf('--out'), directory = Bun.argv[index + 1];
-    if (index < 0 || !directory || directory.startsWith('--')) {
-      throw new Error('Usage: bun tests/compare-turn-pad-composition-browser.ts --out DIR');
+    if (Bun.argv.includes('--build-only')) {
+      const bundle = await buildProbe();
+      console.log('PASS turn pad probe bundle', bundle.size, 'bytes');
+    } else {
+      const index = Bun.argv.indexOf('--out'), directory = Bun.argv[index + 1];
+      if (index < 0 || !directory || directory.startsWith('--')) {
+        throw new Error('Usage: bun tests/compare-turn-pad-composition-browser.ts --out DIR | --build-only');
+      }
+      const out = resolve(directory);
+      await mkdir(out, { recursive: true });
+      const report = await run(out), path = join(out, 'report.json');
+      await writeFile(path, JSON.stringify(report, null, 2) + '\n');
+      if (report.status === 'harness-error') {
+        console.error('HARNESS_ERROR', path, ...report.errors);
+        process.exitCode = 2;
+      } else if (report.status === 'mismatch') {
+        console.error('MISMATCH', path, ...report.mismatches);
+        process.exitCode = 1;
+      } else console.log('PASS', path);
     }
-    const out = resolve(directory);
-    await mkdir(out, { recursive: true });
-    const report = await run(out), path = join(out, 'report.json');
-    await writeFile(path, JSON.stringify(report, null, 2) + '\n');
-    if (report.status === 'harness-error') {
-      console.error('HARNESS_ERROR', path, ...report.errors);
-      process.exitCode = 2;
-    } else if (report.status === 'mismatch') {
-      console.error('MISMATCH', path, ...report.mismatches);
-      process.exitCode = 1;
-    } else console.log('PASS', path);
   } catch (error) {
     console.error('HARNESS_ERROR', error);
     process.exitCode = 2;

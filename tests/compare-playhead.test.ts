@@ -167,6 +167,9 @@ async function withPairTransport(
       data: data as Host['data'], access: {route: path => path} as Host['access'],
       video: video as unknown as HTMLVideoElement, signal: lifetime.signal,
       el: <T extends HTMLElement>(id: string) => control(id) as unknown as T,
+      input: id => control(id) as unknown as HTMLInputElement,
+      select: id => control(id) as unknown as HTMLSelectElement,
+      button: id => control(id) as unknown as HTMLButtonElement,
       api: async <T>() => ({
         available: true, sourceHash: data.sourceHash, referenceSha256: data.reference.sha256,
         video: {frames: [0, .5, 1].map((time, index) => ({index, time})), duration: 1.5},
