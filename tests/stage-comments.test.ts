@@ -114,9 +114,17 @@ test('B/reference hashes, viewport and bookmark are independently bound; loopbac
 
 const {bindStageComments}=await import(process.env.RIG_REVIEW_COMMENTS_ADAPTER??'../web/stage-comments.ts');
 /** Event/DOM adapter control only; this does not claim browser pixels or native capture. */
-function commentUI(feedback:any[]=[],options:{general?:boolean;generalRows?:{id:string;summary:string}[];generalRefusal?:()=>string|null;blocked?:()=>boolean;changedImpl?:()=>Promise<void>;locked?:(id:string)=>boolean;cropImpl?:()=>Promise<any>;canvasFactory?:()=>any;inline?:boolean;restoreImpl?:()=>Promise<void>;noPicture?:boolean;openList?:()=>void;codec?:import("../web/stage-comments.ts").CommentCodec<any,any>}={}) {
+function commentUI(feedback:any[]=[],options:{general?:boolean;generalRows?:{id:string;summary:string}[];generalRefusal?:()=>string|null;blocked?:()=>boolean;changedImpl?:()=>Promise<void>;locked?:(id:string)=>boolean;cropImpl?:()=>Promise<any>;canvasFactory?:()=>any;inline?:boolean;restoreImpl?:()=>Promise<void>;noPicture?:boolean;openList?:()=>void;compare?:{view:'a'|'b'|'reference';lastFrame:(side:'a'|'b',animation:string|null)=>number|null};codec?:import("../web/stage-comments.ts").CommentCodec<any,any>}={}) {
  class Node {
   children:Node[]=[];parent:Node|null=null;style:any={};dataset:Record<string,string>={};className='';id='';textContent='';title='Comment · C';value='';placeholder='';type='';maxLength=0;hidden=false;disabled=false;readOnly=false;clientWidth=100;clientHeight=100;clientLeft=0;clientTop=0;captured=new Set<number>();attributes=new Map<string,string>();listeners=new Map<string,Function[]>();onclick:Function|null=null;onsubmit:Function|null=null;onkeydown:Function|null=null;
+  max='';min='';
+  get valueAsNumber(){return this.value===''?NaN:Number(this.value);}
+  set innerHTML(html:string){
+   this.replaceChildren();
+   for(const [,id] of html.matchAll(/ id="([^"]+)"/g)){const n=new Node();n.id=id!;this.append(n);}
+  }
+  querySelector(selector:string){return this.children.find(n=>'#'+n.id===selector)??null;}
+  before(node:Node){if(this.parent){node.parent=this.parent;this.parent.children.splice(this.parent.children.indexOf(this),0,node);}}
   classList={toggle:(name:string,on:boolean)=>{
    const tokens=new Set(this.className.split(/\s+/).filter(Boolean));
    if(on)tokens.add(name);else tokens.delete(name);
@@ -133,11 +141,94 @@ function commentUI(feedback:any[]=[],options:{general?:boolean;generalRows?:{id:
  const prevGetComputedStyle=(globalThis as any).getComputedStyle;
  for(const [k,v]of Object.entries({document:doc,window:win,Element:Node,MutationObserver:class{observe(){}disconnect(){}},requestAnimationFrame:(f:Function)=>{next=f;return 1;},cancelAnimationFrame:()=>{},getComputedStyle:()=>({getPropertyValue:()=>'#3b82f6',backgroundColor:'rgb(20, 24, 32)',backgroundImage:'none',backgroundSize:'auto',backgroundPosition:'0% 0%',display:'block',visibility:'visible',opacity:'1',filter:'none',transformOrigin:'0px 0px',transform:'matrix(1, 0, 0, 1, 0, 0)',zIndex:'0',width:'100px',height:'100px',mixBlendMode:'normal'})})){saved.set(k,(globalThis as any)[k]);(globalThis as any)[k]=v;}
  let pose:any={mode:'animate',camera:mark({sourceHash:'a'.repeat(64)}).camera,frame:{index:0,basis:'producer'},time:0,animation:'idle',turn:null,sourceHash:'a'.repeat(64),modelHash:null,referenceHash:null,referenceId:null,rig:'probe'};
- const tool=bindStageComments({general:options.general?{create:(summary:string)=>({id:crypto.randomUUID(),summary}),matches:(row:any)=>!row.target,rows:options.generalRows,refusal:options.generalRefusal}:undefined,toolbar:toolbar as any,listHost:options.inline?side as any:undefined,openList:options.openList,viewports:options.noPicture?{}:{rig:pane as any},pose:()=>pose,pause:async()=>{},bookmark:()=>mark({sourceHash:'a'.repeat(64)}).bookmark,restore:async()=>{restores++;await options.restoreImpl?.();},feedback:()=>feedback,locked:options.locked??(()=>false),add:(f:any)=>feedback.push(f),changed:()=>{changes++;return options.changedImpl?.();},error:(m:string)=>errors.push(m),blocked:options.blocked??(()=>false),codec:options.codec});
+ const view=options.compare?.view??'rig';
+ if(view!=='rig')Object.assign(pose,{mode:'compare',side:view==='b'?'b':'a'});
+ const bookmark=()=>{
+  const b=mark({sourceHash:'a'.repeat(64)}).bookmark;
+  if(view!=='rig'){b.binding.mode='compare';b.binding.rigs=[null,null];b.selection.mode='compare';}
+  return b;
+ };
+ const tool=bindStageComments({general:options.general?{create:(summary:string)=>({id:crypto.randomUUID(),summary}),matches:(row:any)=>!row.target,rows:options.generalRows,refusal:options.generalRefusal}:undefined,toolbar:toolbar as any,listHost:options.inline?side as any:undefined,openList:options.openList,viewports:options.noPicture?{}:{[view]:pane as any},pose:()=>options.compare?{...pose}:pose,pause:async()=>{},bookmark,compareRangeLastFrame:options.compare?.lastFrame,restore:async()=>{restores++;await options.restoreImpl?.();},feedback:()=>feedback,locked:options.locked??(()=>false),add:(f:any,side?:'a'|'b')=>feedback.push(side?{...f,side}:f),changed:()=>{changes++;return options.changedImpl?.();},error:(m:string)=>errors.push(m),blocked:options.blocked??(()=>false),codec:options.codec});
  const event=(extra:any={})=>({button:0,isPrimary:true,pointerId:7,clientX:50,clientY:50,target:new Node(),preventDefault(){},stopImmediatePropagation(){},...extra});
  const list=()=>(options.inline?side:workspace).children.find(n=>n.id==='stage-comment-list')!;
  return {toggle,pane,workspace,side,list,tool,pose,errors,restores:()=>restores,changes:()=>changes,tick:()=>next(),down:()=>{if(!tool.active())toggle.onclick?.();pane.dispatch('pointerdown',event());},up:()=>pane.emit('pointerup',event()),key:(k:string)=>doc.dispatch('keydown',event({key:k})),escape:()=>doc.dispatch('keydown',event({key:'Escape'})),blur:()=>win.dispatch('blur'),cleanup:()=>{tool.dispose();for(const [k,v]of saved)(globalThis as any)[k]=v;if(prevGetComputedStyle===undefined)delete (globalThis as any).getComputedStyle;}};
 }
+test('#1363 B: pair composer constrains the saved interval by the captured side, clip and pin; target and submitted evidence stay fixed',async()=>{
+ const rows:any[]=[],bounds:unknown[]=[],locked=new Set<string>();
+ const ui=commentUI(rows,{canvasFactory:realCanvasNode,locked:id=>locked.has(id),
+  compare:{view:'b',lastFrame:(side,animation)=>{bounds.push([side,animation]);return side==='b'?6:1;}}});
+ try{
+  const canvas=Object.assign(createCanvas(100,100),{getBoundingClientRect:()=>({left:0,top:0,width:100,height:100})});
+  Object.assign(ui.pane,{querySelectorAll:()=>[]});
+  Object.assign(ui.pose,{frame:{index:3,basis:'producer'},time:.5,posed:{order:[
+   row('back',0,[-1,-1,10,-1,-1,10]),row('topmost',3,[-1,-1,10,-1,-1,10])]},
+   capture:{pane:ui.pane,images:true,canvas,backend:'canvas2d'}});
+  const composer=()=>ui.pane.children.find(node=>node.className.includes('stage-comment-composer'))!;
+  const anchor=()=>composer().children.find(node=>node.className==='stage-comment-anchor')!;
+  const endpoints=()=>[anchor().querySelector('#feedback-start')!,anchor().querySelector('#feedback-end')!] as const;
+  const save=()=>composer().onsubmit!({preventDefault(){}});
+  ui.down();await ui.up();
+  const [start,end]=endpoints();
+  expect(bounds).toEqual([['b','idle']]);
+  expect([start.value,end.value,start.max,end.min,end.max]).toEqual(['3','3','3','3','6']);
+  expect(anchor().children.map(node=>node.id)).toEqual(['feedback-start','feedback-end','feedback-range-hint']);
+  expect(ui.tool.draft()).toBe(true);
+  composer().children[0]!.value='Named bone behind the topmost slot';
+  for(const [from,to,error] of [
+   ['','3','Enter nonnegative integer'],['1.5','3','Enter nonnegative integer'],
+   ['4','2','Enter nonnegative integer'],['0','2','COMMENT_CONTEXT_MISMATCH'],
+   ['4','5','COMMENT_CONTEXT_MISMATCH'],['0','7','beyond clip last frame 6'],
+  ]){
+   start.value=from!;end.value=to!;
+   expect(await save()).toBe(false);
+   expect(ui.errors.at(-1)).toContain(error!);
+   expect(rows).toHaveLength(0);
+  }
+  // A newly presented frame/pose must not rebind the already captured composer.
+  Object.assign(ui.pose,{frame:{index:5,basis:'producer'},time:.8,posed:{order:[]}});
+  start.value='1';end.value='4';
+  expect(await save()).toBe(true);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({side:'b',target:{kind:'slot',name:'topmost'},category:'defect',frameStart:1,frameEnd:4,
+   context:{time:.5,frame:3,interval:{frameStart:1,frameEnd:4,inclusive:true},comment:{viewport:'b',frame:{index:3,basis:'producer'}}}});
+  const originalMark=structuredClone(rows[0].context.comment);
+  const go=()=>ui.list().children.find(node=>node.dataset.commentId===rows[0].id)!.children[0]!.onclick!();
+  await go();
+  expect(endpoints().map(node=>node.value)).toEqual(['1','4']);
+  endpoints()[1].value='6';
+  expect(await save()).toBe(true);
+  expect(rows[0].target).toEqual({kind:'slot',name:'topmost'});
+  expect(rows[0].context.interval).toEqual({frameStart:1,frameEnd:6,inclusive:true});
+  expect(rows[0].context.comment).toEqual(originalMark);
+  locked.add(rows[0].id);
+  const snapshot=structuredClone(rows[0]);
+  await go();
+  expect(endpoints().every(node=>node.disabled)).toBe(true);
+  expect(composer().children.some(node=>node.className==='stage-comment-delete')).toBe(false);
+  expect(await save()).toBe(false);
+  expect(ui.errors.at(-1)).toContain('COMMENT_SUBMITTED');
+  expect(rows[0]).toEqual(snapshot);
+ }finally{ui.cleanup();}
+});
+
+test('#1363 B: decoded reference-basis pins keep one frame and never mount producer range inputs',async()=>{
+ for(const view of ['a','b','reference'] as const){
+  const rows:any[]=[],ui=commentUI(rows,{canvasFactory:realCanvasNode,
+   compare:{view,lastFrame:()=>{throw Error('decoded reference frames have no producer range');}}});
+  try{
+   const canvas=Object.assign(createCanvas(100,100),{getBoundingClientRect:()=>({left:0,top:0,width:100,height:100})});
+   Object.assign(ui.pane,{querySelectorAll:()=>[]});
+   Object.assign(ui.pose,{frame:{index:30,basis:'reference'},capture:{pane:ui.pane,images:true,canvas,backend:'canvas2d'}});
+   ui.down();await ui.up();
+   const composer=ui.pane.children.find(node=>node.className.includes('stage-comment-composer'))!;
+   expect(composer.children.some(node=>node.className==='stage-comment-anchor')).toBe(false);
+   composer.children[0]!.value='Decoded frame evidence';
+   expect(await composer.onsubmit!({preventDefault(){}})).toBe(true);
+   expect(rows[0]).toMatchObject({frameStart:30,frameEnd:30,context:{frame:null,comment:{viewport:view,frame:{index:30,basis:'reference'}}}});
+  }finally{ui.cleanup();}
+ }
+});
+
 test('comment list overlay lives outside the measured workspace stage chrome',()=>{const ui=commentUI();try{expect(ui.workspace.children).toHaveLength(1);expect(ui.workspace.children[0]!.className).toContain('stage-comment-list');}finally{ui.cleanup();}});
 test('#1283 pointed comments only carry a turn snapshot when the pose has an override',async()=>{
  const engaged={schema:'rig-review-turn/1',values:{yaw:7.25},held:false,smoothing:20};

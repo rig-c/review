@@ -148,7 +148,6 @@ export interface ComparePickedToolsHost {
   message: (value: string, error?: boolean) => void;
   download: (filename: string, content: string, type: string) => void;
   turnAdjustFor: (side: Side) => BoneAdjust | null;
-  syncFeedbackSide: (side: Side) => void;
 }
 
 export interface ComparePickedTools {
@@ -177,7 +176,6 @@ export interface ComparePickedTools {
   commentRefusal: () => string | null;
   shortcutBlocked: () => boolean;
   busy: () => boolean;
-  appliedFor: (side: Side) => AppliedRecord | AppliedPatch | AppliedDelta | AppliedRetarget | AppliedAnimation | null;
   modelHashFor: (side: Side) => string | null;
   seekMode: (target: number, continuing: boolean) => 'settle' | 'seek';
   updateAdjust: (side: Side) => void;
@@ -471,9 +469,6 @@ export function mountComparePickedTools(host: ComparePickedToolsHost): ComparePi
         host.parts()?.present(pickedSide);
       }
     }
-    if (nextMode !== 'compare') {
-      host.syncFeedbackSide(pickedSide);
-    }
     syncModeButtons();
     syncPickedBanner();
     if (!options.fromTab) {
@@ -488,7 +483,6 @@ export function mountComparePickedTools(host: ComparePickedToolsHost): ComparePi
 
   function setPickedSide(nextSide: Side): void {
     if (pickedSide === nextSide) {
-      if (workspaceMode !== 'compare') host.syncFeedbackSide(pickedSide);
       syncPickedBanner();
       moveStageHandlesToPickedSide();
       return;
@@ -516,7 +510,6 @@ export function mountComparePickedTools(host: ComparePickedToolsHost): ComparePi
     }
     pickedSide = nextSide;
     steppedLive = false;
-    if (workspaceMode !== 'compare') host.syncFeedbackSide(pickedSide);
     applyEnvironment();
     syncPickedBanner();
     moveStageHandlesToPickedSide();
@@ -2120,7 +2113,6 @@ export function mountComparePickedTools(host: ComparePickedToolsHost): ComparePi
     },
     shortcutBlocked: () => !!meshEditor?.active(),
     busy: () => rebuildBusy || densityBusy,
-    appliedFor: side => sides[side].appliedOnStage,
     modelHashFor: side => sides[side].stageModelHash,
     seekMode,
     stepSide,

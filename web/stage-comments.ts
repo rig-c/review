@@ -42,6 +42,7 @@ interface Host<Row extends CommentRow=Feedback,Pose extends CommentUiPose=Commen
  general?:{create:(summary:string)=>Row;matches:(row:Row)=>boolean;rows?:Row[];refusal?:()=>string|null};
  answeredDirectionFeedback?:readonly JobAnsweredDirectionFeedback[];
  rigAnchor?:RigAnchor;
+ compareRangeLastFrame?:(side:'a'|'b',animation:string|null)=>number|null;
  renderRow?:(row:Row,element:HTMLElement)=>void;
  /** #1062: the shown still picture a mark names, if any. A still picture has no clock, so its row shows the picture and the place, not a time. */
  picture?:(mark:StageComment)=>string|{name:string}|null;
@@ -61,19 +62,20 @@ const onLang=(fn:()=>void)=>typeof i18nOnChange==='function'?i18nOnChange(fn):()
 const curLang=()=>typeof i18nLang==='function'?i18nLang():'en';
 const spaceHeld=()=>typeof panSpaceHeld==='function'&&panSpaceHeld();
 const categoryLabels={defect:'Defect',quality:'Quality'} as const;
-type RigAnchorFields=Pick<Feedback,'target'|'category'>&{frameStart:number;frameEnd:number};
-const intervalOf=({frameStart,frameEnd}:RigAnchorFields)=>({frameStart,frameEnd,inclusive:true});
+type CommentRange={frameStart:number;frameEnd:number};
+type RigTargetFields=Pick<Feedback,'target'|'category'>;
+const intervalOf=({frameStart,frameEnd}:CommentRange)=>({frameStart,frameEnd,inclusive:true});
 
 // The frame, target and category fields from Structured feedback, in the composer layout.
-const rigAnchorMarkup=`<div class="stage-comment-anchor-row">
+const commentRangeMarkup=`<div class="stage-comment-anchor-row">
   <div class="label">Frame range · inclusive</div>
   <div class="frame-range">
    <label>Start<input id="feedback-start" type="number" min="0" step="1" inputmode="numeric"></label>
    <label>End<input id="feedback-end" type="number" min="0" step="1" inputmode="numeric"></label>
   </div>
  </div>
- <small id="feedback-range-hint" hidden></small>
- <div class="stage-comment-anchor-row">
+ <small id="feedback-range-hint" hidden></small>`;
+const rigAnchorMarkup=`<div class="stage-comment-anchor-row">
   <label for="feedback-target-kind" class="label space-top">Target type</label>
   <select id="feedback-target-kind"><option value="rig">Entire rig</option><option value="bone">Bone</option><option value="slot">Slot</option></select>
   <label for="feedback-target-name" class="label space-top">Target name</label>
@@ -85,26 +87,53 @@ const rigAnchorMarkup=`<div class="stage-comment-anchor-row">
   <select id="feedback-category"><option value="defect">Defect</option><option value="quality">Quality</option></select>
  </div>`;
 
-function mountRigAnchor(
- hint:HTMLElement,anchor:RigAnchor,pin:number,animation:string|null,fallback:Feedback['target'],
- existing:Feedback|undefined,readOnly:boolean,draftChanged?:()=>void
+function mountCommentAnchor(
+ hint:HTMLElement,pin:number,last:number|null,existing:Feedback|undefined,readOnly:boolean,draftChanged?:()=>void,
+ rig?:{anchor:RigAnchor;fallback:Feedback['target']}
 ) {
  const box=document.createElement('div');
  box.className='stage-comment-anchor';
- box.innerHTML=rigAnchorMarkup;
+ box.innerHTML=commentRangeMarkup+(rig?rigAnchorMarkup:'');
  const start=box.querySelector<HTMLInputElement>('#feedback-start')!;
  const end=box.querySelector<HTMLInputElement>('#feedback-end')!;
+ const bounds=box.querySelector<HTMLElement>('#feedback-range-hint')!;
+ start.value=String(existing?.frameStart??pin);start.max=String(pin);
+ end.value=String(existing?.frameEnd??pin);end.min=String(pin);
+ if(last!==null)end.max=String(last);
+ const targetFields=rig?bindRigTargetFields(box,rig.anchor,rig.fallback,existing,readOnly):null;
+ const syncBounds=()=>{
+  bounds.hidden=!(start.valueAsNumber<0||last!==null&&end.valueAsNumber>last);
+  bounds.textContent=bounds.hidden?'':last===null?t('Bounds unknown · enter an inclusive integer frame range. FPS is not inferred.')
+   :last<0?t('No frames overlap the explicit clock and selected clip.')
+   :t('F0–F{0} for the explicit clock and current clip · inclusive').replace('{0}',String(last));
+ };
+ box.oninput=()=>{syncBounds();draftChanged?.();};
+ const setBusy=(busy:boolean)=>{start.disabled=end.disabled=busy||readOnly;targetFields?.setBusy(busy);};
+ setBusy(false);
+ hint.before(box);
+ const localize=()=>{applyDomI18n(box);syncBounds();};
+ localize();
+ return {
+  localize,setBusy,
+  read():CommentRange&Partial<RigTargetFields>{
+   const frameStart=start.valueAsNumber,frameEnd=end.valueAsNumber;
+   if(!Number.isSafeInteger(frameStart)||!Number.isSafeInteger(frameEnd)||frameStart<0||frameEnd<frameStart)
+    throw new Error('Enter nonnegative integer start and end frames, with the end at or after the start.');
+   if(frameStart>pin||frameEnd<pin)throw new Error('COMMENT_CONTEXT_MISMATCH: frame, time or animation differs');
+   if(last!==null&&frameEnd>last)
+    throw new Error(t('feedback.frameEnd: {0} beyond clip last frame {1}').replace('{0}',String(frameEnd)).replace('{1}',String(last)));
+   return {frameStart,frameEnd,...targetFields?.read()};
+  }
+ };
+}
+
+function bindRigTargetFields(box:HTMLElement,anchor:RigAnchor,fallback:Feedback['target'],existing:Feedback|undefined,readOnly:boolean) {
  const kind=box.querySelector<HTMLSelectElement>('#feedback-target-kind')!;
  const name=box.querySelector<HTMLInputElement>('#feedback-target-name')!;
  const names=box.querySelector<HTMLDataListElement>('#feedback-target-names')!;
  const category=box.querySelector<HTMLSelectElement>('#feedback-category')!;
- const bounds=box.querySelector<HTMLElement>('#feedback-range-hint')!;
- const last=anchor.lastFrame(animation);
  const selection=existing?existing.target:anchor.selectedTarget();
  const target=selection&&(existing||anchor.targetNames(selection.kind)?.includes(selection.name))?selection:fallback;
- start.value=String(existing?.frameStart??pin);start.max=String(pin);
- end.value=String(existing?.frameEnd??pin);end.min=String(pin);
- if(last!==null)end.max=String(last);
  kind.value=target.kind;name.value=target.name;category.value=existing?.category??'defect';
  const targetNames=()=>kind.value?anchor.targetNames(kind.value as Feedback['target']['kind']):null;
  const syncTargets=()=>{
@@ -120,35 +149,17 @@ function mountRigAnchor(
   syncTargets();
   name.value=kind.value==='rig'?targetNames()?.[0]??'':'';
  };
- const syncBounds=()=>{
-  bounds.hidden=!(start.valueAsNumber<0||last!==null&&end.valueAsNumber>last);
-  bounds.textContent=bounds.hidden?'':last===null?t('Bounds unknown · enter an inclusive integer frame range. FPS is not inferred.')
-   :last<0?t('No frames overlap the explicit clock and selected clip.')
-   :t('F0–F{0} for the explicit clock and current clip · inclusive').replace('{0}',String(last));
- };
- box.oninput=()=>{syncBounds();draftChanged?.();};
- const controls=[start,end,kind,name,category];
- const setBusy=(busy:boolean)=>{for(const control of controls)control.disabled=busy||readOnly;};
- syncTargets();setBusy(false);
- hint.before(box);
- const localize=()=>{applyDomI18n(box);syncBounds();};
- localize();
+ syncTargets();
  return {
-  localize,setBusy,
-  read():RigAnchorFields{
-   const frameStart=start.valueAsNumber,frameEnd=end.valueAsNumber;
-   if(!Number.isSafeInteger(frameStart)||!Number.isSafeInteger(frameEnd)||frameStart<0||frameEnd<frameStart)
-    throw new Error('Enter nonnegative integer start and end frames, with the end at or after the start.');
-   if(frameStart>pin||frameEnd<pin)throw new Error('COMMENT_CONTEXT_MISMATCH: frame, time or animation differs');
-   if(last!==null&&frameEnd>last)
-    throw new Error(t('feedback.frameEnd: {0} beyond clip last frame {1}').replace('{0}',String(frameEnd)).replace('{1}',String(last)));
+  setBusy:(busy:boolean)=>{kind.disabled=name.disabled=category.disabled=busy||readOnly;},
+  read():RigTargetFields{
    const targetKind=kind.value;
    const classification=category.value;
    if((targetKind!=='rig'&&targetKind!=='bone'&&targetKind!=='slot')||(classification!=='defect'&&classification!=='quality'))
     throw new Error('Select a target type and defect or quality category.');
    if(!name.value.trim())throw new Error('Enter the actual target name and a one-line summary of up to 1,000 characters.');
    if(!targetNames()?.includes(name.value))throw new Error('feedback.target.name: not in inspected model/package');
-   return {frameStart,frameEnd,target:{kind:targetKind,name:name.value},category:classification};
+   return {target:{kind:targetKind,name:name.value},category:classification};
   }
  };
 }
@@ -447,9 +458,13 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
   const anchorSource=existing?previous:pose;
   const existingFeedback=existing&&'target' in existing?existing as unknown as Feedback:undefined;
   const rigTarget=existingFeedback?.target??rigGeometry?.target;
-  const rigFields=view==='rig'&&host.rigAnchor&&!host.codec&&anchorSource?.frame?.basis==='producer'&&rigTarget
-   ?mountRigAnchor(hint,host.rigAnchor,anchorSource.frame.index,anchorSource.animation??null,rigTarget,existingFeedback,composerReadOnly,host.draftChanged):null;
-  if(rigFields)form.classList.add('stage-comment-composer-rig');
+  const rigAnchor=view==='rig'&&host.rigAnchor&&rigTarget?{anchor:host.rigAnchor,fallback:rigTarget}:undefined;
+  const pin=anchorSource?.frame,animation=anchorSource?.animation??null;
+  const lastFrame=!host.codec&&pin?.basis==='producer'?(rigAnchor?rigAnchor.anchor.lastFrame(animation)
+   :view==='a'||view==='b'?host.compareRangeLastFrame?.(view,animation):undefined):undefined;
+  const anchorFields=pin&&lastFrame!==undefined
+   ?mountCommentAnchor(hint,pin.index,lastFrame,existingFeedback,composerReadOnly,host.draftChanged,rigAnchor):null;
+  if(rigAnchor&&anchorFields)form.classList.add('stage-comment-composer-rig');
   const initialParts = pose ? host.codec?.chips?.(pose, screen, existing) : undefined;
   let selectedParts = initialParts?.selected.slice(),partsTouched=!!existing;
   const chipBox = initialParts ? document.createElement('div') : null;
@@ -475,7 +490,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
   if (chipBox) {chipBox.className = 'stage-comment-parts';chipBox.setAttribute('role', 'group');form.append(chipBox);syncChips();}
   if(initialRefusal){errorSource=toEn(host.refusal?.()??initialRefusal);error.textContent=t(errorSource);host.error(t(errorSource));}
   else if(!host.codec&&!existing&&pose&&!pose.frame&&!pose.timeBasis){errorSource=toEn(pose.frameReason??'COMMENT_FRAME_UNAVAILABLE: no explicit frame index');error.textContent=t(errorSource);}
-  syncComposerLang=()=>{if(composer!==form)return;form.setAttribute('aria-label',t('Comment composer'));if(general)form.style.position='relative';field.setAttribute('aria-label',t('Comment text'));field.placeholder=t('Describe this spot…');hint.textContent=t(composerReadOnly?'Read only · Escape closes':'Enter saves · Escape cancels');if(removeBtn)removeBtn.textContent=t('Delete');if(errorSource)error.textContent=t(errorSource);syncChips();if(rigFields){rigFields.localize();place();}};
+  syncComposerLang=()=>{if(composer!==form)return;form.setAttribute('aria-label',t('Comment composer'));if(general)form.style.position='relative';field.setAttribute('aria-label',t('Comment text'));field.placeholder=t('Describe this spot…');hint.textContent=t(composerReadOnly?'Read only · Escape closes':'Enter saves · Escape cancels');if(removeBtn)removeBtn.textContent=t('Delete');if(errorSource)error.textContent=t(errorSource);syncChips();if(anchorFields){anchorFields.localize();place();}};
   pane.append(form);place();
   let prepared=general?Promise.resolve(null):previous?Promise.resolve(previous.crop):pose?crop(pose,screen):Promise.reject(new Error('COMMENT_VIEW_UNAVAILABLE'));
   prepared.catch(()=>{});
@@ -492,10 +507,10 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
   }
   const submitComposer=composerSubmit=async():Promise<boolean>=>{if(busy)return false;if(generation!==interaction||view&&(!available(view)||poseFor(view)&&poseFor(view)?.mode!==placementMode)){cancel();return false;}const summary=field.value.trim();if(!summary){field.focus();return false;}try{
    if(selectedParts && !selectedParts.length)throw new Error(t('Select at least one part.'));
-   const editedAnchor=rigFields?.read();
+   const editedAnchor=anchorFields?.read();
    if(existing){
     assertEdit(general);if(host.locked(existing.id))throw new Error(t('COMMENT_SUBMITTED: submitted evidence is immutable'));
-    busy=true;field.disabled=true;rigFields?.setBusy(true);syncChips();
+    busy=true;field.disabled=true;anchorFields?.setBusy(true);syncChips();
     if(!general&&host.codec?.update){
      const geometry=geometryEdit?.changed&&pose?{pose,screen:{...screen},crop:(await prepared)!}:undefined;
      if(disposed||generation!==interaction)return false;assertEdit(general);
@@ -517,7 +532,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
     if(host.general!.rows)host.general!.rows.push(row);else host.add(row);
    }else{
     assertCapture();if(!pose||!host.codec&&!pose.frame&&!pose.timeBasis)throw new Error(t(pose?.frameReason??'COMMENT_FRAME_UNAVAILABLE: provide an explicit producer clock or a decoded reference frame index'));
-    busy=true;field.disabled=true;rigFields?.setBusy(true);syncChips();
+    busy=true;field.disabled=true;anchorFields?.setBusy(true);syncChips();
     if(host.codec){const pixels=await prepared;if(disposed||generation!==interaction)return false;assertCapture();const row=await host.codec.create(pose,view!,screen,pixels!,bookmark,summary,selectedParts?.slice());if(disposed||generation!==interaction)return false;assertCapture();if(poseFor(view!)?.mode!==placementMode)return false;host.add(row);}
     else {const rigPose=pose as unknown as CommentPose;
     const {world,slots,target}=rigGeometry??rigCommentGeometry(rigPose,screen);
@@ -525,7 +540,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
     assertCapture();
     if(disposed||generation!==interaction||poseFor(view!)?.mode!==placementMode)return false;
     const n=rigPose.frame?.index??null;
-    const anchor=editedAnchor??{frameStart:n,frameEnd:n,target,category:'defect'};
+    const anchor={frameStart:n,frameEnd:n,target,category:'defect' as const,...editedAnchor};
     host.add({id:crypto.randomUUID(),...anchor,summary,context:{animation:rigPose.animation,time:rigPose.time,frame:rigPose.frame?.basis==='producer'?n:null,...(turn?{turn:turn as any}:{}),interval:editedAnchor?intervalOf(editedAnchor):n===null?null:{frameStart:n,frameEnd:n,inclusive:true},comment:comment as any} } as unknown as Row,rigPose.side);
     }
    }
@@ -533,8 +548,8 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
    await host.changed();
    if(disposed||generation!==interaction)return false;
    cancel();refresh();revealLatest();return true;
-  }catch(e){if(disposed||generation!==interaction)return false;const rawMsg=e instanceof Error?e.message:String(e),msg=/^PARTS_COMMENT_OUT_OF_BOUNDS:/.test(rawMsg)?'PARTS_COMMENT_OUT_OF_BOUNDS: region exceeds original image':/^JOB_[A-Z_]+$/.test(rawMsg)&&t('job.submit.'+rawMsg)!=='job.submit.'+rawMsg?'job.submit.'+rawMsg:rawMsg;errorSource=toEn(msg);error.textContent=t(errorSource);place();host.error(t(errorSource));field.disabled=false;field.focus();return false;}finally{busy=false;if(composer===form){rigFields?.setBusy(false);syncChips();}}};
-  form.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();renderPins();pane.focus();}else if(e.key==='Enter'&&!e.isComposing&&!composerReadOnly){e.stopPropagation();if(rigFields&&(e.target as Element|null)?.closest?.('select,button'))return;e.preventDefault();void submitComposer();}};
+  }catch(e){if(disposed||generation!==interaction)return false;const rawMsg=e instanceof Error?e.message:String(e),msg=/^PARTS_COMMENT_OUT_OF_BOUNDS:/.test(rawMsg)?'PARTS_COMMENT_OUT_OF_BOUNDS: region exceeds original image':/^JOB_[A-Z_]+$/.test(rawMsg)&&t('job.submit.'+rawMsg)!=='job.submit.'+rawMsg?'job.submit.'+rawMsg:rawMsg;errorSource=toEn(msg);error.textContent=t(errorSource);place();host.error(t(errorSource));field.disabled=false;field.focus();return false;}finally{busy=false;if(composer===form){anchorFields?.setBusy(false);syncChips();}}};
+  form.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();renderPins();pane.focus();}else if(e.key==='Enter'&&!e.isComposing&&!composerReadOnly){e.stopPropagation();if(anchorFields&&(e.target as Element|null)?.closest?.('select,button'))return;e.preventDefault();void submitComposer();}};
   form.onsubmit=e=>{e.preventDefault();return submitComposer();};
   field.focus();last='';host.draftChanged?.();
  };

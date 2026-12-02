@@ -862,24 +862,19 @@ test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comme
    expect(unexemptNote.textContent).toBe('현재 포즈에서 그려지지 않음');
   }
 
-  // --- Surface 7: Finding form inputs (#feedback-summary, #feedback-target-name, #summary, #target-name) ---
+  // --- Surface 7: Comment text and the single-rig target input ---
   {
    const {doc,root}=makeTestDoc();
-   const singleSummary=doc.createElement('input');singleSummary.id='feedback-summary';singleSummary.placeholder='e.g. The left wrist moves outside the sleeve';singleSummary.value=catalogSummary;
+   const comment=doc.createElement('input');comment.setAttribute('aria-label','Comment text');comment.placeholder='Describe this spot…';comment.value=catalogSummary;
    const singleTarget=doc.createElement('input');singleTarget.id='feedback-target-name';singleTarget.placeholder='Actual bone or slot name';singleTarget.value=catalogSummary;
-   const compareSummary=doc.createElement('input');compareSummary.id='summary';compareSummary.placeholder='One-line summary';compareSummary.value=catalogSummary;
-   const compareTarget=doc.createElement('input');compareTarget.id='target-name';compareTarget.placeholder='Exact bone, slot or rig name';compareTarget.value=catalogSummary;
-   root.append(singleSummary,singleTarget,compareSummary,compareTarget);
+   root.append(comment,singleTarget);
 
    applyDomI18n(doc as unknown as Document);
-   expect(singleSummary.value).toBe(catalogSummary);
+   expect(comment.value).toBe(catalogSummary);
    expect(singleTarget.value).toBe(catalogSummary);
-   expect(compareSummary.value).toBe(catalogSummary);
-   expect(compareTarget.value).toBe(catalogSummary);
-   expect(singleSummary.placeholder).toBe('예: 왼쪽 손목이 소매 밖으로 벗어남');
+   expect(comment.getAttribute('aria-label')).toBe(tr('Comment text','ko'));
+   expect(comment.placeholder).toBe(tr('Describe this spot…','ko'));
    expect(singleTarget.placeholder).toBe('실제 본 또는 슬롯 이름');
-   expect(compareSummary.placeholder).toBe('한 줄 요약');
-   expect(compareTarget.placeholder).toBe('정확한 본, 슬롯 또는 리그 이름');
   }
  }finally{
   setLanguagePreference('system');
@@ -1412,7 +1407,7 @@ test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN wh
  const rpStart=mainSource.indexOf('function renderProvenance(): void {'),rpEnd=mainSource.indexOf('\nfunction renderCheckpoints(',rpStart);
  const partsStart=mainSource.indexOf(' const renderPartsProvenance='),partsEnd=mainSource.indexOf('\n text(\'provenance-full\'',partsStart);
  const reportStart=mainSource.indexOf('function initReport(): void {'),reportEnd=mainSource.indexOf('\nfunction renderReportEvents(',reportStart);
- const cmpStart=compareSource.indexOf('function provenance(): void {'),cmpEnd=compareSource.indexOf('\nfunction renderFeedbackSelection(',cmpStart);
+ const cmpStart=compareSource.indexOf('function provenance(): void {'),cmpEnd=compareSource.indexOf('\nfunction renderFeedback(',cmpStart);
  expect(rpStart).toBeGreaterThan(0);expect(partsStart).toBeGreaterThan(0);expect(reportStart).toBeGreaterThan(0);expect(cmpStart).toBeGreaterThan(0);
  const preference=getLanguagePreference();
  try{
