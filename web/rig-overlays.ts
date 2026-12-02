@@ -1,9 +1,9 @@
-import {type RigOverlayContext} from './rig-stage-context.ts';
-
 /** Inspection graphics from the last successfully drawn public player pose. */
 import {partBounds} from './part-selection.ts';
 import {t} from './i18n.ts';
 import {boxesIntersect,placeLabels,type LabelBox} from './label-placement.ts';
+import type {CompareResponse} from '../src/compare.ts';
+import type {ControlPart} from '../src/control.ts';
 import type {BoneWorld,PosedFrame,RigPlayer} from '@rig-c/play';
 
 export interface OverlayPoint {x:number;y:number}
@@ -370,7 +370,54 @@ export class RigOverlays {
  private unavailable(warning:string):OverlaySnapshot{return {available:false,needsCapture:false,meshEdges:0,meshTriangles:{},boneCount:0,capabilities:{images:false,mesh:false,bones:false},warnings:[warning]};}
 }
 
-export function redrawOverlay(stage:RigOverlayContext, fresh:boolean):void {
+type OverlaySide=Exclude<ControlPart['side'],'single'>;
+type ClippedProjection={clip:NonNullable<OverlayView['clip']>};
+
+/** The drawing inputs used by overlays, independent of the mounted screen. */
+interface RigOverlayContext<Projection extends ClippedProjection> {
+ readonly activeSetupBones:() => readonly string[]|null;
+ readonly animationPanel:{redraw(bonePoints:boolean):void}|null;
+ readonly bonesPanel:{overlay():OverlayAnchors|null}|null;
+ readonly chestCircles:() => readonly OverlayCircle[];
+ readonly chestMarkers:() => readonly OverlayMarker[];
+ readonly chestRegions:() => readonly OverlayRegion[];
+ readonly clothPanel:{overlayRegions():readonly OverlayRegion[]}|null;
+ readonly currentAuthoredProjection:() => Projection|null;
+ readonly cutsPanel:{overlayRegions():readonly OverlayRegion[];overlayMarkers():readonly OverlayMarker[]}|null;
+ readonly drawPlayer:(player:RigPlayer) => void;
+ readonly drawRig:(draw:() => void) => void;
+ readonly duration:number;
+ readonly editSide:OverlaySide;
+ readonly el:(id:string) => HTMLElement;
+ readonly heldSceneCamera:() => {pose:PosedFrame}|null;
+ readonly idlePanel:{place(duration:number):void}|null;
+ readonly inDrawRig:boolean;
+ lastOverlay:OverlaySnapshot|null;
+ readonly layers:RigOverlaySettings;
+ readonly managed:boolean;
+ readonly mayRender:() => boolean;
+ readonly meshEditor:{overlay():OverlayMeshEdit|null}|null;
+ readonly meshPanel:{overlayRegions():readonly OverlayRegion[];overlayCircles():readonly OverlayCircle[]}|null;
+ readonly overlays:Pick<RigOverlays,'refresh'|'redraw'>|null;
+ readonly pairData:Pick<CompareResponse,'a'|'b'>|null;
+ readonly pairOverlays:Partial<Record<OverlaySide,Pick<RigOverlays,'refresh'|'redraw'>>>;
+ readonly pairPlayers:Partial<Record<OverlaySide,OverlayPlayer>>;
+ readonly pairScales:Record<OverlaySide,number>;
+ readonly paired:boolean;
+ readonly parts:{frame(side:ControlPart['side']):PosedFrame|undefined;value():Pick<ControlPart,'slot'|'side'>|null}|null;
+ readonly player:RigPlayer|null;
+ readonly playing:boolean;
+ readonly rigDifference:object|null;
+ readonly rigFieldsPanel:{place():void}|null;
+ readonly rigProject:(authored:Projection|null) => OverlayProject;
+ readonly seekingControl:boolean;
+ readonly switchingSide:boolean;
+ readonly text:(id:string,value:string) => void;
+ readonly toolSide:() => ControlPart['side'];
+ readonly weightsView:{overlay():OverlayWeights|null}|null;
+}
+
+export function redrawOverlay<Projection extends ClippedProjection>(stage:RigOverlayContext<Projection>, fresh:boolean):void {
  if(stage.managed&&!stage.mayRender())return;
  if(stage.switchingSide)return;
  // Fit and editor notifications inside drawRig are followed by its fresh capture.
@@ -387,7 +434,7 @@ export function redrawOverlay(stage:RigOverlayContext, fresh:boolean):void {
  stage.text('layer-state',value.warnings.join(' · ')||'Actual last-drawn mesh edges / bone points');stage.idlePanel?.place(stage.duration);stage.rigFieldsPanel?.place();if(!stage.paired&&!fresh&&value.needsCapture&&!stage.playing&&!stage.seekingControl)stage.drawRig(()=>stage.drawPlayer(stage.player!));
 }
 
-function redrawOtherSide(stage:RigOverlayContext, fresh:boolean):void {
+function redrawOtherSide<Projection extends ClippedProjection>(stage:RigOverlayContext<Projection>, fresh:boolean):void {
  const side=stage.editSide==='a'?'b':'a',overlay=stage.pairOverlays[side],rig=stage.pairPlayers[side];
  if(!overlay||!rig||!stage.pairData)return;
  const root=stage.el(side+'-root'),scale=stage.pairScales[side];

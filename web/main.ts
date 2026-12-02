@@ -1277,7 +1277,7 @@ function bind(): void {
   const transportControls=rigTransportControls({input,select,button,play:button('play'),text,playing:()=>playing,animation:()=>animation,chooseAnimation,
    playPreview,pause,seek,seekFrame,audioPlaying,stopAudio,syncPlayerLoop,renderIdle,canRepeatIdle});
   transportControls.bindAnimation();
-  bindRigSubjectControls(stage);
+  bindRigSubjectControls(stage,()=>rendererStatus(null,'failed').label);
   transportControls.bindTime();reportView.bind();
   // Saved browser defaults seed a new inspection; explicit links and source drafts restore over them.
   directionPanel=bindDirectionPanel(el('stage-layout'),()=>{
@@ -1729,7 +1729,7 @@ function projectRecordComments(rows:readonly CommentRow[]):string {
  });
 }
 /** Comments remain native rows in the draft and feed both act encodings. */
-// @ts-ignore TS6133 with noUnusedLocals; tests/record-answer-comments.test.ts extracts this helper from source.
+// @ts-expect-error Extracted from source text by tests/record-answer-comments.test.ts:23,52
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Extracted from source text by tests/record-answer-comments.test.ts:23,52
 function recordCommentWords():string {
  // #1242: a row already sent on its own is not sent again inside a record answer (CONTRACT §1).

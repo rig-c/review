@@ -10,8 +10,7 @@ import {assertPartsIssueBinding, parsePartsIssue, snapImageRegion} from '../src/
 import {enCatalog} from '../web/catalog-en.ts';
 import {koCatalog} from '../web/catalog-ko.ts';
 import {tr} from '../web/i18n.ts';
-import {bindRigReferenceControls} from '../web/view-controls.ts';
-import type {StageControlContext} from '../web/rig-stage-context.ts';
+import {bindRigReferenceControls,type StageControlContext} from '../web/view-controls.ts';
 // The projector Create applies to act@6 comments: the public job-host export (Create c8382ba5 pins @rig-c/review 2.12.0).
 import {parseCommentsAct, projectComments} from '../src/job-host.ts';
 import legacy from './fixtures/comments-contract-legacy.json';

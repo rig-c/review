@@ -1,6 +1,5 @@
 import {t} from '../web/i18n.ts';
-import {unitScaleMessage} from '../web/view-controls.ts';
-import type {StageControlContext} from '../web/rig-stage-context.ts';
+import {unitScaleMessage,type StageControlContext} from '../web/view-controls.ts';
 import {expect,test} from 'bun:test';
 import {createViewportController,createViewportState,type ViewportProvider} from '../web/viewport-controller.ts';
 import {projectMark,unprojectMark} from '../src/stage-comment.ts';

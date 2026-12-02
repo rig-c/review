@@ -1,9 +1,58 @@
-import {rendererStatus} from './renderer-status.ts';
-import {type CameraTarget} from './viewport-controller.ts';
+import type {RigPlayer} from '@rig-c/play';
+import type {SingleLayout} from '../src/comparison-eligibility.ts';
+import type {ControlView} from '../src/control.ts';
+import type {partsViewJson} from '../src/parts-view.ts';
 import {setSourceAttribute,tr,t,setSourceText} from './i18n.ts';
-import {type StageControlContext} from './rig-stage-context.ts';
 import {sharedCommentMarkup,sharedViewToolsMarkup,rigLayerControlsMarkup} from '../src/rig-workspace-markup.ts';
-import {type PartsSubjectData} from './parts-viewport-provider.ts';
+
+type CameraTarget=NonNullable<ControlView['activeCamera']>;
+type PartsControlSubject=Pick<ReturnType<typeof partsViewJson>,'items'|'painting'|'previousDraft'>;
+
+/** The capabilities used by the view controls, independent of the mounted screen. */
+export interface StageControlContext {
+ readonly applyAxis:() => void;
+ readonly chooseAxis:() => void;
+ readonly controls:Pick<ReturnType<typeof createViewControls>,'setDisabled'>;
+ readonly drawPlayer:(player:RigPlayer) => void;
+ readonly drawRig:(draw:() => void) => void;
+ readonly el:<T extends HTMLElement = HTMLElement>(id:string) => T;
+ readonly errorText:(error:unknown) => string;
+ readonly fitCamera:() => void;
+ readonly input:(id:string) => HTMLInputElement;
+ readonly isActive:() => boolean;
+ lastPoseFrame:number;
+ readonly layers:{images:boolean;mesh:boolean};
+ readonly message:(value:string,error?:boolean) => void;
+ readonly onScreenLanguage:(refresh:() => void) => () => void;
+ readonly option:(value:string,label:string) => HTMLOptionElement;
+ readonly partsOnly:boolean;
+ readonly partsSubject:{
+  redraw():void;
+  paintingDifferenceAvailable():boolean;
+  setComparison(mode:'difference'|'overlay'|'part',operand?:'previous-draft'|'painting'):Promise<boolean>;
+  opacity(value:number):void;
+  differenceAvailable():boolean;
+ }|null;
+ readonly player:RigPlayer|null;
+ readonly renderLayout:() => void;
+ readonly renderSequenceFrame:() => void;
+ readonly screenDom:Pick<Document,'getElementById'|'querySelectorAll'>;
+ readonly select:(id:string) => HTMLSelectElement;
+ selectedPerson:string;
+ readonly selectedSceneCamera:() => object|null;
+ readonly shortcutDom:Pick<Document,'getElementById'|'addEventListener'|'removeEventListener'>;
+ readonly showInspector:(name:string) => void;
+ readonly showReference:(id:string) => Promise<void>;
+ readonly text:(id:string,value:string) => void;
+ readonly unitScaleMessage:(target:CameraTarget) => void;
+ view:SingleLayout;
+ readonly viewDisposers:(() => void)[];
+ readonly viewport:{
+  bindControls(onUnitScale:(target:CameraTarget) => void):() => void;
+  bindNavigation(carryRig:undefined,enabled:() => boolean):() => void;
+  observeResize():Pick<ResizeObserver,'disconnect'>;
+ };
+}
 
 /** Local inspection controls; these never write source or review state. */
 export const panelNode=<T extends HTMLElement>(id:string)=>{const found=document.getElementById(id);if(!found)throw new Error(`Missing UI element: ${id}`);return found as T;};
@@ -367,13 +416,13 @@ export function bindRigReferenceControls(stage:StageControlContext):void {
   stage.select('person-select').onchange = () => { stage.selectedPerson = stage.select('person-select').value; stage.lastPoseFrame = -1; stage.renderSequenceFrame(); };
 }
 
-export function bindRigSubjectControls(stage:StageControlContext):void {
-  stage.select('part-set').onchange = () => { try { if(!stage.player)return;stage.player.setSet(stage.select('part-set').value || null);stage.drawRig(()=>stage.drawPlayer(stage.player!));stage.fitCamera(); } catch (error) {stage.text('renderer-state',rendererStatus(null,'failed').label); stage.message(stage.errorText(error), true); } };
+export function bindRigSubjectControls(stage:StageControlContext,failedRendererLabel:() => string):void {
+  stage.select('part-set').onchange = () => { try { if(!stage.player)return;stage.player.setSet(stage.select('part-set').value || null);stage.drawRig(()=>stage.drawPlayer(stage.player!));stage.fitCamera(); } catch (error) {stage.text('renderer-state',failedRendererLabel()); stage.message(stage.errorText(error), true); } };
   stage.select('axis-select').onchange = stage.chooseAxis; stage.input('axis-value').oninput = stage.applyAxis;
   stage.viewDisposers.push(stage.viewport.bindControls(stage.unitScaleMessage));
 }
 
-export function bindPartsViewControls(stage:StageControlContext, subject:PartsSubjectData, unavailable:string, secondaryToolbar:HTMLElement) {
+export function bindPartsViewControls(stage:StageControlContext, subject:PartsControlSubject, unavailable:string, secondaryToolbar:HTMLElement) {
  for(const tool of stage.screenDom.querySelectorAll<HTMLButtonElement>('[data-workspace-view-tools] button')){tool.hidden=false;tool.disabled=true;setSourceAttribute(tool,'title',unavailable);}
  stage.input('layer-images').disabled=false;stage.input('layer-mesh').disabled=!subject.items.some(item=>item.mesh);stage.input('layer-bones').disabled=true;
  describeLayerToggles(stage.screenDom,unavailable);
