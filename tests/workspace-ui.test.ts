@@ -11,6 +11,7 @@ import {attachStageCommentList} from '../web/stage-comments.ts';
 import { bindInspectorTabs } from '../web/view-controls.ts';
 import {allocateWorkspaceLayout} from '../web/workspace-layout.ts';
 import {workspacePreferenceKey,WorkspacePreferenceStore} from '../web/workspace-preferences.ts';
+import type {InterviewSet} from '../src/interview-project.ts';
 
 test('compressed sidebar handles advertise reachable sizes and invert allocator without drift',()=>{
  const available={width:700,height:500},desired={leftWidth:420,rightWidth:550,inspectorHeight:500};
@@ -750,6 +751,42 @@ for(const language of ['en','ko'] as const)test('#987 ticks the current age thro
 });
 
 const columnsOf=(app:{layout:Host})=>app.layout.style.values.get('--workspace-columns');
+test('#1385 communication dock renders ordered, read-only question sets before Comments',()=>{
+ const app=openHost();
+ try{
+  const dock=mountCommunicationDock(()=>true,()=>null);
+  const panel=dock.panel as unknown as Host;
+  const comments=new Host('section');
+  panel.append(comments);
+  const ask=(prompt:string):InterviewSet['asks'][number]=>({id:prompt,prompt,options:[
+   {id:'first',kind:'value',label:'First option',effect:'First effect',recommended:true},
+   {id:'second',kind:'value',label:'Second option',effect:'Second effect',recommended:false},
+  ]});
+  const set=(id:string,...asks:InterviewSet['asks']):InterviewSet=>({
+   id,question:id,stage:'interview',drafted_by:'test',drafted_at:'2026-12-04',asks,assembly:{rule:'concat'},
+  });
+  const sets=[set('one',ask('First prompt'),ask('Another prompt')),set('two',ask('Second prompt'))];
+  dock.showQuestions(sets);
+  const [group,feedback]=panel.children;
+  expect(feedback).toBe(comments);
+  const cards=group!.children;
+  expect(cards.map(card=>[card.tagName,card.open,card.querySelector('.question-prompt')?.textContent]))
+   .toEqual([['DETAILS',true,'First prompt'],['DETAILS',false,'Second prompt']]);
+  const first=cards[0]!;
+  expect(first.all().filter(node=>node.classes.has('question-prompt')).map(node=>node.textContent))
+   .toEqual(['First prompt','Another prompt']);
+  const options=first.all().filter(node=>node.classes.has('question-option'));
+  expect(options.slice(0,2).map(row=>[row.children[0]?.textContent,row.querySelector('.question-effect')?.textContent,
+   !!row.querySelector('.question-recommended')])).toEqual([['First option','First effect',true],['Second option','Second effect',false]]);
+  expect(group!.all().filter(node=>['FORM','INPUT','BUTTON','TEXTAREA','SELECT'].includes(node.tagName))).toHaveLength(0);
+  first.open=false;
+  dock.showQuestions(sets);
+  expect(panel.firstElementChild).toBe(group!);
+  expect(first.open).toBe(false);
+  dock.showQuestions([]);expect(panel.children).toEqual([comments]);
+ }finally{app.close();}
+});
+
 test('#1242 the anchored Comments dock follows active comment transitions and keeps the original list in order',()=>{
  const app=openHost(),toggle=new Host('button'),calls:string[]=[];
  const feedback=new Host('section'),header=new Host('header'),list=new Host(),body=new Host();

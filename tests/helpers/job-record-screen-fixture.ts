@@ -13,7 +13,7 @@ import {createJobFront, jobWindowResources, retainedPublicationRoutes} from '../
 import {JOB_API_V3_SCHEMA, type ActV3, type DisplayPublicationV3, type NextValueV3, type PendingAskV3, type PublicationV3, type UISubmissionV3, type RecordSignoffStage} from '../../src/job-contract.ts';
 import {createJobWindowFixture,scriptedJobWindowFixture} from './job-window-fixture.ts';
 import {seedHistoricalPicksAsks} from './historical-picks-act.ts';
-import {createSyntheticOptionRecordWorkspace, createSyntheticOptionSetsRecordWorkspace, createSyntheticPlanRecordWorkspace, createSyntheticRecordReader,writeWorkspaceFile,type PostPictureCase} from './job-record-fixture.ts';
+import {createSyntheticOptionRecordWorkspace, createSyntheticOptionSetsRecordWorkspace, createSyntheticPlanRecordWorkspace, createSyntheticRecordReader,SYNTHETIC_RIG_ROOT,writeWorkspaceFile,type PostPictureCase} from './job-record-fixture.ts';
 
 export type RecordScreenKind='checkpoint'|'signoff'|'interview-picks'|'option-set';
 export async function recordScreenFixture(kind:RecordScreenKind,picture:boolean|'parts'=false,output?:string,signoffStage:RecordSignoffStage='plan-approved',boundParts=false,questionImages=true,resourcesOverride?:ReturnType<typeof jobWindowResources>,longInterview=false,deferDelivery=false,postPicture?:PostPictureCase,planOptions?:Pick<NonNullable<Parameters<typeof createSyntheticPlanRecordWorkspace>[1]>,'text'|'interview'>,planPicture?:Buffer,questionImage?:Buffer){
@@ -133,13 +133,24 @@ export async function recordScreenFixture(kind:RecordScreenKind,picture:boolean|
 }
 
 /** The real job page over a real session. One publication carries `count` question sets; `subjectless` publishes
- * comment-only option sets (#1230), while omitting `subjectless` seeds legacy pre-refusal pending asks for refusal controls. */
-export async function optionSetsJobFixture(options:Parameters<typeof createSyntheticOptionSetsRecordWorkspace>[1]){
+ * comment-only option sets (#1230), while omitting `subjectless` seeds legacy pre-refusal pending asks for refusal controls.
+ * The optional callback observes a current-rig head before a single unpictured set is published on the same owner URL.
+ * That live sequence can then publish a new current-rig head with an empty interview. */
+export async function optionSetsJobFixture(
+ options:Parameters<typeof createSyntheticOptionSetsRecordWorkspace>[1],
+ beforeOptions?:(head:{ownerUrl:string;publication:PublicationV3})=>Promise<void>,
+){
  const scratch=await mkdtemp(join(tmpdir(),'review-1004-')),root=join(scratch,'input');await mkdir(root);
- const workspace=createSyntheticOptionSetsRecordWorkspace(root,options);
+ if(beforeOptions)createSyntheticOptionSetsRecordWorkspace(root,{count:1,boundRig:true,subjectless:true});
+ const question=beforeOptions?createSyntheticOptionRecordWorkspace(root,{questionImages:false}):null;
+ const workspace=question
+  ?{...question,optionSetFiles:[question.optionSetFile],context:{...question.context,subjects:[]}}
+  :createSyntheticOptionSetsRecordWorkspace(root,options);
  const reader=createSyntheticRecordReader({onOption:()=>structuredClone(workspace.context)});
  const session=new JobSession({root,stateDir:join(scratch,'state'),fingerprint:'4'.repeat(64),reviewer:{id:'synthetic-owner',role:'owner'},
-  publicationMode:'record-and-package',readRecordPublished:reader.reader});
+  publicationMode:'record-and-package',readRecordPublished:reader.reader,
+  ...(beforeOptions?{readPublished:async({result})=>({selector:result.selector,plan:null,parts:null,subjects:[],partIds:[],files:[]})}:{}),
+ });
  let front:ReturnType<typeof createJobFront>|undefined;
  const server=Bun.serve({hostname:'127.0.0.1',port:0,idleTimeout:0,fetch:async request=>(await front?.fetch(request))??new Response(null,{status:404})});
  const origin=`http://127.0.0.1:${server.port}`,ports=createJobHostPorts(session,origin),credentials=session.hostCredentials();
@@ -147,13 +158,34 @@ export async function optionSetsJobFixture(options:Parameters<typeof createSynth
  const call=async<T>(body:object):Promise<T>=>{const response=await ports.handleJobApi(new Request(origin+`/jobs/${session.jobId}/api`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+credentials.agent},body:JSON.stringify({schema:JOB_API_V3_SCHEMA,jobId:session.jobId,requestId:'fixture-'+(++sequence),...body})}));const result=await response.json();if(!result.ok)throw new Error(JSON.stringify(result));return result.value;};
  const close=async()=>{front?.stop();await server.stop(true);session.dispose();await rm(scratch,{recursive:true,force:true});};
  try{
-  const publication=await call<PublicationV3>({verb:'publish',expectedGeneration:0,idempotencyKey:'publish',result:workspace.result,freeze:{kind:'producer-held',holdId:'synthetic-1004',record:workspace.record}});
-  const display=session.displayPublication(publication.publicationId);
-  const asks=options.subjectless?[]:seedHistoricalPicksAsks(session,publication.publicationId,workspace.context.subjects);
   const resources=jobWindowResources();
   front=createJobFront({origin,ports,publication:retainedPublicationRoutes(session),resource:resources});
+  const ownerUrl=origin+`/jobs/${session.jobId}/#cap=${credentials.ui}`;
+  const publishCurrentRig=(name:string)=>{
+   if(!beforeOptions)throw new Error('SYNTHETIC_1385_LIVE_SEQUENCE_REQUIRED');
+   const generation=session.status().generation;
+   const record=writeWorkspaceFile(root,workspace.record.path,JSON.stringify({
+    schema:'rig-create/project@0',name,inputs:workspace.context.inputs,interview:{},
+   }));
+   return call<PublicationV3>({
+    verb:'publish',expectedGeneration:generation,idempotencyKey:'publish-current-rig-'+generation,
+    result:{kind:'package',path:SYNTHETIC_RIG_ROOT+'/out/check',selector:{kind:'current',output:'rig',record:record.sha256}},
+    freeze:{kind:'producer-held',holdId:'synthetic-current-rig-'+generation,record},
+   });
+  };
+  if(beforeOptions){
+   const optionRecordPath=join(root,workspace.record.path);
+   const optionRecord=await readFile(optionRecordPath);
+   const publication=await publishCurrentRig('Synthetic current rig');
+   await beforeOptions({ownerUrl,publication});
+   await writeFile(optionRecordPath,optionRecord);
+  }
+  const publication=await call<PublicationV3>({verb:'publish',expectedGeneration:session.status().generation,idempotencyKey:'publish',result:workspace.result,freeze:{kind:'producer-held',holdId:'synthetic-1004',record:workspace.record}});
+  const display=session.displayPublication(publication.publicationId);
+  const asks=options.subjectless?[]:seedHistoricalPicksAsks(session,publication.publicationId,workspace.context.subjects);
   const readEvents=()=>call<NextValueV3>({verb:'next',after:null,waitMs:0});
-  return {scratch,root,session,origin,workspace,publication,display,asks,call,readEvents,ownerUrl:origin+`/jobs/${session.jobId}/#cap=${credentials.ui}`,close};
+  return {scratch,root,session,origin,workspace,publication,display,asks,call,readEvents,ownerUrl,close,
+   publishCurrentRigAfterOptions:()=>publishCurrentRig('Synthetic current rig after questions')};
  }catch(error){await close();throw error;}
 }
 

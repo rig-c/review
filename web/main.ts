@@ -1369,6 +1369,7 @@ function bindWorkspace(hasModel=false,empty=false):void {
   viewport.state.cameraSync=workspace.defaults().defaultCameraSync;input('camera-sync').checked=viewport.state.cameraSync;input('idle-repeat').checked=workspace.defaults().defaultIdleRepeat;
   appearance=bindAppearance(select('settings-theme'),workspace.defaults().theme,managed?isActive:undefined);
   }
+  communicationDock.showQuestions(host?.questionSets);
   if(empty)return;
   bindReviewDialog();
   attachStageCommentList(rigInspector.comments.panel,communicationDock.panel,el);

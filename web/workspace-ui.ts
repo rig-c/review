@@ -3,6 +3,7 @@ import {WorkspacePreferenceStore,panelBounds,defaultWorkspacePanels,type Workspa
 import {allocateWorkspaceLayout,bindWorkspaceSeparator,bindWorkspaceDrawer,defaultWorkspaceColumns,InspectorScrollMemory,inspectorTabs,settleAnimationFrames,workspaceMinimums,workspaceStageStackMinimum,type InspectorTab,type WorkspaceColumns,type WorkspacePanel,type SeparatorRange,type DesiredWorkspacePanels,type WorkspaceLayoutSpace} from './workspace-layout.ts';
 import {bindDomI18n,getLanguage,getLinkLanguage,resolveLanguage,setLanguagePreference,setLinkLanguage,setSourceAttribute,tr,onLanguageChange} from './i18n.ts';
 import {panelMake,actionButton,labelledControl} from './view-controls.ts';
+import type {InterviewSet} from '../src/interview-project.ts';
 
 /** Header availability belongs to the shared shell, independently of the removed step chips. */
 export function bindHeaderModeAvailability(options:{model:boolean;preRig?:boolean;parts?:boolean;root?:Pick<Document,'querySelectorAll'>}):()=>void {
@@ -116,10 +117,33 @@ export interface WorkspaceRegions {
  bottomHasControls?:()=>boolean;
 }
 
+/** Published question text is source content. Only the card labels follow the interface language. */
+function questionCard(set:InterviewSet,index:number):HTMLDetailsElement {
+ const [first,...rest]=set.asks;
+ const prompt=(value:string)=>panelMake('span',{className:'question-prompt',textContent:value,title:value,translate:false});
+ const options=(ask:InterviewSet['asks'][number])=>panelMake('ul',{className:'question-options'},...ask.options.map(option=>
+  panelMake('li',{className:'question-option'},
+   panelMake('strong',{textContent:option.label,translate:false}),
+   ...(option.recommended?[panelMake('span',{className:'question-recommended'},'Recommended')]:[]),
+   panelMake('small',{className:'question-effect',textContent:option.effect,translate:false}))));
+ return panelMake('details',{className:'question-card',open:index===0},
+  panelMake('summary',{},'Question',...(first?[prompt(first.prompt)]:[])),
+  ...(first?[options(first)]:[]),...rest.flatMap(ask=>[prompt(ask.prompt),options(ask)]));
+}
+
 /** The right region follows comment activity through the existing workspace dock. */
 export function mountCommunicationDock(record:()=>boolean,toggle:()=>HTMLElement|null) {
  const panel=panelMake('aside',{id:'workspace-communication',className:'workspace-communication',hidden:true});
  setSourceAttribute(panel,'aria-label','Communication');
+ let questionSets:readonly InterviewSet[]|undefined;
+ let cards:HTMLElement|undefined;
+ const showQuestions=(sets?:readonly InterviewSet[])=>{
+  if(sets===questionSets)return;
+  cards?.remove();
+  cards=sets?.length?panelMake('div',{className:'workspace-question-cards'},...sets.map(questionCard)):undefined;
+  if(cards)panel.prepend(cards);
+  questionSets=sets;
+ };
  // #1242: a saved comment or a pressed Comment button keeps the region open.
  const commenting=()=>!!panel.querySelector('.stage-comment-item[data-comment-id]')||toggle()?.getAttribute('aria-pressed')==='true';
  // #1228: a displayed record keeps its Comments and source reachable even without an ask.
@@ -140,7 +164,7 @@ export function mountCommunicationDock(record:()=>boolean,toggle:()=>HTMLElement
   watch.observe(observedToggle,{attributes:true,attributeFilter:['aria-pressed']});
   return ()=>watch.disconnect();
  };
- return {panel,attach,pending};
+ return {panel,attach,pending,showQuestions};
 }
 const pixels=(value:string)=>parseFloat(value)||0;
 const blockBorders=(style:CSSStyleDeclaration)=>pixels(style.borderTopWidth)+pixels(style.borderBottomWidth);

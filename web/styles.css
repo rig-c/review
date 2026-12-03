@@ -663,6 +663,15 @@ main{position:relative}.toolbar{anchor-name:--stage-comment-bar}#stage-comment{w
 .workspace-communication>.workspace-interview-panel{flex:none;overflow:visible;border-bottom:1px solid var(--border)}
 .workspace-communication>.workspace-interview-panel[hidden]{display:none}
 .workspace-communication>#inspector-feedback.workspace-review-panel{flex:none;overflow:visible;display:grid;grid-template-columns:minmax(0,1fr)}
+.workspace-question-cards{display:grid;gap:var(--space-2);padding:var(--space-3) var(--space-4) 0}
+.question-card{min-width:0;padding:var(--space-2) var(--space-3);border:1px solid var(--border-strong);border-radius:var(--radius-panel);background:var(--rv-raised)}
+.question-card summary{cursor:pointer;font-weight:var(--font-weight-emphasis)}
+.question-prompt{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.question-card summary .question-prompt{font-weight:var(--font-weight-regular)}
+.question-options{display:grid;gap:var(--space-2);padding-inline-start:var(--space-4);margin:var(--space-2) 0}
+.question-option{overflow-wrap:anywhere}
+.question-recommended{margin-inline-start:var(--space-2);font-size:var(--font-size-meta);color:var(--link)}
+.question-effect{display:block;font-size:var(--font-size-compact);color:var(--fg-muted)}
 @container (max-width:720px){
  .workspace-communication .workspace-interview-panel>.interview-answer{grid-template-columns:minmax(0,1fr);grid-template-rows:auto}
  .workspace-communication .workspace-interview-panel .interview-answer-fields{grid-column:1;grid-row:auto}
