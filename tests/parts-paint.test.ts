@@ -164,3 +164,51 @@ test('#977 emits the ordered visible layer bindings on assembled Parts issues',a
  expect(posted[0]?.view.visibleLayers).toEqual(visible);
  expect(issue.view.visibleLayers).toEqual(visible);
 });
+
+test('#1382 zero-size click screen regions map to the 1x1 pixel under the pointer in item and assembled modes',async()=>{
+ const h=await harness();
+ h.data.rigSize=[64,64];
+ h.data.items=[
+  {name:'back_defect',imageHash:'2'.repeat(64),index:0,x:0.125,y:8.375,w:30,h:32},
+  {name:'front',imageHash:'3'.repeat(64),index:1,x:14,y:14,w:32,h:32},
+ ];
+ h.setLoader(entry=>{const c=createCanvas(entry.w,entry.h),ctx=c.getContext('2d');ctx.fillStyle='#ff0000';ctx.fillRect(0,0,entry.w,entry.h);return Promise.resolve(c);});
+ const state=createViewportState();
+ const viewport=createViewportController(createPartsViewportProvider({
+  el:<T extends HTMLElement>()=>({clientWidth:64,clientHeight:64,hidden:false,style:{},setAttribute(){}} as unknown as T),
+  canvas:h.canvas as never,reference:()=>null,frameSize:()=>h.api.frameSize('rig'),message(){},
+ },state),state);
+ h.setViewport(viewport);
+ const posted:PartsIssue[]=[];
+ const sha256='7'.repeat(64),crop={path:`comment-crops/${sha256}.png`,sha256,width:48,height:48};
+ h.setRequest(async(_path,init)=>{
+  const issue=parsePartsIssue(JSON.parse(String(init?.body)),false,false,false);
+  posted.push(issue);
+  const nativeCrop=issue.view.mode==='item'?{path:crop.path,sha256,width:issue.imageRegion!.width,height:issue.imageRegion!.height}:null;
+  return Response.json({comment:{...issue,nativeCrop}});
+ });
+
+ h.api.select('back_defect');
+ await h.api.paint();
+ viewport.unitScaleCamera('rig');
+ const itemOriginX=32-15,itemOriginY=32-16;
+ const itemIssue=await h.api.create(h.api.pose(),'rig',{x:itemOriginX+7.4,y:itemOriginY+9.6,width:0,height:0},crop,null,'Solo point click',['back_defect']);
+ expect(itemIssue.imageRegion).toEqual({x:7,y:9,width:1,height:1});
+ expect(itemIssue.rigRegion).toEqual({x:7.125,y:17.375,width:1,height:1});
+
+ h.api.assemble();
+ await h.api.paint();
+ viewport.unitScaleCamera('rig');
+ expect(h.api.chips(h.api.pose(),{x:20.4,y:22.7,width:0,height:0}).selected).toEqual(['front']);
+ const assembledIssue=await h.api.create(h.api.pose(),'rig',{x:20.4,y:22.7,width:0,height:0},crop,null,'Assembled point click',['front']);
+ expect(assembledIssue.imageRegion).toBeNull();
+ expect(assembledIssue.rigRegion).toEqual({x:20,y:22,width:1,height:1});
+
+ expect(h.api.chips(h.api.pose(),{x:0.5,y:9.2,width:0,height:0}).selected).toEqual(['back_defect']);
+ const fractionalEdge=await h.api.create(h.api.pose(),'rig',{x:0.5,y:9.2,width:0,height:0},crop,null,'Fractional left edge click',['back_defect']);
+ expect(fractionalEdge.rigRegion).toEqual({x:1,y:9,width:1,height:1});
+
+ await h.api.restore(assembledIssue);
+ expect(h.api.pose().view.mode).toBe('assembled');
+ await expect(h.api.create(h.api.pose(),'rig',{x:-3.2,y:20.1,width:0,height:0},crop,null,'Outside canvas click',['front'])).rejects.toThrow('PARTS_COMMENT_OUT_OF_BOUNDS');
+});

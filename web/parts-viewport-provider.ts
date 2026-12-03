@@ -85,7 +85,7 @@ export function bindPartsSubject(host:{
  el:ViewportProvider['el'];toolbar:HTMLElement;commentsHost:HTMLElement;openComments?:()=>void;hasPicture?:()=>boolean;issues:PartsIssue[];recordComments?:CommentRow[];
  generalComments?:{rows:CommentRow[]};submitting?:()=>boolean;root?:ParentNode;active?:()=>boolean;
  request:(path:string,init?:RequestInit)=>Promise<Response>;base:string;paintingPath:string;
- mesh:()=>boolean;restoreMesh:(on:boolean)=>void;images:()=>boolean;changed:()=>void|Promise<void>;selectionChanged:()=>void;locked:(id:string)=>boolean;refusal:()=>string|null;drawn:(input:{state:'loaded'}|{state:'failed';reason:string})=>void;message:ViewportProvider['message'];
+ mesh:()=>boolean;restoreMesh:(on:boolean)=>void;images:()=>boolean;changed:()=>void|Promise<void>;selectionChanged:()=>void;locked:(id:string)=>boolean;refusal:()=>string|null;drawn:(input:{state:'loaded'}|{state:'failed';reason:string})=>void;message:ViewportProvider['message'];commentError?:(value:string)=>void;
 }) {
  const data=host.data,hidden=new Set<string>(),images=new Map<number,Promise<HTMLImageElement>>(),loaded=new Map<string,HTMLImageElement>(),assemblyAlpha=new Map<string,{box:Box;alpha:Uint8ClampedArray}>();
  let selected:string|null=null,solo=false,comparison:PartsComparison=defaultPartsComparison(),token=0,disposed=false,busy=false,failed=false;
@@ -170,9 +170,15 @@ export function bindPartsSubject(host:{
  }
  const redraw=()=>{void paint().catch(()=>{});};
  const commentRegion=(pose:PartsPose,screen:ReturnType<typeof region>,bounds?:{x:number;y:number;width:number;height:number})=>{
-  const frame=box(),a=unprojectMark(screen,pose.camera),b=unprojectMark({x:screen.x+screen.width,y:screen.y+screen.height},pose.camera);
-  const stable=(n:number)=>Math.abs(n-Math.round(n))<1e-6?Math.round(n):n;
-  return snapImageRegion(region({x:stable(a.x),y:stable(a.y)},{x:stable(b.x),y:stable(b.y)},bounds??{x:0,y:0,width:frame.w,height:frame.h}));
+  const frame=box(),limit=bounds??{x:0,y:0,width:frame.w,height:frame.h};
+  const a=unprojectMark(screen,pose.camera),b=unprojectMark({x:screen.x+screen.width,y:screen.y+screen.height},pose.camera);
+  const stable=(n:number)=>Math.abs(n-Math.round(n))<1e-6?Math.round(n):n,ax=stable(a.x),ay=stable(a.y);
+  if(screen.width===0&&screen.height===0){
+   const minX=Math.ceil(limit.x),maxX=Math.floor(limit.x+limit.width)-1,minY=Math.ceil(limit.y),maxY=Math.floor(limit.y+limit.height)-1;
+   const inside=ax>=limit.x&&ax<=limit.x+limit.width&&ay>=limit.y&&ay<=limit.y+limit.height&&minX<=maxX&&minY<=maxY;
+   return {x:inside?Math.max(minX,Math.min(maxX,Math.floor(ax))):Math.floor(ax),y:inside?Math.max(minY,Math.min(maxY,Math.floor(ay))):Math.floor(ay),width:1,height:1};
+  }
+  return snapImageRegion(region({x:ax,y:ay},{x:stable(b.x),y:stable(b.y)},limit));
  };
  const partsUnionBounds=(names:readonly string[]|undefined,r:ReturnType<typeof snapImageRegion>)=>{
   const matched=(names??[]).flatMap(name=>{const entry=data.items.find(item=>item.name===name);return entry?[entry]:[];});
@@ -227,7 +233,7 @@ export function bindPartsSubject(host:{
   ...(host.generalComments?{...host.generalComments,refusal:host.refusal}:{}),
  }:undefined,toolbar:host.toolbar,listHost:host.commentsHost,openList:host.openComments,hasPicture:host.hasPicture,toggle:host.el<HTMLButtonElement>('stage-comment'),viewports:{rig:host.el('rig-viewport')},pose,pause:async()=>{},bookmark:()=>null,
   restore:async raw=>{const issue=parsePartsIssue(raw,false,true,false);assertPartsIssueBinding(issue,sourceItems(),data.sourceHash);selected=issue.view.mode==='item'?issue.parts[0]!.name:null;solo=issue.view.mode==='item';comparison=issue.view.comparison??defaultPartsComparison();host.restoreMesh(issue.view.mesh);if(issue.view.visibleLayers){const visible=new Set(issue.view.visibleLayers.map(part=>part.name));hidden.clear();for(const item of data.items)if(!visible.has(item.name))hidden.add(item.name);}await paint();host.viewport.writeCamera('rig',data.painting&&solo?{...issue.view.camera,center:{x:issue.view.camera.center.x+item().x,y:issue.view.camera.center.y+item().y}}:issue.view.camera);host.viewport.activateCamera('rig');if(host.viewport.state.cameraSync)host.viewport.alignCameras();host.viewport.fitCamera();host.selectionChanged();},
-  feedback:()=>host.recordComments??host.issues,locked:host.locked,refusal:host.refusal,add:row=>{if(host.recordComments)host.recordComments.push(row);else host.issues.push(row as PartsIssue);},changed:host.changed,draftChanged:host.selectionChanged,error:value=>host.message(value,true),blocked:()=>busy||failed||disposed||!!host.submitting?.(),busy:()=>busy,codec});
+  feedback:()=>host.recordComments??host.issues,locked:host.locked,refusal:host.refusal,add:row=>{if(host.recordComments)host.recordComments.push(row);else host.issues.push(row as PartsIssue);},changed:host.changed,draftChanged:host.selectionChanged,error:value=>host.commentError?host.commentError(value):host.message(value,true),blocked:()=>busy||failed||disposed||!!host.submitting?.(),busy:()=>busy,codec});
  return {
   suspendComments:()=>comments?.suspend(),resumeComments:()=>comments?.resume(),
   frameSize:(target:CameraTarget):PartsFrame|null=>{

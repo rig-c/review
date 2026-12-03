@@ -118,7 +118,27 @@ test('parts closed codec refuses empty, fractional, OOB, stale, tampered viewpor
  await expect(preparePartsComment(pkg,c)).rejects.toThrow('PARTS_COMMENT_STALE_SOURCE');
  }finally{await rm(root,{recursive:true,force:true});}
 });
-test('drag snapping is integer only; preserves fractional placement by later exact addition',()=>{expect(snapImageRegion({x:2.2,y:3.9,width:4.1,height:5.2})).toEqual({x:2,y:3,width:5,height:7});});
+test('drag snapping is integer only; preserves fractional placement by later exact addition and keeps zero regions empty',()=>{
+ expect(snapImageRegion({x:2.2,y:3.9,width:4.1,height:5.2})).toEqual({x:2,y:3,width:5,height:7});
+ expect(snapImageRegion({x:2.2,y:3.9,width:0,height:0})).toEqual({x:2,y:3,width:0,height:0});
+});
+test('#1382 1x1 point comments prepare and validate native RGBA and assembled bounds while stored empty regions still refuse',async()=>{
+ const root=await mkdtemp(join(process.env.RIG_REVIEW_STATE_DIR!,'parts-point-1382-'));
+ try{
+  const pkg=await commentFixture(root),base=candidate(pkg),original=PNG.sync.read(await readFile(pkg.imagePaths[0]!));
+  const itemPoint=await preparePartsComment(pkg,{...base,id:'point-item',imageRegion:{x:7,y:9,width:1,height:1},rigRegion:{x:7.125,y:17.375,width:1,height:1}});
+  expect(itemPoint.nativeCrop).toMatchObject({width:1,height:1});
+  expect(await validateStoredPartsComment(pkg,itemPoint)).toEqual(itemPoint);
+  const pixel=PNG.sync.read(await readFile(resolvedCropPath(itemPoint.nativeCrop!.path)));
+  const offset=(9*original.width+7)*4;
+  expect([...pixel.data]).toEqual([...original.data.subarray(offset,offset+4)]);
+  const frontHash=pkg.files.find(f=>f.abs===pkg.imagePaths[2])!.sha256;
+  const assembledPoint=await preparePartsComment(pkg,{...base,id:'point-assembled',parts:[{name:'front',imageHash:frontHash}],imageRegion:null,rigRegion:{x:20,y:22,width:1,height:1},nativeCrop:null,view:{...base.view,mode:'assembled'}});
+  expect(assembledPoint.nativeCrop).toBeNull();
+  expect(await validateStoredPartsComment(pkg,assembledPoint)).toEqual(assembledPoint);
+  expect(()=>parsePartsIssue({...assembledPoint,rigRegion:{x:20,y:22,width:0,height:0}},false)).toThrow('PARTS_COMMENT_EMPTY');
+ }finally{await rm(root,{recursive:true,force:true});}
+});
 test('optional painting is hashed and protected; wrong canvas is refused before launch',async()=>{
  const root=await mkdtemp(join(process.env.RIG_REVIEW_STATE_DIR!,'parts-painting-'));try{await writePartsPackage(root);const painting=join(root,'rig','painting.png');await writeFile(painting,PNG.sync.write(new PNG({width:63,height:64})));await expect(loadPartsView(root,{painting})).rejects.toThrow('PARTS_PAINTING_SIZE');await writeFile(painting,PNG.sync.write(new PNG({width:64,height:64})));const pkg=await loadPartsView(root,{painting});expect(pkg.files.some(f=>f.abs===pkg.painting!.abs)).toBe(true);await expect(loadPartsView(root,{painting,verdict:painting})).rejects.toThrow('PARTS_VERDICT_INPUT_COLLISION');
  }finally{await rm(root,{recursive:true,force:true});}

@@ -48,9 +48,11 @@ async function mark(page:CdpSession,from:{x:number;y:number},to:{x:number;y:numb
  })()`);
  const startState={from,to,screenStart:a,screenEnd:b,camera:c,hit};onStart?.(startState);
  assert(hit.allowed,'PARTS_COMMENT_DRAG_START_BLOCKED '+JSON.stringify(startState));
- await page.mouse('mousePressed',a.x,a.y);await page.mouse('mouseMoved',b.x,b.y);await page.mouse('mouseReleased',b.x,b.y);
+ await page.mouse('mousePressed',a.x,a.y);
+ if(from.x!==to.x||from.y!==to.y)await page.mouse('mouseMoved',b.x,b.y);
+ await page.mouse('mouseReleased',b.x,b.y);
  await wait(page,`!!document.querySelector('.stage-comment-composer input')`,'composer');
- await page.evaluate(`(()=>{const f=document.querySelector('.stage-comment-composer');f.querySelector('input').value=${JSON.stringify(summary)};f.requestSubmit();})()`);
+ await page.evaluate(`(()=>{const f=document.querySelector('.stage-comment-composer'),i=f.querySelector('input');i.value=${JSON.stringify(summary)};i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));})()`);
  await wait(page,`!document.querySelector('.stage-comment-composer')`,'comment accepted');
 }
 async function atlasClick(page:CdpSession,_embedded=false){
@@ -122,6 +124,11 @@ async function main(){
   const after=await record('after-comment');
   assert(after.pressed==='true'&&after.rigCapture&&!after.referenceCapture,
    'C5_CAPTURE_ACTIVATION_FAILED '+lang+' '+JSON.stringify(after));
+  await page.evaluate(`(()=>{window.__partsClickEvidence=[];const original=window.fetch;window.fetch=async(...args)=>{const res=await original(...args);if(String(args[0]).endsWith('/api/parts/comment')&&res.ok)window.__partsClickEvidence.push((await res.clone().json()).comment);return res;};})()`);
+  const clickSummary='Click pin '+lang,clickAt=lang==='ko'?{x:33.4,y:22.7}:{x:20.4,y:22.7},expectedClickRegion={x:Math.floor(clickAt.x),y:Math.floor(clickAt.y),width:1,height:1};
+  await mark(page,clickAt,clickAt,clickSummary,gesture=>activation.states.push({phase:'before-click',gesture}));
+  const clickRow=await page.evaluate<any>(`[...document.querySelectorAll('.stage-comment-item')].find(row=>row.textContent.includes(${JSON.stringify(clickSummary)}))?.dataset.commentId`);
+  assert(clickRow,'assembled click pin row '+lang);
   const summary='Seam '+lang;
   const from=lang==='ko'?{x:25,y:24}:{x:12,y:12},to=lang==='ko'?{x:12,y:12}:{x:25,y:24};
   await mark(page,from,to,summary,gesture=>activation.states.push({phase:'before-drag',gesture}));
@@ -132,25 +139,42 @@ async function main(){
   assert(JSON.stringify(selected)===JSON.stringify(['back_defect','front']),'frontmost grid auto-attaches seam in draw order');
   await click(page,'.stage-comment-parts [data-comment-part="back_defect"]');
   await page.evaluate(`(()=>{const form=document.querySelector('.stage-comment-composer');form.querySelector('input').value='Invalid narrowed seam';form.requestSubmit();})()`);
-  await wait(page,`document.querySelector('.stage-comment-composer [role="alert"]')?.textContent.includes('PARTS_COMMENT_OUT_OF_BOUNDS')`,'invalid chip edit refused atomically');
+  await wait(page,`document.querySelector('.stage-comment-composer [role="alert"]')?.textContent.includes('PARTS_COMMENT_OUT_OF_BOUNDS')&&document.getElementById('review-message')?.classList.contains('error')`,'invalid chip edit refused atomically');
   assert(await page.evaluate(`document.querySelector('[data-comment-id="${row}"] .stage-comment-summary').textContent.includes(${JSON.stringify(summary)})`),'invalid summary did not mutate row');
   await click(page,'.stage-comment-parts [data-comment-part="back_defect"]');
   const edited='Edited seam '+lang;
   await page.evaluate(`(()=>{const form=document.querySelector('.stage-comment-composer');form.querySelector('input').value=${JSON.stringify(edited)};form.requestSubmit();})()`);
   await wait(page,`!document.querySelector('.stage-comment-composer')`,'validated seam edit accepted');
+  assert(await page.evaluate(`!document.getElementById('review-message')?.classList.contains('error')`),'saved comment clears act-row refusal '+lang);
+  const clickAccepted=await page.evaluate<PartsIssue[]>('window.__partsClickEvidence');
+  assert(clickAccepted[0]?.id===clickRow&&JSON.stringify(clickAccepted[0].rigRegion)===JSON.stringify(expectedClickRegion),'accepted 1x1 click region '+lang);
   await click(page,'#send-comments');await wait(page,`document.getElementById('review-draft-state')?.dataset.saveState==='saved'`,'assembled save');
-  const sent=await readSentParts(commentsFile),seam=sent.find(issue=>issue.id===row)!;
+  const sent=await readSentParts(commentsFile),seam=sent.find(issue=>issue.id===row)!,clicked=sent.find(issue=>issue.id===clickRow)!;
   if(lang==='ko'){const english=report.assembled[0].issue;assert(JSON.stringify(sent.find(issue=>issue.id===english.id))===JSON.stringify(english),'saved EN issue remains unchanged');}
+  assert(clicked?.view.mode==='assembled'&&clicked.imageRegion===null&&clicked.nativeCrop===null&&clicked.summary===clickSummary,'saved assembled click evidence '+lang);
+  assert(JSON.stringify(clicked.rigRegion)===JSON.stringify(expectedClickRegion)&&JSON.stringify(clicked.parts.map(part=>part.name))===JSON.stringify(['front']),'saved 1x1 click region and frontmost part '+lang);
   assert(seam?.view.mode==='assembled'&&seam.imageRegion===null&&seam.nativeCrop===null&&seam.summary===edited,'saved assembled evidence');
   assert(JSON.stringify(seam.parts.map(part=>part.name))===JSON.stringify(['back_defect','front']),'bound parts survive edit and save');
   const bytes=await readFile(resolvedCropPath(seam.crop.path));assert(hash(bytes)===seam.crop.sha256,'stored viewport crop bytes');
   const decoded=PNG.sync.read(bytes);assert(decoded.width===seam.crop.width&&decoded.height===seam.crop.height,'stored viewport crop dimensions');
-  for(const format of ['json','issue']){const body=await exportSentParts(root,paintingFile,format);assert(body.includes(seam.crop.sha256)&&body.includes(edited),'assembled export '+format);}
+  for(const format of ['json','issue']){const body=await exportSentParts(root,paintingFile,format);assert(body.includes(seam.crop.sha256)&&body.includes(edited)&&body.includes(clicked.crop.sha256)&&body.includes(clickSummary),'assembled export '+format);}
   await page.goto(base+'?lang='+lang+'&seam-reload=1#cap='+'d'.repeat(64));await wait(page,`document.body.dataset.ready==='true'`,'assembled reopen');
-  await click(page,'#stage-comment');await click(page,`[data-comment-id="${row}"] .stage-comment-summary`);await wait(page,`!!document.querySelector('.stage-comment-composer')&&!document.getElementById('part-solo').checked`,'assembled restore');
+  await click(page,'#stage-comment');await click(page,`[data-comment-id="${clickRow}"] .stage-comment-summary`);await wait(page,`!!document.querySelector('.stage-comment-composer')&&!document.getElementById('part-solo').checked`,'assembled click pin restore '+lang);
+  await page.evaluate(`document.querySelector('.stage-comment-composer').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`);
+  await wait(page,`!document.querySelector('.stage-comment-composer')`,'close restored click pin '+lang);
+  await click(page,`[data-comment-id="${row}"] .stage-comment-summary`);await wait(page,`!!document.querySelector('.stage-comment-composer')&&!document.getElementById('part-solo').checked`,'assembled restore');
   assert(await page.evaluate(`JSON.stringify([...document.querySelectorAll('.stage-comment-parts [aria-pressed="true"]')].map(button=>button.dataset.commentPart))===JSON.stringify(['back_defect','front'])`),'restored issue highlights every bound part');
-  report.assembled.push({lang,issue:seam,cropBytes:bytes.length,shot:(await page.screenshot()).toString('base64')});
+  report.assembled.push({lang,issue:seam,clickIssue:clicked,cropBytes:bytes.length,shot:(await page.screenshot()).toString('base64')});
  }
+ await page.goto(base+'?lang=en&solo-click=1#cap='+'d'.repeat(64));await wait(page,`document.body.dataset.ready==='true'`,'solo click boot');
+ await click(page,'[data-part-list] button[data-slot="back_defect"]');await click(page,'#part-solo');await wait(page,commentReady,'solo click ready');
+ await click(page,'#stage-comment');await click(page,'#native-one');for(let i=0;i<6;i++)await click(page,'#zoom-in');
+ await mark(page,{x:7.4,y:9.6},{x:7.4,y:9.6},'Solo click pin');
+ await click(page,'#send-comments');await wait(page,`document.getElementById('review-draft-state')?.dataset.saveState==='saved'`,'solo click save');
+ const soloSent=(await readSentParts(commentsFile)).find(issue=>issue.summary==='Solo click pin')!;
+ assert(soloSent?.view.mode==='item'&&JSON.stringify(soloSent.imageRegion)===JSON.stringify({x:7,y:9,width:1,height:1})&&soloSent.nativeCrop?.width===1&&soloSent.nativeCrop.height===1,'solo 1x1 click stored');
+ const soloCrop=PNG.sync.read(await readFile(resolvedCropPath(soloSent.nativeCrop!.path))),soloOriginal=PNG.sync.read(await readFile(pkg.imagePaths[0]!)),soloOffset=(9*soloOriginal.width+7)*4;
+ assert(soloCrop.data.equals(soloOriginal.data.subarray(soloOffset,soloOffset+4)),'solo 1x1 native RGBA parity');
  // #821 restored inputs must drive the same comparison renderer that later comments capture.
  await page.goto(base+'?lang=en&comparison-draft=1');await wait(page,`document.body.dataset.ready==='true'`,'comparison draft boot');
  await click(page,'[data-part-whole]');await wait(page,commentReady,'comparison assembly ready');
