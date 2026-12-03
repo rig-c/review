@@ -97,7 +97,7 @@ export function bindPartsSubject(host:{
  const makeCanvas=(w:number,h:number)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const item=()=>data.items.find(item=>item.name===selected)??data.items[0]!;
  const assembled=()=>!solo||selected===null;
- const paintingDifferenceAvailable=()=>data.differenceAvailable&&!!data.painting;
+ const paintingDifferenceAvailable=()=>data.differenceAvailable;
  const previousDraftAvailable=()=>assembled()&&!!data.rigSize&&!!data.previousDraft;
  const box=():Box=>assembled()&&data.rigSize?{name:'',index:0,x:0,y:0,w:data.rigSize[0],h:data.rigSize[1]}:item();
  const loadImage=async(path:string):Promise<HTMLImageElement>=>{

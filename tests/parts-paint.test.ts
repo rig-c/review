@@ -20,32 +20,36 @@ async function harness(withPainting=false){
  const chipsStart=source.indexOf('  chips:(pose,screen,existing)=>{'),chipsEnd=source.indexOf('  create:async',chipsStart),chipsBody=new Bun.Transpiler({loader:'ts'}).transformSync('const chips='+source.slice(chipsStart+'  chips:'.length,chipsEnd).trim().replace(/,$/,''));
  const frameStart=source.indexOf('  frameSize:(target:CameraTarget):PartsFrame|null=>{'),frameEnd=source.indexOf('  image:',frameStart),frameBody=new Bun.Transpiler({loader:'ts'}).transformSync('const frameSize='+source.slice(frameStart+'  frameSize:'.length,frameEnd).trim().replace(/,$/,''));
  const poseStart=source.indexOf(' const pose=():PartsPose|null=>{'),poseEnd=source.indexOf(' comments=bindStageComments',poseStart),poseBody=new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(poseStart,poseEnd));
+ const availabilityStart=source.indexOf(' const item=()=>'),availabilityEnd=source.indexOf(' const loadImage=',availabilityStart),availabilityBody=new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(availabilityStart,availabilityEnd));
+ const methodsStart=source.indexOf('  isolate:(value:boolean)=>{'),methodsEnd=source.indexOf('  opacity:',methodsStart),methodsBody=new Bun.Transpiler({loader:'ts'}).transformSync('const subjectMethods={'+source.slice(methodsStart,methodsEnd)+'};');
  const restoreStart=source.indexOf('  restore:async raw=>'),restoreEnd=source.indexOf(',\n  feedback:',restoreStart),restoreBody=new Bun.Transpiler({loader:'ts'}).transformSync('const restore='+source.slice(restoreStart+'  restore:'.length,restoreEnd));
  const canvas=raster('#123456'),referenceCanvas=raster('#123456'),frames:unknown[]=[],messages:string[]=[],closed:number[]=[];
  const original=createCanvas(32,16),originalContext=original.getContext('2d');originalContext.fillStyle='#ff0000';originalContext.fillRect(0,0,16,16);originalContext.fillStyle='#00ff00';originalContext.fillRect(16,0,16,16);
  const paintingImage=Object.assign(original,{naturalWidth:32,naturalHeight:16});
- const data={sourceHash:'1'.repeat(64),mode:'parts',rigSize:[16,8],painting:withPainting?{width:32,height:16}:undefined,items:[{name:'a',imageHash:'2'.repeat(64),index:0,x:0,y:0,w:8,h:8},{name:'b',imageHash:'3'.repeat(64),index:1,x:8,y:0,w:8,h:8}]};
+ const data={sourceHash:'1'.repeat(64),mode:'parts',rigSize:[16,8],differenceAvailable:false,previousDraft:undefined as {id:string;revision:string}|undefined,painting:withPainting?{width:32,height:16}:null,items:[{name:'a',imageHash:'2'.repeat(64),index:0,x:0,y:0,w:8,h:8},{name:'b',imageHash:'3'.repeat(64),index:1,x:8,y:0,w:8,h:8}]};
  let loader=(entry:{name:string;w:number;h:number})=>Promise.resolve(raster(entry.name==='a'?'#ff0000':'#00ff00'));
  let paintingLoader=()=>Promise.resolve(paintingImage);
  let request=async(_path:string,_init?:RequestInit)=>new Response('pixels'),mesh=false;
  const nodes=new Map<string,{hidden:boolean;textContent:string;setAttribute():void}>();
  const host={data,canvas,referenceCanvas,restoreMesh:(value:boolean)=>{mesh=value;},selectionChanged(){},images:()=>true,mesh:()=>mesh,el:(id:string)=>{if(!nodes.has(id))nodes.set(id,{hidden:false,textContent:'',setAttribute(){}});return nodes.get(id)!;},drawn:(state:unknown)=>frames.push(state),viewport:{state:{cameraSync:true},requestFit(){},fitCamera(){}},message:(value:string)=>messages.push(value),base:'/parts',request:(path:string,init?:RequestInit)=>request(path,init)};
  const api=new Function('host','data','image','painting','makeCanvas','deps',`
- let selected='a',solo=true,token=0,disposed=false,busy=false,failed=false,drawnFrame=null,drawnReferenceFrame=null,drawnRegion=null,drawnSolo=false,comparison={mode:'part',opacity:.5},comments=null;
- const loaded=new Map(),assemblyAlpha=new Map();
+ let selected='a',solo=true,token=0,disposed=false,busy=false,failed=false,drawnFrame=null,drawnReferenceFrame=null,drawnRegion=null,drawnSolo=false,drawnComparison=null,drawnNavigation=null,comparison={mode:'part',opacity:.5},comments=null;
+ const loaded=new Map(),assemblyAlpha=new Map(),hidden=new Set();
  const {paintAssembly,paintMesh,paintOverlay,paintPaintingCrop,pickAssembly,paintingRectangle,defaultPartsComparison,t,createImageBitmap,parsePartsIssue,assertPartsIssueBinding,snapImageRegion,unprojectMark,region}=deps;
  ${prepareBody}
- const hidden=new Set(),item=()=>data.items.find(entry=>entry.name===selected)??data.items[0],assembled=()=>!solo,box=()=>assembled()?{x:0,y:0,w:data.rigSize[0],h:data.rigSize[1]}:item();
+ ${availabilityBody}
  ${alphaBody}
  ${body}
+ const redraw=()=>{void paint().catch(()=>{});};
  ${regionBody}
  ${chipsBody}
  ${createBody}
  ${frameBody}
  ${poseBody}
  ${restoreBody}
- return {chips,create,restore,pose,frameSize,paint,select(name){selected=name},show(name,on){if(on)hidden.delete(name);else hidden.add(name)},assemble(){solo=false},difference(){comparison={mode:'difference',opacity:.5,threshold:0}},dispose(){disposed=true;++token},referenceFrame:()=>drawnReferenceFrame,state:()=>({busy,failed,drawnFrame})};
- `)(host,data,(entry:{name:string;w:number;h:number})=>loader(entry),()=>paintingLoader(),(w:number,h:number)=>createCanvas(w,h),{paintAssembly,paintMesh,paintOverlay,paintPaintingCrop,pickAssembly,paintingRectangle,defaultPartsComparison,parsePartsIssue,assertPartsIssueBinding,snapImageRegion,unprojectMark,region,t:(key:string)=>key,createImageBitmap:async()=>{const bitmap=raster('#ff0000') as ReturnType<typeof raster>&{close:()=>void};const id=closed.length;bitmap.close=()=>closed.push(id);return bitmap;}}) as {chips(pose:any,screen:{x:number;y:number;width:number;height:number},existing?:unknown):{selected:string[];candidates:string[]};create(pose:unknown,view:'rig',screen:ReturnType<typeof region>,crop:PartsIssue['crop'],bookmark:null,summary:string,parts:string[]):Promise<PartsIssue>;restore(raw:unknown):Promise<void>;pose():any;frameSize(target:'rig'|'reference'):{w:number;h:number;world?:{box:{x:number;y:number;width:number;height:number};origin:{x:number;y:number};scale:{x:number;y:number}}}|null;paint():Promise<void>;select(name:string|null):void;show(name:string,on:boolean):void;assemble():void;difference():void;dispose():void;referenceFrame():{w:number;h:number}|null;state():{busy:boolean;failed:boolean;drawnFrame:{w:number;h:number}|null}};
+ ${methodsBody}
+ return {...subjectMethods,chips,create,restore,pose,frameSize,paint,select(name){selected=name},show(name,on){if(on)hidden.delete(name);else hidden.add(name)},assemble(){solo=false},difference(){comparison={mode:'difference',opacity:.5,threshold:0}},dispose(){disposed=true;++token},referenceFrame:()=>drawnReferenceFrame,state:()=>({busy,failed,drawnFrame})};
+ `)(host,data,(entry:{name:string;w:number;h:number})=>loader(entry),()=>paintingLoader(),(w:number,h:number)=>createCanvas(w,h),{paintAssembly,paintMesh,paintOverlay,paintPaintingCrop,pickAssembly,paintingRectangle,defaultPartsComparison,parsePartsIssue,assertPartsIssueBinding,snapImageRegion,unprojectMark,region,t:(key:string)=>key,createImageBitmap:async()=>{const bitmap=raster('#ff0000') as ReturnType<typeof raster>&{close:()=>void};const id=closed.length;bitmap.close=()=>closed.push(id);return bitmap;}}) as {paintingDifferenceAvailable():boolean;previousDraftAvailable():boolean;differenceAvailable():boolean;comparison():{mode:string;opacity:number;threshold?:number;operand?:string};setComparison(mode:'part'|'overlay'|'difference',operand?:'painting'|'previous-draft'):Promise<boolean>;isolate(value:boolean):void;chips(pose:any,screen:{x:number;y:number;width:number;height:number},existing?:unknown):{selected:string[];candidates:string[]};create(pose:unknown,view:'rig',screen:ReturnType<typeof region>,crop:PartsIssue['crop'],bookmark:null,summary:string,parts:string[]):Promise<PartsIssue>;restore(raw:unknown):Promise<void>;pose():any;frameSize(target:'rig'|'reference'):{w:number;h:number;world?:{box:{x:number;y:number;width:number;height:number};origin:{x:number;y:number};scale:{x:number;y:number}}}|null;paint():Promise<void>;select(name:string|null):void;show(name:string,on:boolean):void;assemble():void;difference():void;dispose():void;referenceFrame():{w:number;h:number}|null;state():{busy:boolean;failed:boolean;drawnFrame:{w:number;h:number}|null}};
  return {api,canvas,referenceCanvas,paintingImage,setViewport(value:ViewportController){host.viewport=value;},frames,messages,closed,data,setLoader(value:typeof loader){loader=value;},setPaintingLoader(value:typeof paintingLoader){paintingLoader=value;},setRequest(value:typeof request){request=value;},mesh(value:boolean){mesh=value;},pixel:()=>[...canvas.getContext('2d').getImageData(3,3,1,1).data],referencePixel:()=>[...referenceCanvas.getContext('2d').getImageData(3,3,1,1).data]};
 }
 test('#737 failed image clears old pixels and geometry; only a later successful draw restores loaded eligibility',async()=>{
@@ -211,4 +215,47 @@ test('#1382 zero-size click screen regions map to the 1x1 pixel under the pointe
  await h.api.restore(assembledIssue);
  expect(h.api.pose().view.mode).toBe('assembled');
  await expect(h.api.create(h.api.pose(),'rig',{x:-3.2,y:20.1,width:0,height:0},crop,null,'Outside canvas click',['front'])).rejects.toThrow('PARTS_COMMENT_OUT_OF_BOUNDS');
+});
+
+test('#1388 paintingDifferenceAvailable follows differenceAvailable alone and paints assembled and solo without painting',async()=>{
+ const h=await harness(false);
+ const requests:string[]=[];
+ h.setRequest(async path=>{requests.push(path);return new Response('pixels');});
+ expect(h.data.painting).toBeNull();
+ expect(h.api.paintingDifferenceAvailable()).toBe(false);
+ expect(h.api.differenceAvailable()).toBe(false);
+ expect(await h.api.setComparison('difference')).toBe(false);
+
+ h.data.differenceAvailable=true;
+ expect(h.api.paintingDifferenceAvailable()).toBe(true);
+ expect(h.api.differenceAvailable()).toBe(true);
+
+ // Assembled Difference draws all visible parts at rigSize without an original painting.
+ h.api.assemble();
+ expect(await h.api.setComparison('difference')).toBe(true);
+ expect(requests).toEqual(['/parts/difference/0?threshold=0&footprints=false','/parts/difference/1?threshold=0&footprints=false']);
+ expect(h.api.state().drawnFrame).toEqual({w:16,h:8});
+ expect(h.api.frameSize('rig')).toEqual({w:16,h:8});
+ expect(h.api.referenceFrame()).toBeNull();
+ expect(h.pixel()).toEqual([255,0,0,255]);
+
+ // Solo Difference draws the selected part at item dimensions without an original painting.
+ requests.length=0;
+ h.api.select('b');
+ expect(await h.api.setComparison('part')).toBe(true);
+ h.api.isolate(true);
+ expect(await h.api.setComparison('difference')).toBe(true);
+ expect(requests).toEqual(['/parts/difference/1?threshold=0&footprints=false']);
+ expect(h.api.state().drawnFrame).toEqual({w:8,h:8});
+ expect(h.api.frameSize('rig')).toEqual({w:8,h:8});
+ expect(h.pixel()).toEqual([255,0,0,255]);
+
+ // Isolating from previous-draft Difference falls back to painting Difference when painting_in_rig is declared.
+ h.data.previousDraft={id:'prev',revision:'a'.repeat(64)};
+ h.api.assemble();
+ requests.length=0;
+ expect(await h.api.setComparison('difference','previous-draft')).toBe(true);
+ expect(requests).toEqual(['/parts/difference/0?threshold=0&footprints=false&operand=previous-draft']);
+ h.api.isolate(true);
+ expect(h.api.comparison()).toEqual({mode:'difference',opacity:.5,threshold:0});
 });

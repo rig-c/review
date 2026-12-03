@@ -1,4 +1,4 @@
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {PNG} from 'pngjs';
@@ -10,6 +10,7 @@ import {writeDifferencePackage} from './parts-difference-package.ts';
 /** Public synthetic parts draft, including the edited_parts receipt from #887. */
 export async function partsDifferenceJobFixture(options: {
   declared?: boolean;
+  painting?: boolean;
   previousDraft?: boolean;
   scratchParent?: string;
 } = {}) {
@@ -24,16 +25,17 @@ export async function partsDifferenceJobFixture(options: {
     await writeFile(join(f.packageRoot, 'edited/body.png'), bytes);
     const config = {assemble: {edited_parts: {dir: 'edited', receipts: [{file: 'body.png'}]}}};
     await writeFile(join(f.packageRoot, 'config.json'), JSON.stringify(config));
+    if (options.painting === false) await rm(join(f.packageRoot, 'painting.png'));
     const manifestPath = join(f.packageRoot, 'parts.json');
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
     if (options.declared === false) {delete manifest.painting_in_rig; await writeFile(manifestPath, JSON.stringify(manifest));}
     const context = f.input.getContext();
-    const references = [...context.parts!.images.map(({path, role}) => ({path, role})),
+    const references = [...context.parts!.images.filter(image => options.painting !== false || image.path !== 'painting.png').map(({path, role}) => ({path, role})),
       ...options.declared === false ? [] : [{path: 'painting_in_rig.png', role: 'painting' as const}]];
     const images = await Promise.all(references.map(async image => ({...image,
       sha256: jobHash(await readFile(join(f.packageRoot, image.path)))})));
     const additions = ['config.json', 'edited/body.png'].map(path => 'out/' + path);
-    const files = [...context.files.filter(file => !additions.includes(file.path)),
+    const files = [...context.files.filter(file => !additions.includes(file.path) && (options.painting !== false || file.path !== 'out/painting.png')),
       ...await Promise.all(additions.map(async path => ({path, sha256: jobHash(await readFile(join(f.input.root, path)))})))];
     const part = PNG.sync.read(rgb);
     const previousDraft = options.previousDraft ? await writePreviousDraft(f.input.root, source, part) : undefined;

@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
+import {PNG} from 'pngjs';
 import {partsDifferenceJobFixture} from './helpers/parts-difference-job-fixture.ts';
 import {launchCdpSession, type InputCdpSession} from './parts-explorer-browser.ts';
 import {clickPartsViewControl as click} from './helpers/parts-view-shots.ts';
@@ -62,7 +63,7 @@ async function state() {
     },
     timeOrigin: performance.timeOrigin,
     panes: ['reference-pane','rig-pane'].map(id=>{const n=document.getElementById(id),s=getComputedStyle(n),r=n.getBoundingClientRect();return {id,hidden:n.hidden,display:s.display,visibility:s.visibility,visible:!n.hidden&&s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&r.height>0};}),
-    canvases: [...document.querySelectorAll('#parts-canvas,#reference-content canvas')].map(c=>{
+    canvases: [...document.querySelectorAll('#parts-canvas,#reference-content canvas')].filter(c=>c.width>0&&c.height>0).map(c=>{
       const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let opaque=0,red=0;
       for(let i=0;i<pixels.length;i+=4){if(pixels[i+3]>0)opaque++;if(pixels[i]>0&&pixels[i+1]===0&&pixels[i+2]===0&&pixels[i+3]>0)red++;}
       return {id:c.id,width:c.width,height:c.height,data:c.toDataURL(),opaque,red};
@@ -209,15 +210,108 @@ async function missingCase(lang: 'en' | 'ko') {
     assert.deepEqual(await calls(), [], 'disabled Difference must not request a raster');
   } finally {await f.close();}
 }
+async function paintingAbsentCase(lang: 'en' | 'ko') {
+  const f = await partsDifferenceJobFixture({painting: false});
+  try {
+    const metadata = await (await fetch(f.api + 'stage-parts')).json();
+    assert.equal(metadata.painting, null);
+    assert.equal(metadata.differenceAvailable, true);
+    const serverParts = await Promise.all([0, 1].map(async index => {
+      const response = await fetch(f.api + `stage-parts/difference/${index}?threshold=0&footprints=false`);
+      assert.equal(response.status, 200);
+      return PNG.sync.read(Buffer.from(await response.arrayBuffer()));
+    }));
+    await page!.goto(f.locator + '/?lang=' + lang + '#cap=' + f.credentials.ui);
+    await settled();
+    await installFetchProbe();
+    const readMenu = () => page!.evaluate<Record<string, {disabled: boolean; reason: string}>>(
+      `Object.fromEntries([...document.querySelectorAll('#view-menu [data-view]')].map(n=>[n.dataset.view,{disabled:n.disabled,reason:n.title}]))`,
+    );
+    const initialMenu = await readMenu();
+    report[lang + '-painting-absent-menu'] = initialMenu;
+    assert.equal(initialMenu.difference?.disabled, false, 'Difference must be enabled when painting_in_rig is declared');
+    assert.equal(initialMenu.difference?.reason, '');
+    assert.equal(initialMenu.rig?.disabled, false);
+    assert.equal(initialMenu.compare?.disabled, true);
+    assert.match(initialMenu.compare?.reason ?? '', /REFERENCE_ABSENT/);
+    assert.equal(initialMenu.reference?.disabled, true);
+    assert.match(initialMenu.reference?.reason ?? '', /REFERENCE_ABSENT/);
+
+    // Assembled Difference draws the server PNGs at their rig coordinates while keeping REFERENCE_ABSENT.
+    const assembledKey = lang + '-painting-absent-assembled';
+    await successfulDifference(assembledKey);
+    const assembledCalls = await calls();
+    assert.equal(assembledCalls.length, 2, 'assembled Difference must fetch both visible parts');
+    for (const call of assembledCalls) {
+      assert.equal(call.status, 200);
+      assert.equal(call.png, true);
+    }
+    const readCanvas = () => page!.evaluate<{width: number; height: number; data: number[]}>(`(() => {
+      const c = document.getElementById('parts-canvas');
+      return {width: c.width, height: c.height, data: [...c.getContext('2d').getImageData(0, 0, c.width, c.height).data]};
+    })()`);
+    const assembledCanvas = await readCanvas();
+    assert.equal(assembledCanvas.width, 32);
+    assert.equal(assembledCanvas.height, 24);
+    const expectedAssembled = new PNG({width: 32, height: 24});
+    for (const [box, raster] of [[f.source.body, serverParts[0]!], [f.source.front, serverParts[1]!]] as const) {
+      for (let y = 0; y < box.h; y++) for (let x = 0; x < box.w; x++) {
+        const si = (y * raster.width + x) * 4;
+        if (raster.data[si + 3] === 255) expectedAssembled.data.set(raster.data.subarray(si, si + 4), ((box.y + y) * 32 + box.x + x) * 4);
+      }
+    }
+    let assembledOpaque = 0, assembledRed = 0;
+    for (let i = 0; i < expectedAssembled.data.length; i += 4) {
+      if (expectedAssembled.data[i + 3] !== 255) continue;
+      assembledOpaque++;
+      if (expectedAssembled.data[i]! > 0) assembledRed++;
+      assert.deepEqual(assembledCanvas.data.slice(i, i + 4), [...expectedAssembled.data.subarray(i, i + 4)]);
+    }
+    assert.ok(assembledOpaque > 0 && assembledRed > 0);
+    const assembledMenu = await readMenu();
+    assert.equal(assembledMenu.compare?.disabled, true);
+    assert.match(assembledMenu.compare?.reason ?? '', /REFERENCE_ABSENT/);
+    assert.equal(assembledMenu.reference?.disabled, true);
+    assert.match(assembledMenu.reference?.reason ?? '', /REFERENCE_ABSENT/);
+
+    // Single-part (solo) Difference draws the selected part's server PNG at item dimensions.
+    await click(page!, '[data-part-list] button[data-slot="body"]');
+    await settled();
+    const beforeSolo = (await calls()).length;
+    await click(page!, '[data-part-solo]');
+    await wait(`window.__partsDifference896.calls.length>${beforeSolo}`, 'solo Difference response');
+    await settled();
+    assert.deepEqual((await state()).selected, ['difference']);
+    const soloCanvas = await readCanvas();
+    assert.equal(soloCanvas.width, f.source.body.w);
+    assert.equal(soloCanvas.height, f.source.body.h);
+    let soloOpaque = 0, soloRed = 0;
+    for (let i = 0; i < serverParts[0]!.data.length; i += 4) {
+      if (serverParts[0]!.data[i + 3] !== 255) continue;
+      soloOpaque++;
+      if (serverParts[0]!.data[i]! > 0) soloRed++;
+      assert.deepEqual(soloCanvas.data.slice(i, i + 4), [...serverParts[0]!.data.subarray(i, i + 4)]);
+    }
+    assert.ok(soloOpaque > 0 && soloRed > 0);
+    const soloMenu = await readMenu();
+    assert.equal(soloMenu.compare?.disabled, true);
+    assert.match(soloMenu.compare?.reason ?? '', /REFERENCE_ABSENT/);
+    assert.equal(soloMenu.reference?.disabled, true);
+    assert.match(soloMenu.reference?.reason ?? '', /REFERENCE_ABSENT/);
+    report[lang + '-painting-absent-solo'] = {width: soloCanvas.width, height: soloCanvas.height, soloOpaque, soloRed};
+    await shot(lang + '-painting-absent-solo');
+  } finally {await f.close();}
+}
 try {
   page = await launchCdpSession(join(work, 'profile'));
   await page.setViewport(1600, 1000);
   for (const lang of ['en', 'ko'] as const) {
     await declaredCase(lang);
+    await paintingAbsentCase(lang);
     await missingCase(lang);
   }
   report.result = 'PASS';
-  console.log('PARTS_DIFFERENCE_JOB_PASS languages=2 refusalControls=4 missingOperandControls=2 selectionRefusalControls=2');
+  console.log('PARTS_DIFFERENCE_JOB_PASS languages=2 refusalControls=4 paintingAbsentControls=2 missingOperandControls=2 selectionRefusalControls=2');
 } catch (error) {
   report.result = 'FAIL'; report.error = String(error);
   if (page) {

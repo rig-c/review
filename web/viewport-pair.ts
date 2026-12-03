@@ -113,7 +113,7 @@ export function renderLayout(stage:RigStageContext):void {
  else stage.controls.setMode(stage.rigDifference||stage.partsSubject?.comparison().mode==='difference'?'difference':state.effective,state.effective??state.requested);
  if(stage.partsSubject){
   const previousAvailable=stage.partsSubject.previousDraftAvailable(),comparison=stage.partsSubject.comparison();
-  const available=stage.partsSubject.differenceAvailable()&&stage.rigInput.state==='loaded'&&(previousAvailable||stage.referenceInput.state==='loaded');
+  const available=stage.partsSubject.differenceAvailable()&&stage.rigInput.state==='loaded';
   stage.controls.setDisabled('difference',available?null:tr('PARTS_DIFFERENCE_UNAVAILABLE: missing painting_in_rig declaration or painting_in_rig.json sidecar and its bound operand.'));
   if(comparison.mode==='difference')stage.controls.setMode('difference');
   const operand=stage.screenRoot.querySelector<HTMLSelectElement>('#parts-difference-operand');
