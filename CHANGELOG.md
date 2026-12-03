@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.3.1
+
+A patch. On the parts view, a click-placed pin now saves its comment. Commands, flags, URLs, `./job-host`, record schemas and acts keep their behavior.
+
+### Fixed
+
+* On the parts view, a click to pin opened the comment box, but saving was refused with `PARTS_COMMENT_EMPTY`. Only a dragged area could be saved. A click now records the one image pixel under the pointer as a 1×1 region, and its part chips pick the frontmost part under that pixel. Empty dragged regions and stored records are still refused (#1382, #1383).
+* After a comment refusal, the error on the act row now clears when a comment is saved (#1383).
+
+### Changed
+
+* The rig screen's top bar, right panel and main view moved out of `web/main.ts` into shared modules. Nothing visible changes (#1378, #1379, #1381).
+* The `@rig-c/parts` dev pin moves to 2.72.0.
+
 ## 5.3.0
 
 A minor. Compare and the owner workspace now open in the one shared rig workspace, and a Build A or Build B pinned comment can carry a frame range. Commands, flags, URLs, `./job-host`, record schemas and acts keep their behavior (#1363).
