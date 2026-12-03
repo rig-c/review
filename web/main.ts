@@ -1369,10 +1369,10 @@ function bindWorkspace(hasModel=false,empty=false):void {
   viewport.state.cameraSync=workspace.defaults().defaultCameraSync;input('camera-sync').checked=viewport.state.cameraSync;input('idle-repeat').checked=workspace.defaults().defaultIdleRepeat;
   appearance=bindAppearance(select('settings-theme'),workspace.defaults().theme,managed?isActive:undefined);
   }
+  communicationDock.showQuestions(host?.questionSets);
   if(empty)return;
   bindReviewDialog();
   attachStageCommentList(rigInspector.comments.panel,communicationDock.panel,el);
-  if(host?.questionSets?.length)communicationDock.showQuestions(host.questionSets);
   inspectorBlocks=bindRigInspectorBlocks({root:screenDom,el,paired,recordHasPicture:host?.record?.hasPicture,hasModel,partsOnly,strip:rigInspector.strip,changed:()=>{if(!paired&&!checkpointPair)syncQuestionImage();workspace?.refresh();persistence?.save();}});
   if(paired)inspectorBlocks.activate('compare');
   workspace?.refresh();

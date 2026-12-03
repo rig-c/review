@@ -783,6 +783,7 @@ test('#1385 communication dock renders ordered, read-only question sets before C
   dock.showQuestions(sets);
   expect(panel.firstElementChild).toBe(group!);
   expect(first.open).toBe(false);
+  dock.showQuestions([]);expect(panel.children).toEqual([comments]);
  }finally{app.close();}
 });
 

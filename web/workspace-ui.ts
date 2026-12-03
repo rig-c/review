@@ -137,11 +137,11 @@ export function mountCommunicationDock(record:()=>boolean,toggle:()=>HTMLElement
  setSourceAttribute(panel,'aria-label','Communication');
  let questionSets:readonly InterviewSet[]|undefined;
  let cards:HTMLElement|undefined;
- const showQuestions=(sets:readonly InterviewSet[])=>{
+ const showQuestions=(sets?:readonly InterviewSet[])=>{
   if(sets===questionSets)return;
   cards?.remove();
-  cards=panelMake('div',{className:'workspace-question-cards'},...sets.map(questionCard));
-  panel.prepend(cards);
+  cards=sets?.length?panelMake('div',{className:'workspace-question-cards'},...sets.map(questionCard)):undefined;
+  if(cards)panel.prepend(cards);
   questionSets=sets;
  };
  // #1242: a saved comment or a pressed Comment button keeps the region open.

@@ -321,6 +321,7 @@ async function questionCardsCase(language: Language, scenario: typeof questionCa
   const {name, count, boundRig} = scenario;
   const live = name === 'after-current-rig';
   const expectsRig = boundRig || live;
+  const catalog = language === 'ko' ? koCatalog : enCatalog;
   const label = `${name} ${language}`;
   const open = async (ownerUrl: string) => {
     const url = new URL(ownerUrl);
@@ -333,6 +334,7 @@ async function questionCardsCase(language: Language, scenario: typeof questionCa
     document.body?.dataset.ready==='true' && !document.body.inert && ${commentsVisible} &&
     ${cards}.length===${count} && (${expectsRig ? rigReady : "document.querySelector('#reference-content img')?.naturalWidth===64"})`;
   let previousPublicationId: string | undefined;
+  let previousSourcePrefix: string | undefined;
   await page!.setViewport(1440, 900);
   const fixture = await optionSetsJobFixture({count, boundRig, distinctImages: !expectsRig, subjectless: true},
     live ? async ({ownerUrl, publication}) => {
@@ -346,6 +348,7 @@ async function questionCardsCase(language: Language, scenario: typeof questionCa
       assert.equal(await page!.evaluate<number>(`${cards}.length`), 0, 'current rig opens before the Question card is published');
       await capturePaintedRig();
       previousPublicationId = publication.publicationId;
+      previousSourcePrefix = publication.source.sourceHash.slice(0, 12);
       await page!.evaluate('globalThis.__review1385Page = true');
     } : undefined,
   );
@@ -396,6 +399,7 @@ async function questionCardsCase(language: Language, scenario: typeof questionCa
       await wait(`globalThis.__review1385Page === undefined && ${ready}`, 'Question cards replay after reload ' + label);
       await expectQuestionCards(sets, language);
     }
+    let postQuestionRig: {publicationId: string; sourceHash: string; cards: number; sameDocument: boolean} | undefined;
     if (live) {
       await capturePaintedRig();
       const text = `Comment on the new option-set head · ${language}`;
@@ -409,8 +413,33 @@ async function questionCardsCase(language: Language, scenario: typeof questionCa
       assert.equal(act.publicationId, fixture.publication.publicationId);
       assert.equal(act.source.sourceHash, fixture.publication.source.sourceHash);
       assert.deepEqual(act.value.comments, [{text}]);
+
+      assert.equal(await page!.evaluate<number>(`(() => {
+        globalThis.__review1385QuestionDocument = document;
+        return document.querySelectorAll('.question-card').length;
+      })()`), count, 'Question cards are mounted when the live advance begins');
+      const next = await fixture.publishCurrentRigAfterOptions();
+      assert.equal(next.previousPublicationId, fixture.publication.publicationId);
+      assert.ok('selector' in next.source);
+      assert.equal(next.source.selector?.kind, 'current');
+      assert.equal(next.source.selector.output, 'rig');
+      const sourcePrefix = next.source.sourceHash.slice(0, 12);
+      assert.notEqual(sourcePrefix, previousSourcePrefix);
+      assert.notEqual(sourcePrefix, fixture.publication.source.sourceHash.slice(0, 12));
+      const sourceText = catalog['source {0}'].replace('{0}', sourcePrefix);
+      await wait(`document.documentElement.lang===${JSON.stringify(language)} &&
+        document.body.dataset.ready==='true' && !document.body.inert && ${rigReady} &&
+        document.getElementById('source-hash')?.textContent===${JSON.stringify(sourceText)}`,
+      'current rig head after Question cards ' + label);
+      const cleared = await page!.evaluate<{cards: number; sameDocument: boolean}>(`({
+        cards: document.querySelectorAll('.question-card').length,
+        sameDocument: globalThis.__review1385QuestionDocument === document,
+      })`);
+      assert.equal(cleared.sameDocument, true, 'advance from the question head stays in the same document');
+      assert.equal(cleared.cards, 0, 'the new current-rig head clears all Question cards');
+      postQuestionRig = {publicationId: next.publicationId, sourceHash: next.source.sourceHash, ...cleared};
     }
-    const observation = {language, case: name, cards: shownCards, live, reload, paintedRigPixels: rigCapture?.paintedPixels};
+    const observation = {language, case: name, cards: shownCards, live, reload, paintedRigPixels: rigCapture?.paintedPixels, postQuestionRig};
     console.log('1385_QUESTION_CARDS_PASS ' + JSON.stringify(observation));
     return observation;
   } finally {

@@ -134,7 +134,8 @@ export async function recordScreenFixture(kind:RecordScreenKind,picture:boolean|
 
 /** The real job page over a real session. One publication carries `count` question sets; `subjectless` publishes
  * comment-only option sets (#1230), while omitting `subjectless` seeds legacy pre-refusal pending asks for refusal controls.
- * The optional callback observes a current-rig head before a single unpictured set is published on the same owner URL. */
+ * The optional callback observes a current-rig head before a single unpictured set is published on the same owner URL.
+ * That live sequence can then publish a new current-rig head with an empty interview. */
 export async function optionSetsJobFixture(
  options:Parameters<typeof createSyntheticOptionSetsRecordWorkspace>[1],
  beforeOptions?:(head:{ownerUrl:string;publication:PublicationV3})=>Promise<void>,
@@ -160,18 +161,22 @@ export async function optionSetsJobFixture(
   const resources=jobWindowResources();
   front=createJobFront({origin,ports,publication:retainedPublicationRoutes(session),resource:resources});
   const ownerUrl=origin+`/jobs/${session.jobId}/#cap=${credentials.ui}`;
+  const publishCurrentRig=(name:string)=>{
+   if(!beforeOptions)throw new Error('SYNTHETIC_1385_LIVE_SEQUENCE_REQUIRED');
+   const generation=session.status().generation;
+   const record=writeWorkspaceFile(root,workspace.record.path,JSON.stringify({
+    schema:'rig-create/project@0',name,inputs:workspace.context.inputs,interview:{},
+   }));
+   return call<PublicationV3>({
+    verb:'publish',expectedGeneration:generation,idempotencyKey:'publish-current-rig-'+generation,
+    result:{kind:'package',path:SYNTHETIC_RIG_ROOT+'/out/check',selector:{kind:'current',output:'rig',record:record.sha256}},
+    freeze:{kind:'producer-held',holdId:'synthetic-current-rig-'+generation,record},
+   });
+  };
   if(beforeOptions){
-   // Publish the same rig against the record before the question exists.
    const optionRecordPath=join(root,workspace.record.path);
    const optionRecord=await readFile(optionRecordPath);
-   const record=writeWorkspaceFile(root,workspace.record.path,JSON.stringify({
-    schema:'rig-create/project@0',name:'Synthetic current rig',inputs:workspace.context.inputs,interview:{},
-   }));
-   const publication=await call<PublicationV3>({
-    verb:'publish',expectedGeneration:0,idempotencyKey:'publish-current-rig',
-    result:{kind:'package',path:SYNTHETIC_RIG_ROOT+'/out/check',selector:{kind:'current',output:'rig',record:record.sha256}},
-    freeze:{kind:'producer-held',holdId:'synthetic-current-rig',record},
-   });
+   const publication=await publishCurrentRig('Synthetic current rig');
    await beforeOptions({ownerUrl,publication});
    await writeFile(optionRecordPath,optionRecord);
   }
@@ -179,7 +184,8 @@ export async function optionSetsJobFixture(
   const display=session.displayPublication(publication.publicationId);
   const asks=options.subjectless?[]:seedHistoricalPicksAsks(session,publication.publicationId,workspace.context.subjects);
   const readEvents=()=>call<NextValueV3>({verb:'next',after:null,waitMs:0});
-  return {scratch,root,session,origin,workspace,publication,display,asks,call,readEvents,ownerUrl,close};
+  return {scratch,root,session,origin,workspace,publication,display,asks,call,readEvents,ownerUrl,close,
+   publishCurrentRigAfterOptions:()=>publishCurrentRig('Synthetic current rig after questions')};
  }catch(error){await close();throw error;}
 }
 
