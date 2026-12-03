@@ -473,8 +473,10 @@ let physicsPanel:PhysicsPanel|null=null,inspectedDocument:unknown=null,inspected
 let requirementsPanel:RequirementsPanel|null=null,retargetPanel:RetargetPanel|null=null;
 let readingsPanel:ReadingsPanel|null=null,readingsJob:ReadingsJobView|null=null,readingsBusy=false;
 
+let commentRefusal = false;
 function message(value: string, error = false, footerOnly = false, diagnostic?: string): void {
   if(disposed)return;
+  commentRefusal = false;
   if(paired){text('message',value);el('message').classList.toggle('error',error);return;}
   if (!error) text('message', value);
   // A view readout (a Difference count) is not the act's state, so it stays in the footer only.
@@ -489,6 +491,15 @@ function message(value: string, error = false, footerOnly = false, diagnostic?: 
     rigInspector.syncActRow?.();
   }
   if(cleared&&host?.ownerActAccess)syncJobActRow();
+}
+function reportCommentRefusal(value: string): void {
+  message(value, true);
+  commentRefusal = true;
+}
+function clearCommentRefusal(): void {
+  if (commentRefusal && typeof el === 'function' && el('review-message').classList.contains('error')) {
+    message(sourceTextContent(el('message')));
+  }
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1493,8 +1504,8 @@ async function startParts(opened:PartsSubjectEntry,saved:PartsSubjectSession,wri
  partsSubject=bindPartsSubject({root:inputRoot,active:isActive,data:subject,canvas:partsCanvas,referenceCanvas:partsReference,viewport,el,toolbar:primaryToolbar,commentsHost:el('comments-list-host'),openComments:openReview,hasPicture:()=>!activeInterviewImages,issues,
   ...(host?.record?{recordComments}:notes?{generalComments:notes,submitting:()=>saving}:{}),
   request,base,paintingPath:host?'/review-painting':'/api/parts/painting',mesh:()=>layers.mesh,restoreMesh:on=>{layers.mesh=on;input('layer-mesh').checked=on;},images:()=>layers.images,
-  changed:()=>{if(host?.record){recordCommentsChanged();return;}if(generalRows)persistRecordComments();return changed();},
-  selectionChanged:()=>{parts?.refreshImages();renderAnswerControls();},locked:id=>submittedIssues.has(id)||[...issues,...generalRows??[],...host?.record?recordComments:[]].some(row=>row.id===id&&isSentAlone(row)),refusal:()=>readOnly,drawn:state=>{rigInput=state;renderAnswerControls();if(state.state==='failed')text('rig-empty',state.reason);text('renderer-state',state.state==='loaded'?'Parts raster drawn · Canvas2D':'Rendering failed');text('player-state',state.state==='loaded'?'Parts images · no compiled rig loaded':'Rig load failed');renderLayout();},message});
+  changed:()=>{clearCommentRefusal();if(host?.record){recordCommentsChanged();return;}if(generalRows)persistRecordComments();return changed();},
+  selectionChanged:()=>{parts?.refreshImages();renderAnswerControls();},locked:id=>submittedIssues.has(id)||[...issues,...generalRows??[],...host?.record?recordComments:[]].some(row=>row.id===id&&isSentAlone(row)),refusal:()=>readOnly,drawn:state=>{rigInput=state;renderAnswerControls();if(state.state==='failed')text('rig-empty',state.reason);text('renderer-state',state.state==='loaded'?'Parts raster drawn · Canvas2D':'Rendering failed');text('player-state',state.state==='loaded'?'Parts images · no compiled rig loaded':'Rig load failed');renderLayout();},message,commentError:reportCommentRefusal});
  parts=new PartExplorer(el('workspace-left'),el('selected-part'),()=>{});
  const thumbnails=new PartThumbnails();viewDisposers.push(()=>thumbnails.dispose());
  parts.registerImages({thumbnail:(icon,item,glyph)=>thumbnails.showOriginal(icon,item,()=>partsSubject!.image(item.index),glyph),items:subject.items,selected:partsSubject.selected,solo:partsSubject.solo,visible:partsSubject.visible,select:partsSubject.select,isolate:partsSubject.isolate,show:partsSubject.show});
@@ -2987,7 +2998,7 @@ function setupComments():void {
      {posed:drawn?.pose??parts?.frame(toolSide()),assets:assets??undefined})};
   },
   pause:async()=>{const running=playing||!!video&&!video.paused;pause();if(running&&video&&video.readyState>=1&&!heldSceneCamera()&&!video.closest?.('[data-previous-build-active]')){seekingControl=true;try{await inspectControlTime(time,new AbortController().signal);}finally{seekingControl=false;}}const turn=turnPad?.snapshot();if(turn)turnPad?.restore({...turn,held:true},false);else if(turnPad?.state?.releasing)turnPad.restore(undefined);},bookmark:()=>shownPlanPicture()?planPictureBookmark():inspectionBookmark(),restore:restoreCommentInspection,feedback:()=>host?.record||host?.direction?recordComments:session.feedback,
-  locked:host?.record||host?.direction?id=>recordComments.some(row=>row.id===id&&isSentAlone(row)):isSubmittedFeedback,add:f=>{if(host?.record||host?.direction)recordComments.push(f);else session.feedback.push(f as Feedback);},changed:()=>{if(/^The source changed, so /.test(draftStatus??''))draftStatus=null;if(host?.record||host?.direction){recordCommentsChanged();if(host?.direction){markDirty();comments?.refresh();}return;}if(notes)persistRecordComments();session.feedbackWarnings=session.feedbackWarnings.filter(warning=>session.feedback.some(row=>row.id===warning.id));markDirty();renderProposals();return persistence?.save();},draftChanged:()=>{if(typeof renderAnswerControls==='function')renderAnswerControls();},error:value=>message(value,true),
+  locked:host?.record||host?.direction?id=>recordComments.some(row=>row.id===id&&isSentAlone(row)):isSubmittedFeedback,add:f=>{if(host?.record||host?.direction)recordComments.push(f);else session.feedback.push(f as Feedback);},changed:()=>{if(typeof clearCommentRefusal==='function')clearCommentRefusal();if(/^The source changed, so /.test(draftStatus??''))draftStatus=null;if(host?.record||host?.direction){recordCommentsChanged();if(host?.direction){markDirty();comments?.refresh();}return;}if(notes)persistRecordComments();session.feedbackWarnings=session.feedbackWarnings.filter(warning=>session.feedback.some(row=>row.id===warning.id));markDirty();renderProposals();return persistence?.save();},draftChanged:()=>{if(typeof renderAnswerControls==='function')renderAnswerControls();},error:value=>{message(value,true);if(typeof commentRefusal!=='undefined')commentRefusal=true;},
   picture:mark=>stageCommentPicture(mark,()=>manifestReferenceMatches(mark,(mark.bookmark as InspectionBookmark).selection.reference),()=>{
    const tile=checkpointPairTile(mark.referenceId,mark.referenceHash);
    return tile?t(checkpointPairLabels[tile.side]):undefined;
