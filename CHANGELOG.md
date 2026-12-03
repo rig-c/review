@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.3.2
+
+A patch. A published question set shows its prompt and options on the job page again, read-only. Commands, flags, URLs, `./job-host`, record schemas and acts keep their behavior.
+
+### Fixed
+
+* When Create published an option set as the job's head, the job page showed its pictures and Comments but not the question's prompt or options. The right panel now shows a read-only **Question** card above Comments for each set. The card gives the prompt on one line and each option's label with its effect beneath, and it marks the recommended option. When there are several sets, the first card is open and the others are closed. There is still no answer form, so answers stay in chat. The cards follow the head: a question published after a current-rig head shows its card, and a later head with no questions removes it (#1385, #1386).
+
+### Changed
+
+* The `@rig-c/parts` dev pin moves to 2.73.0.
+
 ## 5.3.1
 
 A patch. On the parts view, a click-placed pin now saves its comment. Commands, flags, URLs, `./job-host`, record schemas and acts keep their behavior.
