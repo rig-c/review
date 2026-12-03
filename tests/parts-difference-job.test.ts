@@ -40,11 +40,17 @@ test('#896 parts job admits only Difference queries and compares decoded bound R
 });
 
 test('#896 internal page responses preserve only the named Difference refusals', async () => {
-  for (const options of [{declared: false}, {}]) {
+  for (const options of [{declared: false}, {}, {painting: false}]) {
     const f = await partsDifferenceJobFixture(options);
     try {
       const metadata = await (await fetch(f.api + 'stage-parts')).json();
       expect(metadata.differenceAvailable).toBe(options.declared !== false);
+      expect(metadata.painting === null).toBe(options.painting === false);
+      if (options.painting === false) {
+        const ok = await fetch(f.api + 'stage-parts/difference/0?threshold=0&footprints=false');
+        expect(ok.status).toBe(200);
+        expect(ok.headers.get('content-type')).toBe('image/png');
+      }
       const index = options.declared === false ? 0 : 99;
       const response = await fetch(f.api + `stage-parts/difference/${index}?threshold=0&footprints=false`);
       expect(response.status).toBe(400);

@@ -142,6 +142,47 @@ for(const language of ['en','ko'] as const)test(`#736 Amendment 1 ${language}: a
  root.open=true;(list.children[2] as ControlNode).onclick!();expect(changes).toEqual(['rig']);expect(root.open).toBe(false);
 }));
 
+for(const language of ['en','ko'] as const)test(`#1388 ${language}: parts Difference follows differenceAvailable without requiring an original painting`,()=>withControls(()=>{
+ setLanguagePreference(language);
+ const {controls,buttons,label}=menu(),panes=new Map<string,{hidden:boolean}>();
+ let diffAvailable=true,prevAvailable=false,comparison:{mode:'part'|'difference';opacity:number;threshold?:number;operand?:'previous-draft'}={mode:'part',opacity:.5};
+ const scope:any={
+  paired:false,screenDom:{querySelector:()=>({dataset:{inspector:'rig'}})},screenRoot:{querySelector:()=>null},
+  activeInterviewImages:null,checkpointPair:null,controls,rigDifference:null,rigDifferenceFailure:null,
+  partsSubject:{differenceAvailable:()=>diffAvailable,previousDraftAvailable:()=>prevAvailable,comparison:()=>comparison},
+  view:'compare',rigInput:{state:'loaded'},referenceInput:{state:'absent'},assets:null,player:null,
+  el:(id:string)=>{if(!panes.has(id))panes.set(id,{hidden:false});return panes.get(id);},
+  text:()=>{},fitCamera:()=>{},leaveRigDifference:()=>{},
+ };
+ // painting_in_rig declared, original painting absent: Difference is enabled while Side by side and Reference stay REFERENCE_ABSENT.
+ renderLayout(scope);
+ expect(label.textContent).toBe(t('Rig'));
+ expect(buttons.map(button=>button.disabled)).toEqual([true,true,false,false]);
+ expect(buttons[0]!.title).toContain('REFERENCE_ABSENT');
+ expect(buttons[1]!.title).toContain('REFERENCE_ABSENT');
+ expect(buttons[3]!.title).toBe('');
+ expect(buttons[3]!.getAttribute('aria-description')).toBeNull();
+ // Selecting Difference preserves the REFERENCE_ABSENT refusals on Side by side and Reference.
+ comparison={mode:'difference',opacity:.5,threshold:0};scope.view='rig';renderLayout(scope);
+ expect(label.textContent).toBe(t('Difference'));
+ expect(buttons.map(button=>button.disabled)).toEqual([true,true,false,false]);
+ expect(buttons[0]!.title).toContain('REFERENCE_ABSENT');
+ expect(buttons[1]!.title).toContain('REFERENCE_ABSENT');
+ // Painting present: all four modes are enabled.
+ comparison={mode:'part',opacity:.5};scope.view='compare';scope.referenceInput={state:'loaded'};renderLayout(scope);
+ expect(buttons.map(button=>button.disabled)).toEqual([false,false,false,false]);
+ // Previous-draft operand without painting_in_rig or painting: Difference stays enabled.
+ scope.referenceInput={state:'absent'};prevAvailable=true;diffAvailable=true;renderLayout(scope);
+ expect(buttons.map(button=>button.disabled)).toEqual([true,true,false,false]);
+ // Neither painting_in_rig nor previous-draft: Difference is disabled with PARTS_DIFFERENCE_UNAVAILABLE.
+ prevAvailable=false;diffAvailable=false;renderLayout(scope);
+ expect(buttons.map(button=>button.disabled)).toEqual([true,true,false,true]);
+ expect(buttons[3]!.title).toContain('PARTS_DIFFERENCE_UNAVAILABLE');
+ // Pending rig raster: Difference stays disabled even when differenceAvailable is true.
+ diffAvailable=true;scope.rigInput={state:'pending'};renderLayout(scope);
+ expect(buttons[3]!.disabled).toBe(true);
+}));
+
 test('#677 production view-state writes stay in the shared constructor and rig configuration is required',()=>{
  const readWeb=(file:string)=>readFileSync(new URL('../web/'+file,import.meta.url),'utf8');
  const controls=readWeb('view-controls.ts');
