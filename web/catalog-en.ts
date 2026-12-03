@@ -1,5 +1,6 @@
 export const enCatalog: Readonly<Record<string, string>> = {
   'Question': 'Question',
+  'Recommended': 'Recommended',
   "Saving\u2026": "Saving…",
   "Nothing is waiting for your answer.": "Nothing is waiting for your answer.",
   "Saved draft could not be restored. Your draft has not been deleted. Download or discard it before submitting.": "Saved draft could not be restored. Your draft has not been deleted. Download or discard it before submitting.",

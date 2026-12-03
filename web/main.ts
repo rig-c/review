@@ -1372,6 +1372,7 @@ function bindWorkspace(hasModel=false,empty=false):void {
   if(empty)return;
   bindReviewDialog();
   attachStageCommentList(rigInspector.comments.panel,communicationDock.panel,el);
+  if(host?.questionSets?.length)communicationDock.showQuestions(host.questionSets);
   inspectorBlocks=bindRigInspectorBlocks({root:screenDom,el,paired,recordHasPicture:host?.record?.hasPicture,hasModel,partsOnly,strip:rigInspector.strip,changed:()=>{if(!paired&&!checkpointPair)syncQuestionImage();workspace?.refresh();persistence?.save();}});
   if(paired)inspectorBlocks.activate('compare');
   workspace?.refresh();

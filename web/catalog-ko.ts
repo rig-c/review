@@ -1,5 +1,6 @@
 export const koCatalog: Readonly<Record<string, string>> = {
   'Question': '질문',
+  'Recommended': '추천',
   "Saving\u2026": "저장 중…",
   "Nothing is waiting for your answer.": "답변을 기다리는 요청이 없어요.",
   "Saved draft could not be restored. Your draft has not been deleted. Download or discard it before submitting.": "저장해 둔 초안을 불러오지 못했어요. 초안은 지워지지 않았어요. 내려받거나 버린 뒤에 제출해 주세요.",
