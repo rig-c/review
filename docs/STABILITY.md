@@ -15,6 +15,7 @@
 | [Sealed previous build](REVIEW_PACKAGE.md#sealed-previous-build) | `rig-review-previous-build/1` | Optional shared standalone manifest and trusted rig/direction job reader declaration. | Review #1214 |
 | [Host-bound act wait](#host-bound-act-wait) | `waitForJobAct` | Uses the host's API schema and existing agent capability. | Review #1005 |
 | [Parts enumeration](#parts-enumeration-boundary) | `rig-review-job-source/2` and `JOB_PARTS_ENUMERATOR_RANGE` | Binds official Parts references in their original order, with roles and retained-byte hashes. | C4 (Review #501) |
+| [Publication commit time](REVIEW_PACKAGE.md#publication-producer-held-freeze-and-generation-cas) | Optional `publishedAt` on `JobPublication` and `PublicationV3` | UTC ISO 8601 timestamp stored at commit and preserved on replay and retained reads. Older publications omit it. It is outside all content hashes. Consumers may compare it with times they record themselves. | Review #1391 |
 | [Publication commit](REVIEW_PACKAGE.md#publication-commit) | Optional `commit` in the trusted reader's publication context | 40 lowercase hex, sealed into `source.sourceHash` and echoed as `source.commit`. Absent stays absent, and the publication keeps its bytes. | Review #1226 |
 | [Current output selector](REVIEW_PACKAGE.md#current-output-selector) | `{kind: 'current', output, record}` in `JobSelector` | Additive selector arm under `rig-review/job-api@2` and `@3` for unnumbered current `parts`, `rig` and `direction` outputs, with no ask (the `ask` verb is removed in 5.0.0, #1225), `rig-review/act@10` comments whose send-time check re-hashes every seal except `project.json`, and three `JOB_CURRENT_*` publication refusal codes. | Review #1267 |
 | [Package manifest `frames`](#package-manifest-frames-declaration) | Optional `rigc-frames/1` in `rig-review/1` | The declared record is validated and hashed. Older manifests without the field keep their source hash. | Review #1018 |
@@ -214,6 +215,7 @@ interface JobSessionOptions {
   readonly publicationMode?: JobPublicationMode;
   readonly readRecordPublished?: RecordPublicationReader;
   readonly recordReaderId?: string;
+  readonly now?: () => number; // JobSession publication clock in epoch milliseconds.
   readonly afterSnapshot?: () => void | Promise<void>;
   readonly afterDirectorySync?: (path: string) => void;
 }
