@@ -89,7 +89,7 @@ test('#1018: the declared frame record frames a pinned comment the server accept
  // Another animation has no set, so the page has no frame for it: time-only, as today.
  expect(frameAtTime(transportClock({clock:null,animation:undefined,frameClocks:declared.feedbackCatalog.frameClocks},'turn',true,null,null)?.clock,.25)).toBeNull();
 }));
-test('#1397: current-rig 12 fps idle record validates producer frame 5 at t = 5/12 s and t = 0.45 s without timeBasis',()=>fixture(async(p)=>{
+test('#1397: current-rig 12 fps idle record validates producer frame 5 at t = 5/12 s and t = 0.48 s without timeBasis',()=>fixture(async(p)=>{
  const modelPath=join(p.root,'skeleton.model.json'),model=JSON.parse(await readFile(modelPath,'utf8'));
  model.animations.push({name:'idle',duration:4,bones:[],slots:[],constraints:{ik:[],transform:[],path:[],physics:[],slider:[]},attachments:[],drawOrder:[],events:[]});
  await writeFile(modelPath,JSON.stringify(model));
@@ -99,7 +99,7 @@ test('#1397: current-rig 12 fps idle record validates producer frame 5 at t = 5/
  const selector={kind:'current' as const,output:'rig' as const,record:'0'.repeat(64)};
  const withoutFrames=await loadJobReview(manifestPath,p.root,selector);
  expect(withoutFrames.frames).toBeNull();expect(withoutFrames.feedbackCatalog.frameClocks).toBeUndefined();
- for(const tSec of [5/12,0.45]){
+ for(const tSec of [5/12,0.48]){
   const r=clone(timed(withoutFrames,false));delete r.context.turn;delete r.context.comment.bookmark.selection.turn;
   r.context.time=r.context.comment.time=r.context.comment.bookmark.time=tSec;
   r.context.animation=r.context.comment.animation=r.context.comment.bookmark.animation='idle';
@@ -110,7 +110,8 @@ test('#1397: current-rig 12 fps idle record validates producer frame 5 at t = 5/
  const declared=await loadJobReview(manifestPath,p.root,selector);
  expect(declared.feedbackCatalog.frameClocks).toEqual([{animation:'idle',clock:{kind:'uniform',fps:12,frame0:0,frameCount:49}}]);
  const clock=transportClock({clock:declared.feedbackCatalog.clock,animation:declared.feedbackCatalog.clockAnimation??undefined,frameClocks:declared.feedbackCatalog.frameClocks},'idle',true,null,null)?.clock;
- for(const tSec of [5/12,0.45]){
+ expect(Math.round(0.48*12)).toBe(6);
+ for(const tSec of [5/12,0.48]){
   expect(frameAtTime(clock,tSec)).toBe(5);
   const base=clone(timed(declared,false));delete base.context.turn;delete base.context.comment.bookmark.selection.turn;
   base.context.time=base.context.comment.time=base.context.comment.bookmark.time=tSec;

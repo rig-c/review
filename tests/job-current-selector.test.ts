@@ -1239,7 +1239,7 @@ async function prepareCurrentRigCheckFixture(withFrames: boolean) {
   return {f, recordHash, selector, manifestPath, framesRelInPkg, framesRelInRoot, framesBytes, framesSha};
 }
 
-test('#1397 (1, 2): current-rig source with manifest frames admits and seals rigc-frames/1, exposes 12 fps idle clock (t=5/12 -> 5, t=0.45 -> 5), and refuses JOB_ACT_SOURCE_STALE on record drift without writing', async () => {
+test('#1397 (1, 2): current-rig source with manifest frames admits and seals rigc-frames/1, exposes 12 fps idle clock (t=5/12 -> 5, t=0.48 -> 5), and refuses JOB_ACT_SOURCE_STALE on record drift without writing', async () => {
   const {f, selector, manifestPath, framesRelInRoot, framesBytes, framesSha} = await prepareCurrentRigCheckFixture(true);
   const loaded = await loadJobReview(manifestPath, f.root, selector);
   expect(loaded.feedbackCatalog.frameClocks?.map(c => c.animation)).toEqual(['idle']);
@@ -1252,7 +1252,8 @@ test('#1397 (1, 2): current-rig source with manifest frames admits and seals rig
     frameClocks: loaded.feedbackCatalog.frameClocks,
   }, 'idle', true, null, null)?.clock;
   expect(frameAtTime(clock, 5 / 12)).toBe(5);
-  expect(frameAtTime(clock, 0.45)).toBe(5);
+  expect(Math.round(0.48 * 12)).toBe(6);
+  expect(frameAtTime(clock, 0.48)).toBe(5);
 
   const publication = await f.publish();
   const seals = f.session.retainedSource(publication.publicationId).seals.map(({path, sha256}) => ({path, sha256}));
@@ -1290,7 +1291,7 @@ test('#1397 (1, 2): current-rig source with manifest frames admits and seals rig
   };
 
   const pinExact = makeFramedPin('pin-exact', 5 / 12);
-  const pinBetween = makeFramedPin('pin-between', 0.45);
+  const pinBetween = makeFramedPin('pin-between', 0.48);
   const page = await f.display(publication);
   const submit = (comments: unknown[], submissionId: string) =>
     f.ports.commitUIAct(f.session.jobId, f.uiRequest({
@@ -1307,7 +1308,7 @@ test('#1397 (1, 2): current-rig source with manifest frames admits and seals rig
   const act = host.parseCommentOnlyAct(sent.value);
   expect(act.source.files).toContainEqual({path: framesRelInRoot, sha256: framesSha});
   expect(act.value.comments).toHaveLength(2);
-  for (const [item, expectedTime] of [[act.value.comments[0]!, 5 / 12], [act.value.comments[1]!, 0.45]] as const) {
+  for (const [item, expectedTime] of [[act.value.comments[0]!, 5 / 12], [act.value.comments[1]!, 0.48]] as const) {
     expect(item.context?.frame).toEqual({index: 5, basis: 'producer'});
     const anchor = item.anchor as {frameStart: number | null; frameEnd: number | null; context?: Record<string, any>};
     expect(anchor.frameStart).toBe(5);
@@ -1343,7 +1344,7 @@ test('#1397 (3): without manifest frames, a current-rig source keeps today\'s by
     frameClocks: loadedWithUnreferencedFile.feedbackCatalog.frameClocks,
   }, 'idle', true, null, null)?.clock;
   expect(frameAtTime(clock, 5 / 12)).toBeNull();
-  expect(frameAtTime(clock, 0.45)).toBeNull();
+  expect(frameAtTime(clock, 0.48)).toBeNull();
 
   await unlink(join(f.root, framesRelInRoot));
   const loadedClean = await loadJobReview(manifestPath, f.root, selector);
