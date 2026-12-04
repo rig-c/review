@@ -324,8 +324,18 @@ export class JobStore<Data> {
     }
   }
 
-  open(rootKey: string, initialize: (jobId: string) => Data, canonicalRoot?: string): StoredJob<Data> {
+  open(rootKey: string, initialize: (jobId: string) => Data, canonicalRoot?: string, derivedId?: string): StoredJob<Data> {
     return this.transaction(() => {
+      if (derivedId !== undefined) {
+        const owner = this.db.query<{root: string; active: number}, [string]>(
+          "SELECT json_extract(document, '$.root.path') AS root, active FROM jobs WHERE job_id=?",
+        ).get(derivedId);
+        if (owner) {
+          if (owner.root !== canonicalRoot) throw new JobError('JOB_HOST_SEED_CONFLICT');
+          if (!owner.active) throw new JobError('JOB_CLOSED');
+          return this.get(derivedId);
+        }
+      }
       if (canonicalRoot !== undefined) {
         // Inspect only bounded scalar details. The guard and allocation share
         // this IMMEDIATE transaction, including across different fingerprints.
@@ -346,7 +356,7 @@ export class JobStore<Data> {
         'SELECT * FROM jobs WHERE root_key=? AND active=1',
       ).get(rootKey);
       if (current) return this.get(current.job_id);
-      const jobId = randomUUID();
+      const jobId = derivedId ?? randomUUID();
       const document = encode(initialize(jobId));
       this.db.query('INSERT INTO jobs(job_id,root_key,revision,active,document) VALUES(?,?,0,1,?)')
         .run(jobId, rootKey, document);

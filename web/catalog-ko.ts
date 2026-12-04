@@ -3455,6 +3455,7 @@ export const koCatalog: Readonly<Record<string, string>> = {
   "JOB_RECORD_MOVED": "이 페이지를 연 뒤 리뷰가 업데이트됐어요. 페이지를 새로고침하거나 담당자가 리뷰를 다시 열 때까지 기다려 주세요.",
   // jscpd:ignore-start -- paired EN/KO catalog requires identical machine refusal and version-range identity entries in both catalogs
   "JOB_REQUEST_INVALID": "JOB_REQUEST_INVALID",
+  "JOB_HOST_SEED_CONFLICT": "JOB_HOST_SEED_CONFLICT",
   "JOB_API_SCHEMA_MISMATCH": "JOB_API_SCHEMA_MISMATCH",
   "JOB_STORED_SCHEMA_MISMATCH": "JOB_STORED_SCHEMA_MISMATCH",
   "JOB_STORED_SCHEMA_MISMATCH root={0} storedApi={1} storedAct={2} currentApi={3} currentAct={4}. Close the old job with the matching older installation.": "JOB_STORED_SCHEMA_MISMATCH root={0} storedApi={1} storedAct={2} currentApi={3} currentAct={4}. Close the old job with the matching older installation.",

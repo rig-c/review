@@ -860,6 +860,7 @@ export interface JobPublication {
   readonly generation: number;
   /** UTC ISO 8601 commit time, absent on older publications. */
   readonly publishedAt?: string;
+  readonly seeded?: true;
   readonly source: JobSourceBinding;
   readonly label: string;
   readonly previousPublicationId: JobPublicationId | null;
@@ -933,6 +934,7 @@ export interface JobFetchActRequest extends JobRequestBase {
 
 export const JOB_ERROR_CODES = [
   'JOB_REQUEST_INVALID',
+  'JOB_HOST_SEED_CONFLICT',
   'JOB_BODY_LIMIT',
   'JOB_LOOPBACK_REQUIRED',
   'JOB_SAME_ORIGIN_REQUIRED',
