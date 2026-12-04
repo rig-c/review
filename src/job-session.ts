@@ -75,6 +75,8 @@ export interface JobSessionOptions {
   readonly readRecordPublished?: RecordPublicationReader;
   readonly recordReaderId?: typeof JOB_RECORD_READER_ID | (string & {});
   readonly partsEnumerator?: JobPartsEnumerator;
+  /** Publication commit clock, in epoch milliseconds. Defaults to Date.now. */
+  readonly now?: () => number;
   /** Deterministic boundary hook for disposable concurrency controls only. */
   readonly afterSnapshot?: () => void | Promise<void>;
   readonly afterDirectorySync?: (path: string) => void;
@@ -651,6 +653,7 @@ export class JobSession {
           ...(!isRetainedRecordSource(candidate!) && candidate!.answeredDirectionFeedback ? {
             answeredDirectionFeedback: resolveAnsweredDirectionFeedback(candidate!, {generation: data.generation}, data, this.jobId),
           } : {}),
+          publishedAt: new Date((this.options.now ?? Date.now)()).toISOString(),
         };
         for (const ask of Object.values(data.asks)) {
           if (ask.status === 'pending') data.asks[ask.askId] = { ...ask, status: 'superseded' };

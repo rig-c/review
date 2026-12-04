@@ -854,6 +854,8 @@ export interface JobPublication {
   readonly publicationId: JobPublicationId;
   readonly instanceKey: JobSha256;
   readonly generation: number;
+  /** UTC ISO 8601 commit time, absent on older publications. */
+  readonly publishedAt?: string;
   readonly source: JobSourceBinding;
   readonly label: string;
   readonly previousPublicationId: JobPublicationId | null;

@@ -53,15 +53,41 @@ test('job store atomically commits state and replay receipt, rolls back a thrown
 });
 
 test('publish replay is stable, source stays immutable and no source/state path or capability reaches public responses', async () => {
-  const f = await fixture(), before = await jobInputHashes(f.root);
+  const firstTime = '2026-12-04T03:40:00.000Z', secondTime = '2026-12-04T03:41:00.000Z';
+  let now = Date.parse(firstTime), clockReads = 0;
+  const f = await fixture({ now: () => { clockReads++; return now; } });
+  const before = await jobInputHashes(f.root);
   const request = await f.publishRequest('publish-once');
   const first = await (await f.call(request)).json();
   expect(first.ok).toBe(true);
+  expect(first.value.publishedAt).toBe(firstTime);
+  expect(clockReads).toBe(1);
+
+  now = Date.parse(secondTime);
   const replay = await (await f.call({ ...request, requestId: 'retry-request' })).json();
   expect(replay.value).toEqual(first.value);
   expect(replay.generation).toBe(first.generation);
   const conflict = await (await f.call({ ...request, result: { ...('result' in request ? request.result : {}), path: 'different' } })).json();
   expect(conflict.error.code).toBe('JOB_IDEMPOTENCY_CONFLICT');
+  expect(f.session.status().publication).toEqual(first.value);
+  expect(clockReads).toBe(1);
+
+  const second = await f.publish();
+  expect(second.publishedAt).toBe(secondTime);
+  expect(second.publicationId).not.toBe(first.value.publicationId);
+  expect(second.previousPublicationId).toBe(first.value.publicationId);
+  expect(second.source).toEqual(first.value.source);
+  expect(second.instanceKey).toBe(first.value.instanceKey);
+  expect(f.session.status().publication).toEqual(second);
+  const next = await (await f.call({ ...f.base(), verb: 'next', after: null, waitMs: 0 })).json();
+  expect(next.value.events.map((event: { type: string; publication: unknown }) => [event.type, event.publication]))
+    .toEqual([['published', first.value], ['published', second]]);
+  for (const publication of [first.value, second]) {
+    expect(await f.ports.readPublication(f.session.jobId, publication.publicationId))
+      .toMatchObject({ok: true, value: {publication}});
+  }
+  expect(clockReads).toBe(2);
+
   expect(await jobInputHashes(f.root)).toEqual(before);
   const exposed = JSON.stringify([first, replay]);
   for (const privateValue of [f.state, f.root, f.credentials.agent, f.credentials.ui, f.session.writerGrant().fetchCapability]) {
@@ -69,6 +95,35 @@ test('publish replay is stable, source stays immutable and no source/state path 
   }
   const retained = f.session.retainedSource(first.value.publicationId);
   expect(await readFile(join(retained.snapshotRoot, 'out/review.json'))).toEqual(await readFile(join(f.root, 'out/review.json')));
+});
+
+test('stored publications without publishedAt read and replay without backfill', async () => {
+  let clockReads = 0;
+  const f = await fixture({ now: () => { clockReads++; return Date.parse('2026-12-04T03:40:00.000Z'); } });
+  const request = await f.publishRequest('legacy-publication');
+  const published = await (await f.call(request)).json();
+  expect(published.ok).toBe(true);
+  const {publishedAt: _publishedAt, ...legacy} = published.value;
+
+  // Model the legacy writer's omission in all three durable copies.
+  const db = new Database(join(f.state, 'jobs.sqlite'));
+  try {
+    const query = db.query<{ document: string }, [string]>('SELECT document FROM jobs WHERE job_id=?');
+    const data = JSON.parse(query.get(f.session.jobId)!.document, (key, value) => key === 'publishedAt' ? undefined : value);
+    const frozen = JSON.stringify(data);
+    db.query('UPDATE jobs SET document=? WHERE job_id=?').run(frozen, f.session.jobId);
+
+    expect(f.session.status().publication).toStrictEqual(legacy);
+    const display = await f.ports.readPublication(f.session.jobId, legacy.publicationId);
+    if (!display.ok) throw new Error(display.error.code);
+    expect(display.value.publication).toStrictEqual(legacy);
+    const next = await (await f.call({ ...f.base(), verb: 'next', after: null, waitMs: 0 })).json();
+    expect(next.value.events[0].publication).toStrictEqual(legacy);
+    const replay = await (await f.call({ ...request, requestId: 'legacy-replay' })).json();
+    expect(replay.value).toStrictEqual(legacy);
+    expect(clockReads).toBe(1);
+    expect(query.get(f.session.jobId)!.document).toBe(frozen);
+  } finally { db.close(); }
 });
 
 test('a real record move after snapshot refuses by name and keeps the previous publication and generation', async () => {
@@ -260,15 +315,23 @@ test('process death after act commit is recovered by same-act replay with no dup
 });
 
 test('concurrent publishes under one generation commit one source and refuse the competing CAS', async () => {
-  let prepared = 0;
+  let prepared = 0, clockReads = 0;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const f = await fixture({ afterSnapshot: () => { if (++prepared === 2) release(); return gate; } });
+  const f = await fixture({
+    now: () => { clockReads++; return 0; },
+    afterSnapshot: () => {
+      if (++prepared === 2) release();
+      expect(clockReads).toBe(0);
+      return gate;
+    },
+  });
   const first = await f.publishRequest('concurrent-one'), second = await f.publishRequest('concurrent-two');
   const replies = await Promise.all([f.call(first).then(response => response.json()), f.call(second).then(response => response.json())]);
   expect(replies.filter(result => result.ok)).toHaveLength(1);
   expect(replies.find(result => !result.ok).error.code).toBe('JOB_GENERATION_STALE');
   expect(f.session.status().generation).toBe(1);
+  expect(clockReads).toBe(1);
 });
 
 test('cancelled body and publish preparation roll back without adding a publication', async () => {
@@ -411,8 +474,11 @@ test('#1022 a replaced option-set publish retries by name while its historical p
   const record = { path: 'project.json', sha256: createHash('sha256').update(bytes).digest('hex') };
   const files = [a.inputImage, a.inputSpec, a.optionSetFile, b.optionSetFile, record].sort((x, y) => x.path < y.path ? -1 : 1);
   const reader = createSyntheticRecordReader({ onOption: input => ({ ...(input.result.setId === 'set_a' ? a : b).context, files }) });
+  const firstTime = '2026-12-04T03:40:00.000Z', secondTime = '2026-12-04T03:41:00.000Z';
+  let now = Date.parse(firstTime);
   const session = new JobSession({ root, stateDir: join(scratch, 'state'), fingerprint: 'a'.repeat(64),
-    reviewer: { id: 'synthetic-owner', role: 'owner' }, publicationMode: 'record-and-package', readRecordPublished: reader.reader });
+    reviewer: { id: 'synthetic-owner', role: 'owner' }, publicationMode: 'record-and-package',
+    readRecordPublished: reader.reader, now: () => now });
   try {
     const origin = 'http://127.0.0.1:19102', ports = createJobHostPorts(session, origin), agent = session.hostCredentials().agent;
     const call = async (body: object) => (await ports.handleJobApi(new Request(origin + `/jobs/${session.jobId}/api`, {
@@ -424,12 +490,21 @@ test('#1022 a replaced option-set publish retries by name while its historical p
       removedAsk: (publicationId: string) => ({ verb: 'ask', expectedGeneration: session.status().generation, idempotencyKey: 'ask-' + key,
         publicationId, subject: set.context.subjects[0] }) });
     const first = requests(a, 'a'), publishedA = await call(first.publish), askBodyA = first.removedAsk(publishedA.value.publicationId);
+    expect(publishedA.value.publishedAt).toBe(firstTime);
+    expect(session.status().publication).toEqual(publishedA.value);
     expect(await call(askBodyA)).toMatchObject({ok: false, error: {code: 'JOB_REQUEST_INVALID', message: 'Unknown job verb: ask'}});
     const [storedAskA] = seedHistoricalPicksAsks(session, publishedA.value.publicationId, [a.context.subjects[0]!]);
     const next = () => call({verb: 'next', after: null, waitMs: 0});
-    const original = (await next()).value.events.find((event: {type: string}) => event.type === 'pending');
+    const history = (await next()).value.events;
+    expect(history[0]).toMatchObject({type: 'published', publication: publishedA.value});
+    const original = history.find((event: {type: string}) => event.type === 'pending');
     expect(original.ask).toEqual(storedAskA);
+    now = Date.parse(secondTime);
+    expect((await call(first.publish)).value).toEqual(publishedA.value);
     const second = requests(b, 'b'), publishedB = await call(second.publish);
+    expect(publishedB.value.publishedAt).toBe(secondTime);
+    expect(await ports.readPublication(session.jobId, publishedA.value.publicationId))
+      .toMatchObject({ok: true, value: {publication: publishedA.value}});
     expect(await call(second.removedAsk(publishedB.value.publicationId)))
       .toMatchObject({ok: false, error: {code: 'JOB_REQUEST_INVALID', message: 'Unknown job verb: ask'}});
     const head = 'head ' + publishedB.value.publicationId;

@@ -17,6 +17,7 @@ import {PNG} from 'pngjs';
  * Runtime capabilities stay in disposable private state and are never printed.
  */
 export async function jobFixture(options: {
+  now?: () => number;
   afterSnapshot?: (root: string) => void | Promise<void>;
   afterDirectorySync?: (path: string) => void;
   plain?: boolean;
@@ -50,6 +51,7 @@ export async function jobFixture(options: {
     root, stateDir: state, fingerprint: 'f'.repeat(64), reviewer: { id: 'declared-owner', role: 'owner' },
     ...(options.plain ? {} : { readPublished: async () => structuredClone(context) }),
     partsEnumerator,
+    now: options.now,
     afterSnapshot: () => options.afterSnapshot?.(root),
     afterDirectorySync: options.afterDirectorySync,
   });
