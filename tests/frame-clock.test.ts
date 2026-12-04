@@ -86,6 +86,20 @@ test('#1018: transportClock takes the declared record after the report and befor
  // Absent (every package without a record) is today's behaviour exactly.
  for(const absent of [undefined,null,[]])expect(transportClock({clock:null,animation:undefined,frameClocks:absent},'idle',true,stage,'h1')).toEqual(transportClock({clock:null,animation:undefined},'idle',true,stage,'h1'));
 });
+test('#1397: a 12 fps idle frames clock resolves t = 5/12 s and between-grid t = 0.48 s to frame 5 (at-or-before, not nearest)',()=>{
+ const idle=framesSetClock({fps:12,written:49,stride:1});
+ const resolved=transportClock({clock:null,animation:undefined,frameClocks:[{animation:'idle',clock:idle}]},'idle',true,null,null);
+ expect(resolved).toEqual({clock:idle,source:'frames'});
+ expect(frameAtTime(resolved!.clock,5/12)).toBe(5);
+ // 0.48 s (5.76 / 12) is nearer F6 (0.5 s, 0.02 s away) than F5 (0.4167 s, 0.0633 s away); at-or-before gives 5 while nearest gives 6.
+ expect(Math.round(0.48*12)).toBe(6);
+ expect(frameAtTime(resolved!.clock,0.48)).toBe(5);
+ expect(frameAtTime(resolved!.clock,6/12)).toBe(6);
+ const withoutFrames=transportClock({clock:null,animation:undefined},'idle',true,null,null);
+ expect(withoutFrames).toBeNull();
+ expect(frameAtTime(withoutFrames?.clock,5/12)).toBeNull();
+ expect(frameAtTime(withoutFrames?.clock,0.48)).toBeNull();
+});
 test('rigPaneLabel names the animation, frame and time of the drawn pose',()=>{
  expect(rigPaneLabel({hasPlayer:true,animation:'walk',time:0.583333,frame:14})).toBe('Generated rig · walk · F14 · 0.583 s');
  expect(rigPaneLabel({hasPlayer:true,animation:'idle',time:1.25,frame:null})).toBe('Generated rig · idle · 1.250 s');

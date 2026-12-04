@@ -2367,7 +2367,11 @@ the manifest, `model` (`{path, sha256}` on `rig` and `direction`, `null` on
 `appliedResult: null`, optional `commit`, and `sourceHash` over `selector` so
 two outputs of the same record produce distinct source hashes. For a seeded
 current rig the same `sourceHash` also binds the seeds and their config hashes.
-The act@10 `chest-landmarks` carrier uses `source.model` as its `file`.
+The act@10 `chest-landmarks` carrier uses `source.model` as its `file`. A
+current-rig manifest may declare optional [`frames`](#files-and-references)
+(`rigc-frames/1`), sealed with the other package files, so animate pins on that
+animation carry the producer frame index (`frame: {index, basis: "producer"}`)
+instead of the seconds-only fallback.
 
 **Send-time check on `current` (§5a).** When an `act@10` submission arrives for
 a `current` publication, Review verifies that:
