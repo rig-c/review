@@ -172,7 +172,16 @@ function assertStoredEvidenceCopy(value: unknown, data: JobData, publication = f
       throw new JobError('JOB_SOURCE_MISMATCH');
     }
   }
-  if (seeds && requestDigest(copy.source ?? null) !== requestDigest(bound)) throw new JobError('JOB_SOURCE_MISMATCH');
+  if (stored && seeds) {
+    const source = copy.source ?? null;
+    if (!publication && 'actId' in copy && 'schema' in copy && copy.schema === JOB_COMMENT_ONLY_ACT_SCHEMA &&
+        'kind' in copy && copy.kind === 'comments' && source && typeof source === 'object' &&
+        !Array.isArray(source) && !('record' in source) && 'files' in source) {
+      const {files, ...packageSource} = source;
+      if (requestDigest(packageSource) !== requestDigest(bound) ||
+          requestDigest(files) !== requestDigest(stored.retained.seals)) throw new JobError('JOB_SOURCE_MISMATCH');
+    } else if (requestDigest(source) !== requestDigest(bound)) throw new JobError('JOB_SOURCE_MISMATCH');
+  }
   if (stored && Object.hasOwn(stored.retained, 'previousBuild') &&
       copy.source?.sourceHash !== bound?.sourceHash) throw new JobError('JOB_SOURCE_MISMATCH');
   const carriesAnswered = Object.hasOwn(copy, 'answeredDirectionFeedback');
