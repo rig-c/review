@@ -101,9 +101,10 @@ test('#653 P1 raw non-still export validates comments but retains original entry
     expectedGeneration: f.session.status().generation, submissionId: '653-order', kind: 'comments',
     value: {comments: [{text: 'old comment'}]}}));
   if (!saved.ok) throw new Error(saved.error.code);
-  const fresh = {...saved.value, schema: 'rig-review/act@6', kind: 'checkpoint', askId: 'historical-ask', value: {
-    checkpointId: 'step-one', planStepId: 'step-one', outcome: 'pass', comments: [permutedFeedbackComment()],
-  }};
+  const fresh = {...saved.value, schema: 'rig-review/act@6', kind: 'checkpoint', askId: 'historical-ask',
+    source: publication.source, value: {
+      checkpointId: 'step-one', planStepId: 'step-one', outcome: 'pass', comments: [permutedFeedbackComment()],
+    }};
   const raw = JSON.stringify(fresh), db = new Database(join(f.state, 'jobs.sqlite'));
   try {
     const row = db.query<{document: string}, [string]>('SELECT document FROM jobs WHERE job_id=?').get(f.session.jobId)!;

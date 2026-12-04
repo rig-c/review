@@ -26,12 +26,13 @@ Bun.plugin({
       assert.equal(path, sourcePath);
       loads++;
       const declaration = 'const maxSourceBytes = 256 * 1024 * 1024;';
-      const filesDeclaration = 'const maxSourceFiles = 4096;';
+      const filesImport = '  maxSourceFiles, planGroundsExceedLimit,\n';
       assert.equal(original.split(declaration).length, 2);
-      assert.equal(original.split(filesDeclaration).length, 2);
+      assert.equal(original.split(filesImport).length, 2);
+      // Lower the shared count cap only in this disposable copy of job-source.ts.
       let contents = original
-        .replace(declaration, `const maxSourceBytes = ${limit};`)
-        .replace(filesDeclaration, 'const maxSourceFiles = 6;');
+        .replace(filesImport, '  planGroundsExceedLimit,\n')
+        .replace(declaration, `const maxSourceBytes = ${limit};\nconst maxSourceFiles = 6;`);
       for (const legacyPredicate of ['total > maxSourceBytes', 'size > maxSourceBytes']) {
         assert.equal(contents.split(legacyPredicate).length, 2);
       }
