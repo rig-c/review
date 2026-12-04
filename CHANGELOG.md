@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.4.0
+
+A minor release. Publications record when they were committed, and on the parts view the Difference switch works without the original painting. Commands, flags, URLs, `./job-host`, record schemas and acts keep their behavior.
+
+### Added
+
+* A job publication carries an optional `publishedAt`, a UTC ISO 8601 time that Review sets once when the publication commits. It appears on the publish result, the `published` event, job status and the retained display envelope. Exact replays and retained reads keep the first value. Publications stored before this omit it, and it is outside `source.sourceHash` and every other content hash. A consumer may compare it with times it records itself (#1391, #1392).
+
+### Fixed
+
+* On the parts view, the Difference switch stayed disabled when a publication declared `painting_in_rig` but had no original painting, although the server could draw the difference. It now follows the server's `differenceAvailable` alone. Reference and Side by side still refuse with `REFERENCE_ABSENT` (#1388, #1389).
+
+### Changed
+
+* The `@rig-c/parts` dev pin moves to 2.74.0.
+
 ## 5.3.2
 
 A patch. A published question set shows its prompt and options on the job page again, read-only. Commands, flags, URLs, `./job-host`, record schemas and acts keep their behavior.
