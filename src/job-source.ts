@@ -1528,6 +1528,7 @@ export async function prepareJobSource(options: {
   readonly afterSnapshot?: () => void | Promise<void>;
   readonly afterDirectorySync?: (path: string) => void;
   readonly copySnapshotFile?: typeof copyFile;
+  readonly projectNow?: number;
 }): Promise<JobRetainedSource>;
 export async function prepareJobSource(options: {
   readonly root: JobRootIdentity;
@@ -1548,6 +1549,7 @@ export async function prepareJobSource(options: {
   readonly afterSnapshot?: () => void | Promise<void>;
   readonly afterDirectorySync?: (path: string) => void;
   readonly copySnapshotFile?: typeof copyFile;
+  readonly projectNow?: number;
 }): Promise<JobRetainedSource>;
 export async function prepareJobSource(options: {
   readonly root: JobRootIdentity;
@@ -1560,6 +1562,7 @@ export async function prepareJobSource(options: {
   readonly afterSnapshot?: () => void | Promise<void>;
   readonly afterDirectorySync?: (path: string) => void;
   readonly copySnapshotFile?: typeof copyFile;
+  readonly projectNow?: number;
 }): Promise<JobRetainedSourceV3>;
 export async function prepareJobSource(options: {
   readonly root: JobRootIdentity;
@@ -1572,6 +1575,7 @@ export async function prepareJobSource(options: {
   readonly afterSnapshot?: () => void | Promise<void>;
   readonly afterDirectorySync?: (path: string) => void;
   readonly copySnapshotFile?: typeof copyFile;
+  readonly projectNow?: number;
 }): Promise<JobRetainedSourceV3> {
   if ('kind' in options.request.result) {
     assertJobApiSchema(options.request.schema, JOB_API_V3_SCHEMA);
@@ -1628,7 +1632,7 @@ export async function prepareJobSource(options: {
       try { JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
       catch { throw new JobError('JOB_RECORD_INCOMPLETE'); }
       if (record.path === 'project.json') {
-        project = readProject(root.path, undefined, 'package');
+        project = readProject(root.path, options.projectNow, 'package');
       }
     } else {
       try { lstatSync(join(root.path, 'project.json')); throw new JobError('JOB_FREEZE_REQUIRED'); }

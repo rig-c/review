@@ -17,6 +17,8 @@
 | [Host-bound act wait](#host-bound-act-wait) | `waitForJobAct` | Uses the host's API schema and existing agent capability. | Review #1005 |
 | [Parts enumeration](#parts-enumeration-boundary) | `rig-review-job-source/2` and `JOB_PARTS_ENUMERATOR_RANGE` | Binds official Parts references in their original order, with roles and retained-byte hashes. | C4 (Review #501) |
 | [Publication commit time](REVIEW_PACKAGE.md#publication-producer-held-freeze-and-generation-cas) | Optional `publishedAt` on `JobPublication` and `PublicationV3` | UTC ISO 8601 timestamp stored at commit and preserved on replay and retained reads. Older publications omit it. It is outside all content hashes. Consumers may compare it with times they record themselves. | Review #1391 |
+| [Seeded managed host](#managed-owner-host) | Optional `seeded?: {seed, at}` on `startJobHost` options | Host-only opt-in with a caller-pinned UTC instant. Host identity includes both values. | Review #1400 |
+| [Seeded publication marker](REVIEW_PACKAGE.md#publication-producer-held-freeze-and-generation-cas) | Optional `JobPublication.seeded?: true` | Marks seeded publications, including their retained reads. Live publications omit the key. Acts resolve the publication by ID. | Review #1400 |
 | [Publication commit](REVIEW_PACKAGE.md#publication-commit) | Optional `commit` in the trusted reader's publication context | 40 lowercase hex, sealed into `source.sourceHash` and echoed as `source.commit`. Absent stays absent, and the publication keeps its bytes. | Review #1226 |
 | [Current output selector](REVIEW_PACKAGE.md#current-output-selector) | `{kind: 'current', output, record}` in `JobSelector` | Additive selector arm under `rig-review/job-api@2` and `@3` for unnumbered current `parts`, `rig` and `direction` outputs, with no ask (the `ask` verb is removed in 5.0.0, #1225), `rig-review/act@10` comments whose send-time check re-hashes every seal except `project.json`, and three `JOB_CURRENT_*` publication refusal codes. | Review #1267 |
 | [Package manifest `frames`](#package-manifest-frames-declaration) | Optional `rigc-frames/1` in `rig-review/1` | The declared record is validated and hashed. Older manifests without the field keep their source hash. | Review #1018 |
@@ -231,6 +233,7 @@ interface JobWorkerOptions extends JobSessionOptions {
 }
 
 interface JobHostOptions extends JobWorkerOptions {
+  readonly seeded?: {readonly seed: string; readonly at: string};
   readonly readerId?: string;
   readonly bindingId?: string;
   readonly partsEnumeratorId?: string;
@@ -396,6 +399,22 @@ rows do not block a new job. Subsequent reads also guard stored schemas before r
 descriptors and authenticated responses with old/missing markers refuse reuse.
 Retained identities and acts keep their original bytes and schemas. They are
 never migrated, relabelled or rebound to new approvals.
+
+Pass `seeded: {seed, at}` directly to `startJobHost` to opt in. Environment
+variables, CLI flags and requests cannot enable it. The `seed` must contain
+1–128 characters from `[A-Za-z0-9._-]`, and `at` must be a caller-pinned UTC
+ISO 8601 instant. Invalid values refuse with `JOB_REQUEST_INVALID`. Host
+identity includes both `seed` and `at`. A seeded-option mismatch on reuse
+refuses with `JOB_HOST_REUSE_MISMATCH`, naming the option `seeded`. If the
+derived job ID already belongs to another project root in the matched state
+store, startup refuses with `JOB_HOST_SEED_CONFLICT`.
+After close, reopening the same derived job ID for the same project root in the same state store refuses with `JOB_CLOSED`. A fresh state root or a different seed starts a new job.
+
+Agent, UI and fetch capabilities, `displayedNonce`, `listenerIncarnation`,
+snapshot directory names and snapshot read IDs, progress `now` and tombstone
+times remain nondeterministic. Publications and acts carry none of these values.
+See
+[publication fields](REVIEW_PACKAGE.md#publication-producer-held-freeze-and-generation-cas).
 
 `readPublished` supplies the producer's published semantic context for the exact
 frozen record. `installWriterBinding` receives the private finalized-act fetch

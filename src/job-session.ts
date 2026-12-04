@@ -21,6 +21,7 @@ import { loadPartsView } from './parts-view.ts';
 import { validateStoredPartsComment } from './parts-comment-crops.ts';
 import { commentPartsIssues, type PartsIssue } from './parts-comment.ts';
 import { noteComments } from './feedback-export.ts';
+import { seededIdentity, seededJobUuid, type ValidatedJobSeed } from './job-seeded.ts';
 
 export type { JobDisplayPublicationV3 } from './job-contract.ts';
 
@@ -45,6 +46,7 @@ interface JobData {
   actSchema: typeof JOB_ACT_SCHEMA;
   root: JobRootIdentity;
   fingerprint: string;
+  seededIdentity?: string;
   reviewer: JobReviewerBinding;
   agentCapability: string;
   uiCapability: string;
@@ -75,7 +77,7 @@ export interface JobSessionOptions {
   readonly readRecordPublished?: RecordPublicationReader;
   readonly recordReaderId?: typeof JOB_RECORD_READER_ID | (string & {});
   readonly partsEnumerator?: JobPartsEnumerator;
-  /** Publication commit clock, in epoch milliseconds. Defaults to Date.now. */
+  /** Live publication commit clock, in epoch milliseconds. Defaults to Date.now. */
   readonly now?: () => number;
   /** Deterministic boundary hook for disposable concurrency controls only. */
   readonly afterSnapshot?: () => void | Promise<void>;
@@ -234,11 +236,12 @@ export class JobSession {
   /** Last durable generation successfully read by this session. Requires no I/O. */
   get lastObservedGeneration(): number { return this.observedGeneration; }
 
-  static openReadOnly(options: JobSessionOptions, jobId: string): JobSession {
-    return new JobSession(options, { jobId });
+  static openReadOnly(options: JobSessionOptions, jobId: string, seeded?: ValidatedJobSeed): JobSession {
+    return new JobSession(options, { jobId }, seeded);
   }
 
-  constructor(private readonly options: JobSessionOptions, readonlyTarget?: { readonly jobId: string }) {
+  constructor(private readonly options: JobSessionOptions, readonlyTarget?: { readonly jobId: string },
+    private readonly seeded?: ValidatedJobSeed) {
     if (options.publicationMode !== undefined &&
         options.publicationMode !== 'package-only' &&
         options.publicationMode !== 'record-and-package') {
@@ -260,6 +263,8 @@ export class JobSession {
     if (!options.reviewer.id || !['owner', 'delegate'].includes(options.reviewer.role)) throw new JobError('JOB_AUTHORITY_REFUSED');
     if (options.partsEnumerator) jobPartsEnumeratorVersion(options.partsEnumerator.version);
     const rootKey = jobHash(JSON.stringify([root.path, options.fingerprint]));
+    const seededBinding = seededIdentity(this.seeded);
+    const derivedId = this.seeded && seededJobUuid('job', this.seeded.seed);
     this.store = new JobStore(state, readonlyTarget ? { readonly: true } : {});
     try {
       const row = readonlyTarget
@@ -267,10 +272,15 @@ export class JobSession {
         : this.store.open(rootKey, () => ({
           apiSchema: JOB_API_SCHEMA, actSchema: JOB_ACT_SCHEMA,
           root, fingerprint: options.fingerprint, reviewer: structuredClone(options.reviewer),
+          ...(seededBinding !== null ? {seededIdentity: seededBinding} : {}),
           agentCapability: randomBytes(32).toString('hex'), uiCapability: randomBytes(32).toString('hex'),
           fetchCapability: randomBytes(32).toString('hex'), generation: 0, head: null,
           publications: {}, asks: {}, acts: {}, events: [], replays: {}, pages: {},
-        }), root.path);
+        }), root.path, derivedId);
+      if ((row.data.seededIdentity ?? null) !== seededBinding) {
+        throw Object.assign(new Error('JOB_HOST_REUSE_MISMATCH: seeded'),
+          {code: 'JOB_HOST_REUSE_MISMATCH', option: 'seeded', listenerId: row.data.seededIdentity ?? null, requestedId: seededBinding});
+      }
       this.jobId = row.jobId;
       assertStoredSchemas(row.data, this.jobId);
       this.observedGeneration = row.closure?.generation ?? row.data.generation;
@@ -522,8 +532,17 @@ export class JobSession {
     return (fresh: StoredJob<JobData>) => fresh.revision - (fresh.data.progressReceipt?.writes ?? 0) === revision;
   }
 
+  private commitTime(): string {
+    return this.seeded?.at ?? new Date((this.options.now ?? Date.now)()).toISOString();
+  }
+
+  private eventCursor(data: JobData): string {
+    const {seeded} = this;
+    return seeded ? seededJobUuid('cursor', seeded.seed, this.jobId, data.events.length) : randomUUID();
+  }
+
   private event(data: JobData, value: JobEventPayload): EventV3 {
-    const event: EventV3 = { ...value, cursor: randomUUID(), jobId: this.jobId, generation: data.generation };
+    const event: EventV3 = { ...value, cursor: this.eventCursor(data), jobId: this.jobId, generation: data.generation };
     if (Buffer.byteLength(jobCropReferences(event)) > maximumEventBytes) {
       throw new JobError('JOB_BODY_LIMIT', 'Job event exceeds its delivery bound', maximumEventBytes);
     }
@@ -597,7 +616,7 @@ export class JobSession {
           const event: JobEvent = {
             type: 'closed',
             reason: input.reason,
-            cursor: randomUUID(),
+            cursor: this.eventCursor(fresh.data),
             jobId: this.jobId,
             generation: fresh.data.generation,
           };
@@ -613,6 +632,8 @@ export class JobSession {
         return closure.replay.value;
       } finally { this.finishOperation(); }
     }
+    const {seeded} = this;
+    const projectNow = seeded?.epoch;
     let candidate: JobRetainedSourceV3 | null = null;
     this.operations++;
     try {
@@ -625,6 +646,7 @@ export class JobSession {
             readPublished: this.options.readPublished,
             readRecordPublished: this.options.readRecordPublished,
             partsEnumerator: this.options.partsEnumerator,
+            projectNow,
             afterSnapshot: this.options.afterSnapshot,
             afterDirectorySync: this.options.afterDirectorySync,
           })
@@ -635,6 +657,7 @@ export class JobSession {
             request: input,
             readPublished: this.options.readPublished,
             partsEnumerator: this.options.partsEnumerator,
+            projectNow,
             afterSnapshot: this.options.afterSnapshot,
             afterDirectorySync: this.options.afterDirectorySync,
           });
@@ -654,15 +677,20 @@ export class JobSession {
             'JOB_SOURCE_UNRETAINABLE',
           );
         }
+        // Routes use the public key. The retained key still verifies the snapshot reload.
+        const binding = [this.jobId, data.generation, candidate!.source.sourceHash] as const;
         const publication: JobPublication | PublicationV3 = {
-          publicationId: randomUUID(), instanceKey: candidate!.instanceKey, generation: data.generation,
+          publicationId: seeded ? seededJobUuid('publication', seeded.seed, ...binding) : randomUUID(),
+          instanceKey: seeded ? jobHash(JSON.stringify(['rig-review/seeded-instance@1', seeded.seed, ...binding])) : candidate!.instanceKey,
+          generation: data.generation,
           source: candidate!.source, label: candidate!.label, previousPublicationId: data.head, visual: candidate!.visual,
           ...(!isRetainedRecordSource(candidate!) && candidate!.interview !== undefined ? { interview: candidate!.interview } : {}),
           ...(!isRetainedRecordSource(candidate!) && candidate!.chestLandmarks ? {chestLandmarks: candidate!.chestLandmarks} : {}),
           ...(!isRetainedRecordSource(candidate!) && candidate!.answeredDirectionFeedback ? {
             answeredDirectionFeedback: resolveAnsweredDirectionFeedback(candidate!, {generation: data.generation}, data, this.jobId),
           } : {}),
-          publishedAt: new Date((this.options.now ?? Date.now)()).toISOString(),
+          publishedAt: this.commitTime(),
+          ...(seeded ? {seeded: true as const} : {}),
         };
         for (const ask of Object.values(data.asks)) {
           if (ask.status === 'pending') data.asks[ask.askId] = { ...ask, status: 'superseded' };
@@ -780,7 +808,12 @@ export class JobSession {
   async commitUIAct(raw: unknown): Promise<ActV3> {
     const parsed = isCommentUISubmission(raw) ? parseCommentUISubmission(raw) : parseUISubmission(raw, this.publicationMode);
     const input = parsed.kind === 'parts-verdict' ? {...parsed, value: structuredClone(parsed.value)} : parsed;
-    const digest = requestDigest(input), key = `ui:${input.pageId}:${input.submissionId}`;
+    const {seeded} = this;
+    // In seeded jobs the act ID spans pages. The replay digest still includes the page receipt.
+    const key = seeded ? `ui-seeded:${input.publicationId}:${input.submissionId}` : `ui:${input.pageId}:${input.submissionId}`;
+    const digest = requestDigest(input);
+    const actId = seeded && seededJobUuid('act', seeded.seed, this.jobId, input.publicationId, input.submissionId);
+    const now = seeded && (() => this.commitTime());
     const current = this.current();
     const previous = this.replay(current.data, key, digest);
     if (previous) return previous.value as ActV3;
@@ -799,7 +832,7 @@ export class JobSession {
           if (!stored) throw new JobError('JOB_ACT_SOURCE_STALE');
           // #1226: the same writer runs again inside the store update; this pass reads what that update cannot.
           const candidate = finalizeCommentOnlyAct({jobId: this.jobId, submission: input, retained: stored.retained,
-            reviewer: current.data.reviewer});
+            reviewer: current.data.reviewer, actId, now});
           if (isRetainedRecordSource(stored.retained)) {
             if (!this.options.readRecordPublished) {
               throw new JobError('JOB_ACT_SOURCE_STALE', 'Record publication requires a trusted record reader');
@@ -839,7 +872,8 @@ export class JobSession {
         const currentOutput = !isRetainedRecordSource(retained) && retained.source.selector?.kind === 'current';
         assertJobSourceCurrent(retained, currentOutput ? {skipRecord: true, staleCode: 'JOB_ACT_SOURCE_STALE'} : undefined);
         assertRetainedSnapshotIntact(retained.snapshotRoot, retained.seals, retained.snapshotIdentity, 'JOB_ACT_SOURCE_STALE');
-        act = finalizeCommentOnlyAct({jobId: this.jobId, submission: input, retained, reviewer: fresh.data.reviewer});
+        act = finalizeCommentOnlyAct({jobId: this.jobId, submission: input, retained, reviewer: fresh.data.reviewer,
+          actId, now});
         fresh.data.generation++;
         fresh.data.acts[act.actId] = act;
         fresh.data.replays[key] = {digest, value: act};

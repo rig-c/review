@@ -6,6 +6,7 @@ import {checkpointEvidenceMetadata, readCheckpointEvidenceBytes} from './job-che
 import { JOB_API_SCHEMA, JOB_ACT_SCHEMA, type JobErrorCode, type JobHostPorts, type JobId, type JobPublicationMode, type JobResult, type JobReviewerBinding } from './job-contract.ts';
 import { createJobHostPorts, jobBody, jobHash, jobId, jobPartsEnumeratorVersion, observeJobBody } from './job-api.ts';
 import { JobSession } from './job-session.ts';
+import { seededIdentity, type ValidatedJobSeed } from './job-seeded.ts';
 import { assertJobRoot, assertRetainedSnapshotIntact, captureJobRoot, planTextMetadata, isRetainedRecordSource, loadRetainedJobReview, loadRetainedRecordRig, retainedRecordPainting, readPreviousDraftBytes, retainedRigDraftVerdict, type JobRootIdentity } from './job-source.ts';
 import { checkedPath, interviewSetWithoutContext } from './interview-project.ts';
 import type { JobWorkerOptions } from './job-worker.ts';
@@ -599,6 +600,7 @@ export interface JobHostRecord {
     /** Present when the host runs in record-and-package mode. */
     publicationMode?: JobPublicationMode;
     recordReaderId?: string | null;
+    seeded?: string;
 }
 
 export type JobHostListenerIncarnation = string;
@@ -638,7 +640,8 @@ export type JobHostAttachField =
     | 'partsEnumeratorVersion'
     | 'apiSchema'
     | 'actSchema'
-    | 'port';
+    | 'port'
+    | 'seeded';
 
 export type JobHostAttachFailure =
     | {
@@ -655,6 +658,7 @@ export type JobHostAttachFailure =
 
 /** Callers declare stable producer hook semantics. Equal IDs permit reuse across processes. */
 export interface JobHostOptions extends JobWorkerOptions {
+    readonly seeded?: {readonly seed: string; readonly at: string};
     readonly readerId?: string;
     readonly bindingId?: string;
     readonly partsEnumeratorId?: string;
@@ -700,7 +704,8 @@ class JobHostAttachError extends Error {
 function reuseMismatch(field: JobHostAttachField, expected: string | null, actual: string | null):
     Error & {code: 'JOB_HOST_REUSE_MISMATCH'; field: JobHostAttachField; expected: string | null; actual: string | null} {
     return Object.assign(new Error(`JOB_HOST_REUSE_MISMATCH: ${field}`),
-        {code: 'JOB_HOST_REUSE_MISMATCH' as const, field, expected, actual});
+        {code: 'JOB_HOST_REUSE_MISMATCH' as const, field, expected, actual,
+            ...(field === 'seeded' ? {option: 'seeded' as const} : {})});
 }
 
 function declaredHostId(option: JobHostOptionName, hook: unknown, id: string | undefined): string | null {
@@ -790,7 +795,22 @@ function freezeExpectation(value: JobHostReuseExpectation): JobHostReuseExpectat
     });
 }
 
+function parseSeededOptions(raw: unknown): ValidatedJobSeed | undefined {
+    if (raw === undefined) return undefined;
+    const {seed, at} = exactKeys(raw, ['seed', 'at']);
+    if (typeof seed !== 'string' || !/^[A-Za-z0-9._-]{1,128}(?![\s\S])/.test(seed) ||
+        typeof at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)(?![\s\S])/.test(at)) {
+        throw new JobError('JOB_REQUEST_INVALID');
+    }
+    const epoch = Date.parse(at);
+    if (!Number.isFinite(epoch) || new Date(epoch).toISOString().slice(0, 19) !== at.slice(0, 19)) {
+        throw new JobError('JOB_REQUEST_INVALID');
+    }
+    return Object.freeze({seed, at, epoch});
+}
+
 export function jobHostIdentity(startup: JobHostOptions) {
+    const seeded = parseSeededOptions(startup.seeded);
     if (startup.publicationMode !== undefined && startup.publicationMode !== 'package-only' && startup.publicationMode !== 'record-and-package') {
         throw new JobHostOptionError('JOB_HOST_OPTION_ID_INVALID', 'readPublished', null, String(startup.publicationMode));
     }
@@ -827,7 +847,7 @@ export function jobHostIdentity(startup: JobHostOptions) {
     const bindingId = declaredHostId('installWriterBinding', startup.installWriterBinding, startup.bindingId);
     const partsEnumeratorId = declaredHostId('partsEnumerator', startup.partsEnumerator?.enumerate, startup.partsEnumeratorId);
     const partsEnumeratorVersion = startup.partsEnumerator?.version ?? null;
-    return {readerId, bindingId, partsEnumeratorId, partsEnumeratorVersion, publicationMode, recordReaderId};
+    return {readerId, bindingId, partsEnumeratorId, partsEnumeratorVersion, publicationMode, recordReaderId, ...(seeded ? {seeded} : {})};
 }
 
 export async function installJobWriterBinding(session: JobSession, startup: JobHostOptions, origin: string): Promise<void> {
@@ -850,6 +870,7 @@ export function assertJobHostCompatible(record: JobHostRecord, identity: ReturnT
         throw new JobHostOptionError('JOB_HOST_REUSE_MISMATCH', 'readPublished', recordReaderId, identity.recordReaderId);
     }
     for (const [option, actual, requested] of [
+        ['seeded', record.seeded ?? null, seededIdentity(identity.seeded)],
         ['readPublished', record.readerId, identity.readerId],
         ['installWriterBinding', record.bindingId, identity.bindingId],
         ['partsEnumerator', record.partsEnumeratorId, identity.partsEnumeratorId],
@@ -954,6 +975,7 @@ export function createJobRequestContext(session: JobSession, startup: JobHostOpt
             publicationMode: identity.publicationMode,
             recordReaderId: identity.recordReaderId,
         } : {}),
+        ...(identity.seeded ? {seeded: seededIdentity(identity.seeded)!} : {}),
         jobId: session.jobId,
         origin,
         fingerprint: startup.fingerprint,
@@ -1065,6 +1087,7 @@ function readDescriptor(path: string): {value: Record<string, unknown>; bytes: s
 }
 
 interface StoredAttachJobData {
+    seededIdentity?: string;
     apiSchema: string;
     actSchema: string;
     root: JobRootIdentity;
@@ -1177,6 +1200,7 @@ async function attachJobHost(options: JobHostOptions): Promise<JobOwnerHost> {
         throw new JobError('JOB_REQUEST_INVALID');
     }
     const identity = jobHostIdentity(options);
+    const requestedSeeded = seededIdentity(identity.seeded);
     if (options.partsEnumerator) jobPartsEnumeratorVersion(options.partsEnumerator.version);
     const sanitizedStartup: JobHostOptions = {
         root: rootInput,
@@ -1288,6 +1312,9 @@ async function attachJobHost(options: JobHostOptions): Promise<JobOwnerHost> {
             typeof data.reviewer.id !== 'string' || typeof data.reviewer.role !== 'string') {
             throw new JobHostAttachError('read', 'state');
         }
+        if ((data.seededIdentity ?? null) !== requestedSeeded) {
+            throw reuseMismatch('seeded', data.seededIdentity ?? null, requestedSeeded);
+        }
         if (data.root.path !== expected.binding.root) throw reuseMismatch('root', expected.binding.root, data.root.path);
         if (data.fingerprint !== expected.binding.fingerprint) throw reuseMismatch('fingerprint', expected.binding.fingerprint, data.fingerprint);
         if (data.reviewer.id !== expected.binding.reviewer.id) throw reuseMismatch('reviewer.id', expected.binding.reviewer.id, data.reviewer.id);
@@ -1365,6 +1392,9 @@ async function attachJobHost(options: JobHostOptions): Promise<JobOwnerHost> {
     if (descriptor.fingerprint !== expected.binding.fingerprint) {
         throw reuseMismatch('fingerprint', expected.binding.fingerprint, descriptor.fingerprint);
     }
+    if ((descriptor.seeded ?? null) !== requestedSeeded) {
+        throw reuseMismatch('seeded', typeof descriptor.seeded === 'string' ? descriptor.seeded : null, requestedSeeded);
+    }
     const descriptorMode = Object.hasOwn(descriptor, 'publicationMode') ? descriptor.publicationMode : 'package-only';
     if (descriptorMode !== 'package-only' && descriptorMode !== 'record-and-package') {
         throw new JobHostAttachError('read', 'record');
@@ -1413,7 +1443,7 @@ async function attachJobHost(options: JobHostOptions): Promise<JobOwnerHost> {
 
     // Stage the exact job on its own readonly handle BEFORE the single final probe.
     let session: JobSession;
-    try {session = JobSession.openReadOnly(sanitizedStartup, expected.jobId);}
+    try {session = JobSession.openReadOnly(sanitizedStartup, expected.jobId, identity.seeded);}
     catch (error) {
         if (error instanceof JobError && error.code === 'JOB_CLOSED') throw new JobHostAttachError('closed', 'adoption');
         throw new JobHostAttachError('race', 'adoption');
@@ -1489,7 +1519,7 @@ function validatedHostRefusal(raw: unknown, status: number): Error | null {
         if (value.error.code === 'JOB_HOST_REUSE_MISMATCH' && status === 409) {
             const item = exactKeys(value.error, ['code', 'field', 'expected', 'actual']);
             if (!['jobId', 'origin', 'listenerIncarnation', 'root', 'stateDir', 'fingerprint', 'reviewer.id', 'reviewer.role',
-                'readerId', 'bindingId', 'partsEnumeratorId', 'partsEnumeratorVersion', 'apiSchema', 'actSchema', 'port'].includes(item.field as string) ||
+                'readerId', 'bindingId', 'partsEnumeratorId', 'partsEnumeratorVersion', 'apiSchema', 'actSchema', 'port', 'seeded'].includes(item.field as string) ||
                 [item.expected, item.actual].some(v => v !== null && typeof v !== 'string')) return null;
             return reuseMismatch(item.field as JobHostAttachField, item.expected as string | null, item.actual as string | null);
         }
@@ -1502,7 +1532,7 @@ function snapshotHostOptions(options: JobHostOptions): JobHostOptions {
     if (copy.reuseOnly !== undefined && Object.keys(copy).some(key => ![
         'root', 'stateDir', 'fingerprint', 'reviewer', 'publicationMode', 'readPublished', 'readerId',
         'readRecordPublished', 'recordReaderId', 'installWriterBinding',
-        'bindingId', 'partsEnumerator', 'partsEnumeratorId', 'port', 'reuseOnly', 'afterSnapshot', 'afterDirectorySync', 'onRefusal',
+        'bindingId', 'partsEnumerator', 'partsEnumeratorId', 'port', 'reuseOnly', 'afterSnapshot', 'afterDirectorySync', 'onRefusal', 'seeded',
     ].includes(key))) throw new JobError('JOB_REQUEST_INVALID');
     if (copy.partsEnumerator !== undefined) copy.partsEnumerator = {...exactKeys(copy.partsEnumerator, ['version', 'enumerate'])};
     if (copy.reviewer !== undefined) copyReviewer();
@@ -1527,9 +1557,10 @@ export async function startJobHost(options: JobHostOptions): Promise<JobOwnerHos
     const reuseOnly = reuseOnlyDescriptor(options);
     if (reuseOnly && !('value' in reuseOnly)) throw new JobError('JOB_REQUEST_INVALID');
     if (reuseOnly?.value !== undefined) return attachJobHost(snapshotHostOptions(options));
-    const startup = {...options};
-    const identity = jobHostIdentity(startup);
-    const session = new JobSession(startup);
+    const {seeded, ...sessionOptions} = {...options};
+    const identity = jobHostIdentity({...sessionOptions, seeded});
+    const startup = {...sessionOptions, ...(identity.seeded ? {seeded: {seed: identity.seeded.seed, at: identity.seeded.at}} : {})};
+    const session = new JobSession(sessionOptions, undefined, identity.seeded);
     const installBinding = (origin: string) => installJobWriterBinding(session, startup, origin);
     const credentials = session.hostCredentials();
     const control = join(canonicalStatePath(startup.stateDir), 'job-ui');

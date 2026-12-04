@@ -3452,6 +3452,7 @@ export const enCatalog: Readonly<Record<string, string>> = {
   "JOB_RECORD_INCOMPLETE": "JOB_RECORD_INCOMPLETE",
   "JOB_RECORD_MOVED": "This review has been updated since you opened this page. Reload the page, or wait for the operator to reopen the review.",
   "JOB_REQUEST_INVALID": "JOB_REQUEST_INVALID",
+  "JOB_HOST_SEED_CONFLICT": "JOB_HOST_SEED_CONFLICT",
   "JOB_API_SCHEMA_MISMATCH": "JOB_API_SCHEMA_MISMATCH",
   "JOB_STORED_SCHEMA_MISMATCH": "JOB_STORED_SCHEMA_MISMATCH",
   "JOB_STORED_SCHEMA_MISMATCH root={0} storedApi={1} storedAct={2} currentApi={3} currentAct={4}. Close the old job with the matching older installation.": "JOB_STORED_SCHEMA_MISMATCH root={0} storedApi={1} storedAct={2} currentApi={3} currentAct={4}. Close the old job with the matching older installation.",

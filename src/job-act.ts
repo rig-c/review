@@ -121,6 +121,8 @@ export function finalizeCommentOnlyAct(options: {
   readonly submission: JobCommentUISubmission;
   readonly retained: JobRetainedSourceV3;
   readonly reviewer: JobReviewerBinding;
+  readonly actId?: string;
+  readonly now?: () => string;
 }): JobCommentOnlyAct {
   const {submission, retained, reviewer} = options;
   if (!reviewer.id || !['owner', 'delegate'].includes(reviewer.role)) throw new JobError('JOB_AUTHORITY_REFUSED');
@@ -151,9 +153,9 @@ export function finalizeCommentOnlyAct(options: {
     }
   }
   return parseCommentOnlyAct({
-    schema: JOB_COMMENT_ONLY_ACT_SCHEMA, actId: randomUUID(), jobId: options.jobId, publicationId: submission.publicationId,
+    schema: JOB_COMMENT_ONLY_ACT_SCHEMA, actId: options.actId ?? randomUUID(), jobId: options.jobId, publicationId: submission.publicationId,
     kind: 'comments', authority: {actor: 'human', channel: 'review-ui', reviewer: structuredClone(reviewer)},
-    at: new Date().toISOString(), source, value: structuredClone(value),
+    at: options.now?.() ?? new Date().toISOString(), source, value: structuredClone(value),
   });
 }
 
