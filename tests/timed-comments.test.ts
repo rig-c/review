@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {turnPackage} from './helpers/turn-pad.ts';
+import {loadJobReview} from '../src/manifest.ts';
 import {loadReferencedReview,referenceBinding} from '../src/reference.ts';
 import {freshSession,parseFeedback,validatePackageFeedback,saveSession,readSession} from '../src/session.ts';
 import {parseStageComment,timeOnlyBasis,feedbackTimingLabel,feedbackItemComments,projectComments} from '../src/stage-comment.ts';
@@ -87,6 +88,47 @@ test('#1018: the declared frame record frames a pinned comment the server accept
  expect(()=>validatePackageFeedback(framed(false,25),declared)).toThrow('beyond clip last frame 24');
  // Another animation has no set, so the page has no frame for it: time-only, as today.
  expect(frameAtTime(transportClock({clock:null,animation:undefined,frameClocks:declared.feedbackCatalog.frameClocks},'turn',true,null,null)?.clock,.25)).toBeNull();
+}));
+test('#1397: current-rig 12 fps idle record validates producer frame 5 at t = 5/12 s and t = 0.45 s without timeBasis',()=>fixture(async(p)=>{
+ const modelPath=join(p.root,'skeleton.model.json'),model=JSON.parse(await readFile(modelPath,'utf8'));
+ model.animations.push({name:'idle',duration:4,bones:[],slots:[],constraints:{ik:[],transform:[],path:[],physics:[],slider:[]},attachments:[],drawOrder:[],events:[]});
+ await writeFile(modelPath,JSON.stringify(model));
+ const manifestPath=join(p.root,'review.json'),baseManifest=JSON.parse(await readFile(manifestPath,'utf8'));
+ baseManifest.authoring=[];baseManifest.references=[{id:'source',label:'Source',type:'video',path:'source.webm'}];baseManifest.animations.push({id:'idle',label:'Idle',duration:4});
+ await writeFile(manifestPath,JSON.stringify(baseManifest));
+ const selector={kind:'current' as const,output:'rig' as const,record:'0'.repeat(64)};
+ const withoutFrames=await loadJobReview(manifestPath,p.root,selector);
+ expect(withoutFrames.frames).toBeNull();expect(withoutFrames.feedbackCatalog.frameClocks).toBeUndefined();
+ for(const tSec of [5/12,0.45]){
+  const r=clone(timed(withoutFrames,false));delete r.context.turn;delete r.context.comment.bookmark.selection.turn;
+  r.context.time=r.context.comment.time=r.context.comment.bookmark.time=tSec;
+  r.context.animation=r.context.comment.animation=r.context.comment.bookmark.animation='idle';
+  expect(validatePackageFeedback(parseFeedback(r),withoutFrames).frameStart).toBeNull();
+ }
+ await writeFile(join(p.root,'frames.json'),JSON.stringify({spec:'rigc-frames/1',sets:[{dir:'idle',animation:'idle',fps:12,written:49,stride:1,duration:4}]}));
+ await writeFile(manifestPath,JSON.stringify({...baseManifest,frames:'frames.json'}));
+ const declared=await loadJobReview(manifestPath,p.root,selector);
+ expect(declared.feedbackCatalog.frameClocks).toEqual([{animation:'idle',clock:{kind:'uniform',fps:12,frame0:0,frameCount:49}}]);
+ const clock=transportClock({clock:declared.feedbackCatalog.clock,animation:declared.feedbackCatalog.clockAnimation??undefined,frameClocks:declared.feedbackCatalog.frameClocks},'idle',true,null,null)?.clock;
+ for(const tSec of [5/12,0.45]){
+  expect(frameAtTime(clock,tSec)).toBe(5);
+  const base=clone(timed(declared,false));delete base.context.turn;delete base.context.comment.bookmark.selection.turn;
+  base.context.time=base.context.comment.time=base.context.comment.bookmark.time=tSec;
+  base.context.animation=base.context.comment.animation=base.context.comment.bookmark.animation='idle';
+  expect(()=>validatePackageFeedback(parseFeedback(base),declared)).toThrow('COMMENT_TIME_ONLY_INVALID');
+  const framed=clone(base);framed.context.comment.frame={index:5,basis:'producer'};delete framed.context.comment.timeBasis;
+  framed.frameStart=framed.frameEnd=5;framed.context.frame=5;framed.context.interval={frameStart:5,frameEnd:5,inclusive:true};
+  expect('timeBasis' in framed.context.comment).toBe(false);
+  expect(validatePackageFeedback(parseFeedback(framed),declared)).toMatchObject({frameStart:5,frameEnd:5});
+  const ref=clone(framed);ref.id='ref-idle';ref.context.comment.viewport='reference';ref.context.comment.modelHash=null;
+  ref.context.comment.referenceId='source';ref.context.comment.referenceHash=declared.referenceHashes!.source;
+  ref.context.comment.camera.space='image';ref.context.comment.camera.visible={x:0,y:0,width:100,height:100};ref.context.comment.world={x:50,y:50,width:0,height:0};
+  ref.context.comment.bookmark.view.cameras={rig:null,a:null,b:null,reference:ref.context.comment.camera};ref.context.comment.bookmark.selection.reference='source';
+  expect(validatePackageFeedback(parseFeedback(ref),declared)).toMatchObject({frameStart:5,frameEnd:5});
+  const nearestWrong=clone(ref);nearestWrong.frameStart=nearestWrong.frameEnd=6;nearestWrong.context.frame=6;
+  nearestWrong.context.interval={frameStart:6,frameEnd:6,inclusive:true};nearestWrong.context.comment.frame={index:6,basis:'producer'};
+  expect(()=>validatePackageFeedback(parseFeedback(nearestWrong),declared)).toThrow('COMMENT_FRAME_UNAVAILABLE');
+ }
 }));
 test('actual time-only CLI JSON/issue names unavailable frame and seconds; strip refuses by name without coercion',()=>fixture(async(p,root)=>{
  const state=join(root,'state'),f=timed(p,true);await saveSession(p,{...freshSession(p),feedback:[f]},state);
