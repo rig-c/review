@@ -9,7 +9,7 @@ import { PNG } from 'pngjs';
 import {
   JOB_API_V3_SCHEMA, JOB_PLAN_TEXT_FIELDS, JOB_PLAN_TEXT_SCHEMA,
   JOB_PARTS_ENUMERATOR_RANGE,
-  planGroundsExceedLimit,
+  maxSourceFiles, planGroundsExceedLimit,
   type JobAnsweredDirectionFeedbackReference, type JobChestLandmarkValue, type JobErrorCode, type JobPublication, type JobPublishedChestLandmark,
   type JobCheckpointEvidence, type JobFileIdentity, type JobInterviewDiagnostics, type JobInterviewRecord, type JobModelSourceBinding, type JobPartsEnumerator, type JobPartsFileReference, type JobPartsIdentity, type JobPlanIdentity, type JobPublishRequest,
   type JobPreviousBuild, type JobPreviousDraft, type JobSelector, type JobSourceBinding, type JobSubject, type JobPlanTextProjection, type JobPlanTextStep,
@@ -167,7 +167,6 @@ export function retainedRigDraftVerdict(retained: JobRetainedSourceV3): boolean 
 
 
 const maxSourceBytes = 256 * 1024 * 1024;
-const maxSourceFiles = 4096;
 const maxFileBytes = 64 * 1024 * 1024;
 const maxProjectBytes = 8 * 1024 * 1024;
 

@@ -313,7 +313,8 @@ test('#1344 current rig publishes a non-default config seed, pins it for display
     expect(acts).toEqual([saved.value]);
     const act = api.parseCommentOnlyAct(acts[0]);
     expect(act.publicationId).toBe(publication.publicationId);
-    expect(act.source).toEqual(publication.source);
+    const files = f.session.retainedSource(publication.publicationId).seals.map(({path, sha256}) => ({path, sha256}));
+    expect(act.source).toEqual({...publication.source, files});
     expect(act.value).toEqual(value);
   } finally { await f.close(); }
 });

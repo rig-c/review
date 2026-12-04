@@ -69,11 +69,12 @@ test('#1226 a person sends comments with no ask; next and fetch-act deliver the 
     const act = host.parseCommentOnlyAct(saved.value);
     expect('askId' in act).toBe(false);
     expect('still' in act).toBe(false);
-    expect(act.source).toEqual(publication.source);
+    const files = f.session.retainedSource(publication.publicationId).seals.map(({path, sha256}) => ({path, sha256}));
+    expect(act.source).toEqual({...publication.source, files});
     expect(act.value.comments).toEqual(value.comments);
     expect(act.authority).toEqual({actor: 'human', channel: 'review-ui', reviewer: {id: 'declared-owner', role: 'owner'}});
     // The retried submission returns the same immutable act; a changed payload under the same id refuses.
-    expect(await submit(value, 'comments-1226', shown)).toEqual(saved);
+    expect(JSON.stringify(await submit(value, 'comments-1226', shown))).toBe(JSON.stringify(saved));
     expect(await submit({comments: [{text: 'changed'}]}, 'comments-1226', shown)).toMatchObject({ok: false, error: {code: 'JOB_IDEMPOTENCY_CONFLICT'}});
     // `next` carries the ordinary act event; nothing else is asked or answered.
     const next = await (await f.call({...f.base(), verb: 'next', after: null, waitMs: 0})).json();
@@ -175,6 +176,43 @@ test('#1226 chest landmark carriers need the declared seed and keep the act@9 pa
     if (!saved.ok) throw new Error(saved.error.code);
     expect(host.parseCommentOnlyAct(saved.value).value.carriers).toEqual([chest]);
   } finally { await f.close(); }
+});
+
+// Published @rig-c/review@5.4.0 tarball SHA-1 0d21ce4be7de21855a2ff67120088e4e16fcd424.
+// JobSession.commitUIAct and readActExport on the synthetic viewport-387 package produced these bytes.
+const act540Bytes = `{"schema":"rig-review/act@10","actId":"2465250d-8fd9-4cb8-b0f4-cd27026396fa","jobId":"693bf4d5-509f-4ed7-b2da-aee24cb7768a","publicationId":"49c11f15-ce5b-465b-91e6-11f5cfb5ab09","kind":"comments","authority":{"actor":"human","channel":"review-ui","reviewer":{"id":"synthetic-owner","role":"owner"}},"at":"2026-12-04T05:03:50.138Z","source":{"sourceHash":"7e095240763ae30a8a592f2e5ae180b9a0900b1beed89777df89cdb07077f4e4","projectHash":null,"package":{"id":"viewport-387-public","revision":"1"},"selector":null,"model":{"path":"out/skeleton.model.json","sha256":"ae8a9ec6fa5f80272ca0b1c2f5e02f0c2929211f76cc1dfd4154d2ff2d226335"},"direction":null,"optionSet":null,"appliedResult":null,"plan":null,"parts":null},"value":{"comments":[{"text":"  Keep the hold.\\n원문  "}]}}`;
+
+test('#1394 the published 5.4.0 package act decodes byte-for-byte', () => {
+  expect(api.jobHash(act540Bytes)).toBe('06ef3b7381383d4d1bb2a5f1561cc4c595dc9872cb4cb5beee0141081dbe7a3e');
+  const act = host.parseCommentOnlyAct(JSON.parse(act540Bytes));
+  expect(act.source).not.toHaveProperty('files');
+  expect(JSON.stringify(act)).toBe(act540Bytes);
+});
+
+test('#1394 the decoder validates package source.files', () => {
+  const good = JSON.parse(act540Bytes);
+  const withFiles = (files: unknown) => ({...good, source: {...good.source, files}});
+  // Code-unit path order puts Z before s. The decoder does not attest sourceHash.
+  const config = {path: 'inputs/Z-config.json', sha256: '1'.repeat(64)};
+  const spec = {path: 'inputs/spec.json', sha256: '2'.repeat(64)};
+  const present = withFiles([config, spec]);
+  expect(JSON.stringify(host.parseCommentOnlyAct(present))).toBe(JSON.stringify(present));
+  const overLimit = Array.from({length: 4097}, (_, index) => ({
+    path: `inputs/${String(index).padStart(4, '0')}.json`, sha256: spec.sha256,
+  }));
+  const atLimit = withFiles(overLimit.slice(0, -1));
+  expect(host.parseCommentOnlyAct(atLimit).source).toEqual(atLimit.source);
+  for (const [label, files] of [
+    ['bad sha', [{...config, sha256: 'x'.repeat(64)}]],
+    ['bad path', [{...config, path: '../config.json'}]],
+    ['extra row field', [{...config, size: 1}]],
+    ['duplicate path with a different sha', [config, {...config, sha256: spec.sha256}]],
+    ['wrong order', [spec, config]],
+    ['4097 rows', overLimit],
+    ['non-array', config],
+  ] as const) {
+    expect(() => host.parseCommentOnlyAct(withFiles(files)), label).toThrow(expect.objectContaining({code: 'JOB_ACT_INVALID'}));
+  }
 });
 
 test('#1226 the decoder is closed, refuses older schemas and is refused by them', () => {

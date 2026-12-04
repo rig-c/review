@@ -3,7 +3,7 @@ import {
   JOB_API_SCHEMA, JOB_API_V3_SCHEMA, JOB_RECORD_ACT_KINDS, JOB_ENABLED_ACT_KINDS, JOB_RESERVED_ACT_KINDS,
   type JobApiSchema, type JobPublicationMode, type JobReviewerBinding,
   type JobUISubmission,
-  type JobMeshEdit, type PendingAskV3, type RecordUIAct, type RecordSource, type RecordSubject, type SourceV3, type UISubmissionV3,
+  type JobMeshEdit, type PendingAskV3, type RecordUIAct, type RecordSource, type RecordSubject, type UISubmissionV3,
   type JobChestLandmarkEdit, type JobCommentCarrier, type JobCommentOnlyAct, type JobCommentUISubmission,
   JOB_COMMENT_ONLY_ACT_SCHEMA,
 } from './job-contract.ts';
@@ -125,12 +125,15 @@ export function finalizeCommentOnlyAct(options: {
   const {submission, retained, reviewer} = options;
   if (!reviewer.id || !['owner', 'delegate'].includes(reviewer.role)) throw new JobError('JOB_AUTHORITY_REFUSED');
   const value = commentsObject(submission.value, ['comments'], ['carriers']);
-  let source: SourceV3;
+  let source: JobCommentOnlyAct['source'];
   if (isRetainedRecordSource(retained)) {
     const {directionReview: _directionReview, ...record} = structuredClone(parseRecordSource(retained.source));
     source = record;
   } else {
-    source = structuredClone(retained.source);
+    source = {
+      ...structuredClone(retained.source),
+      files: retained.seals.map(({path, sha256}) => ({path, sha256})),
+    };
   }
   if (Object.hasOwn(value, 'carriers')) {
     const model = isRetainedRecordSource(retained) ? null : retained.source.model;

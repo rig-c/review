@@ -2211,10 +2211,20 @@ screen, sent without an ask. It has `kind: "comments"` and is read with
 | `publicationId` | Required. The daemon checks that it is the head publication on the displayed page (page receipt and displayed nonce). |
 | `authority` | The existing `JobHumanAuthority` (`actor`, `channel`, `reviewer.id`, `reviewer.role`). |
 | `at` | The daemon's submission time. Comments carry no time of their own. |
-| `source` | The existing daemon-derived binding of that publication: `JobModelSourceBinding`, or a plan or option-set `RecordSource`. A record's display-only `directionReview` is left out, as in record acts. `selector` is `null` for a version-free publication. |
+| `source` | The existing daemon-derived binding of that publication: `JobModelSourceBinding` plus optional `files` on package acts, or an unchanged plan or option-set `RecordSource`. A record's display-only `directionReview` is left out, as in record acts. `selector` is `null` for a version-free publication. |
 | `value.comments[]` | `JobContextComment`: `text`, optional `anchor`, optional `context` without `subject`. 0–1000 rows. |
 | `value.carriers[]` | Optional, one to two rows, each kind once: `{kind: "mesh-edits", file, meshEdits}` or `{kind: "chest-landmarks", file, chestLandmarks}`. The payloads are the act@8 and act@9 payloads unchanged. `file` is `{path, sha256}` and must equal `source.model`. |
 | Absent | `askId`, `still`, `verdict`, `outcome`, `decision`, `selections`, `stage`, and a per-comment `id` or `at`. |
+
+On every new package act, Review attests to the retained file list by copying
+the matched publication's seals as `{path, sha256}` rows in seal order after
+the existing checks ([Review #1394](https://github.com/rig-c/review/issues/1394)).
+Consumers must tolerate absence: stored acts without the field are not
+rewritten. When present, package `source.files` must contain at most 4,096
+valid file identities, with unique paths in strictly ascending lexicographic
+seal order. The decoder checks the list's shape, not the bytes or
+`sourceHash` against that list. Publication bindings, source hashes,
+record acts and local comment sends are unchanged.
 
 Refusals:
 
@@ -2222,6 +2232,7 @@ Refusals:
   checkpoint anchor, a question-image anchor (it has no content hash until
   [Review #1230](https://github.com/rig-c/review/issues/1230)), a compare `side`,
   a `context.subject`, or any absent field present refuses `JOB_ACT_INVALID`.
+- Invalid package `source.files` refuses `JOB_ACT_INVALID`.
 - The UI submission names `publicationId`, `pageId`, `displayedNonce`,
   `expectedGeneration`, `submissionId`, `kind: "comments"` and `value`. An
   `askId` or a `capture` refuses `JOB_ACT_INVALID`. A page that is not the
@@ -2252,8 +2263,9 @@ The act reaches the consumer as the ordinary `{type: "act", act}` event of
 `next` and through `fetch-act`. A comment sent on its own is not sent again
 inside a later act.
 
-Consumers narrow by `schema` before reading `askId`. Decoders older than this
-release refuse act@10 with `JOB_ACT_INVALID`. See
+Consumers narrow by `schema` before reading `askId`. Decoders predating act@10
+return `JOB_ACT_INVALID` for that schema. Act@10 decoders predating #1394
+return the same code for package acts carrying `source.files`. See
 [Review compatibility](STABILITY.md#comment-only-act-compatibility).
 
 #### Publication commit

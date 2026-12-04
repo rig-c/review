@@ -152,7 +152,8 @@ test('#1011 a bound draft publication keeps its identity and round-trips a rig c
     expectedGeneration: f.session.status().generation, submissionId: 'draft-comment', kind: 'comments', value: {comments}}));
   if (!saved.ok) throw new Error(JSON.stringify(saved.error));
   const act = parseCommentOnlyAct(saved.value);
-  expect(act.source).toEqual(publication.source);
+  const files = retained.seals.map(({path, sha256}) => ({path, sha256}));
+  expect(act.source).toEqual({...publication.source, files});
   if ('record' in act.source || !act.source.projectHash || !act.source.model) throw new Error('Expected a bound draft rig');
   expect(act.source.selector).toEqual(selector);
   expect(act.source.projectHash).toMatch(/^[a-f0-9]{64}$/);

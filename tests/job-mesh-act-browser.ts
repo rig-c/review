@@ -519,7 +519,9 @@ async function runBrowser(language: 'en' | 'ko', mode: BrowserMode) {
     assert.equal('askId' in act, false);
     assert.equal('still' in act, false);
     assert.equal(act.publicationId, fixture.publication.publicationId);
-    assert.deepEqual(act.source, fixture.publication.source);
+    const files = fixture.host.session.retainedSource(fixture.publication.publicationId).seals
+      .map(({path, sha256}) => ({path, sha256}));
+    assert.deepEqual(act.source, {...fixture.publication.source, files});
     assert.equal(act.value.carriers?.length ?? 0, chestSeed || meshExpected ? 1 : 0);
     assert.deepEqual(act.value.comments.map(comment => comment.text),
       mode === 'with-comment' || !chestSeed && !meshExpected ? ['Adjust the mesh'] : []);
