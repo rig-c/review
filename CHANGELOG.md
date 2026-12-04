@@ -1,5 +1,27 @@
 # Changelog
 
+## 5.6.0
+
+A minor release. A job host started by a generator can publish deterministically, and its publications say so. Live hosts, commands, flags, URLs, record schemas and acts keep their behavior.
+
+### Added
+
+* `startJobHost` takes an optional `seeded: {seed, at}`. `seed` is 1 to 128 characters of `[A-Za-z0-9._-]`, and `at` is a UTC ISO 8601 instant the caller pins. The option exists only on the start API; there is no environment variable, CLI flag or request field for it.
+  * Under the option, the job ID derives from the seed alone. The publication ID and the public `instanceKey` derive from the seed, job, generation and `sourceHash`. Event cursors derive from the event index, and act IDs from the publication and `submissionId`.
+  * Every `publishedAt`, act `at` and project interview evaluation time equals `at`.
+  * The same seed, `at` and package bytes give byte-identical publications, publish receipts, `published` events and act@10 records, in any project or state directory.
+  * The values that stay random reach no publication or act. They are listed beside the option in the docs (#1400, #1401).
+* `JobPublication.seeded: true` marks a publication made by a seeded host, on the stored record, the publish receipt, the `published` event, status and the display envelope. A live host never writes it. Acts are not marked, and the act@10 decoder is unchanged (#1400, #1401).
+* A new refusal, `JOB_HOST_SEED_CONFLICT`, means the derived job ID is already held for a different root in the same state directory. Under a seed:
+  * the same seed and root after close refuses `JOB_CLOSED`;
+  * a second page reusing a `submissionId` with different content refuses `JOB_IDEMPOTENCY_CONFLICT`;
+  * seeded and live starts on one listener refuse each other with `JOB_HOST_REUSE_MISMATCH` (#1400, #1401).
+* Tests and the docs now state that a current-rig manifest may declare `frames`, the recorded `rigc-frames/1` clock. Review seals it, and animate pins then store the producer frame index (#1397, #1398).
+
+### Changed
+
+* The `@rig-c/parts` dev pin moves to 2.75.0.
+
 ## 5.5.0
 
 A minor release. Comment acts on package publications now list the publication's sealed files. Commands, flags, URLs, `./job-host`, record schemas and publications keep their behavior.
