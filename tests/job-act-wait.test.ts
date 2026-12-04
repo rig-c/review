@@ -178,6 +178,8 @@ test('#1005 the waiter refuses unbounded deadlines before any request and surfac
 test('#1005 a record-and-package attachment resolves a live-committed comment act', async () => {
     expect(JOB_RECORD_ACT_KINDS).toEqual(['interview-picks', 'checkpoint', 'signoff', 'reopen']);
     const {attached, commit, cursor} = await recordAttachedPair(scratches, hosts);
+    const source = attached.session.status().publication!.source;
+    expect(source).toHaveProperty('record');
     const {host, requests} = counted(attached);
     const sent: string[] = [];
     const probe: JobOwnerHost = {...host, ports: {...host.ports, async handleJobApi(request) {
@@ -189,6 +191,7 @@ test('#1005 a record-and-package attachment resolves a live-committed comment ac
     await Bun.sleep(100);
     const saved = await commit();
     if (!saved.ok) throw new Error(JSON.stringify(saved));
+    expect(saved.value.source).toEqual(source);
     const outcome = await waiting;
     expect(performance.now() - started).toBeLessThan(1500);
     expect(outcome.kind).toBe('act');

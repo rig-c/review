@@ -21,7 +21,7 @@ import {
   type RecordResult, type RecordSignoffStage, type RecordSource, type RecordSubject,
   type JobCommentContext, type JobContextComment, type JobContextCommentsAct, type JobComment, type JobCommentAnchor, type JobCommentsAct,
   type SourceV3,
-  jobCaptureBodyLimit, jobRawActMediaType,
+  jobCaptureBodyLimit, jobRawActMediaType, maxSourceFiles,
 } from './job-contract.ts';
 import { JobError, jobId, jobPath, jobSha, jobText } from './job-validation.ts';
 export { jobId, jobPath, jobSha, jobText } from './job-validation.ts';
@@ -1574,17 +1574,18 @@ function parseCommentContext(raw: unknown, source?: SourceV3 | string): JobComme
 }
 
 function commentsSource(raw: unknown): Exclude<SourceV3, OptionSource>;
-function commentsSource(raw: unknown, optionSets: true): SourceV3;
-function commentsSource(raw: unknown, optionSets = false): SourceV3 {
+function commentsSource(raw: unknown, commentOnly: true): JobCommentOnlyAct['source'];
+function commentsSource(raw: unknown, commentOnly = false): JobCommentOnlyAct['source'] {
   if (isRecordSource(raw)) {
     if (Object.hasOwn(raw, 'directionReview')) throw new JobError('JOB_ACT_INVALID');
     const record = parseRecordSource(raw);
     // Option-set records carry decisions only through picks; act@10 comments on them as well (#1226).
-    if (record.subject !== 'plan' && !optionSets) throw new JobError('JOB_ACT_INVALID');
+    if (record.subject !== 'plan' && !commentOnly) throw new JobError('JOB_ACT_INVALID');
     return record;
   }
   const common = ['sourceHash', 'projectHash', 'package', 'direction', 'optionSet', 'appliedResult', 'plan', 'parts'];
-  const item = commentsObject(raw, [...common, 'selector', 'model'], ['checkpointEvidence', 'previousDraft', 'commit']);
+  const item = commentsObject(raw, [...common, 'selector', 'model'],
+    ['checkpointEvidence', 'previousDraft', 'commit', ...(commentOnly ? ['files'] : [])]);
   jobSha(item.sourceHash); if (item.projectHash !== null) jobSha(item.projectHash);
   commitFields(item, 'JOB_ACT_INVALID');
   const pkg = commentsObject(item.package, ['id', 'revision']); jobText(pkg.id); jobText(pkg.revision);
@@ -1614,7 +1615,17 @@ function commentsSource(raw: unknown, optionSets = false): SourceV3 {
     });
     checkpointEvidenceFields(item, item.plan as JobPlanIdentity | null, subjects, files);
   }
-  return structuredClone(item) as unknown as Exclude<SourceV3, OptionSource>;
+  if (commentOnly && Object.hasOwn(item, 'files')) {
+    if (!Array.isArray(item.files) || item.files.length > maxSourceFiles) throw new JobError('JOB_ACT_INVALID');
+    let previousPath: string | undefined;
+    for (const rawFile of item.files) {
+      const {path} = parseFileRow(rawFile, 'JOB_ACT_INVALID');
+      // Strict increase matches package seal order and rejects duplicate paths.
+      if (previousPath !== undefined && previousPath >= path) throw new JobError('JOB_ACT_INVALID');
+      previousPath = path;
+    }
+  }
+  return structuredClone(item) as unknown as Exclude<JobCommentOnlyAct['source'], RecordSource>;
 }
 
 export function isRigDraftVerdictSource(source: JobSourceBinding): boolean {

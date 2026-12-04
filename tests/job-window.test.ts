@@ -802,7 +802,8 @@ describe('the real standing owner host', () => {
         expect(saved.value.schema).toBe('rig-review/act@10');
         expect(saved.value.value).toEqual({comments: [{text: 'real owner comment'}]});
         expect(saved.value.authority.reviewer).toEqual({id: 'declared-owner', role: 'owner'});
-        expect(saved.value.source).toEqual(publication.source);
+        const files = f.host.session.retainedSource(publication.publicationId).seals.map(({path, sha256}) => ({path, sha256}));
+        expect(saved.value.source).toEqual({...publication.source, files});
         expect(await jobInputHashes(f.input.root)).toEqual(original);
     });
 
@@ -1109,7 +1110,8 @@ test('the real UI act stays valid across an unrelated ask while future generatio
     expect(f.host.session.status().pending).toContainEqual(unrelated);
     const saved = await (await f.ui('acts', captured)).json();
     expect(saved.ok).toBe(true);
-    expect(saved.value.source).toEqual(publication.source);
+    const files = f.host.session.retainedSource(publication.publicationId).seals.map(({path, sha256}) => ({path, sha256}));
+    expect(saved.value.source).toEqual({...publication.source, files});
     const future = await (await f.ui('acts', {...captured, submissionId: 'future-generation',
         expectedGeneration: f.host.session.status().generation + 1})).json();
     expect(future.error.code).toBe('JOB_GENERATION_STALE');

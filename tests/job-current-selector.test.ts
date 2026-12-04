@@ -1,5 +1,6 @@
 /** #1267 part A: server and contract coverage for the `current` selector. */
 import {afterEach, expect, test} from 'bun:test';
+import {Database} from 'bun:sqlite';
 import {cp, mkdir, mkdtemp, readFile, rm, unlink, writeFile} from 'node:fs/promises';
 import {realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -88,13 +89,23 @@ async function prepareDirectionPackage(f: Awaited<ReturnType<typeof jobFixture>>
   await writeFile(manifestPath, JSON.stringify(manifest));
 }
 
-test('Bar A (#1267 §5a): current rig accepts comments across project.json rewrites and refuses JOB_ACT_SOURCE_STALE when model changes', async () => {
+test('Bar A (#1267 §5a, #1394): current rig comments carry the ordered seals, ignore project.json drift, and refuse other seal drift without writing', async () => {
   const {f, recordHash} = await createCurrentFixture();
   const selector: JobSelector = {kind: 'current', output: 'rig', record: recordHash};
-  f.setContext({selector, plan: null, parts: null, subjects: [], partIds: [], files: []});
+  await mkdir(join(f.root, 'inputs'));
+  const specBytes = '{"kind":"spec"}\n', configBytes = '{"density":1}\n';
+  const spec = {path: 'inputs/spec.json', sha256: api.jobHash(specBytes)};
+  const config = {path: 'inputs/Z-config.json', sha256: api.jobHash(configBytes)};
+  await writeFile(join(f.root, spec.path), specBytes);
+  await writeFile(join(f.root, config.path), configBytes);
+  // Declared order is not seal order, which uses code-unit ordering, not localeCompare.
+  f.setContext({selector, plan: null, parts: null, subjects: [], partIds: [], files: [spec, config]});
 
   // 1. Publish {current, rig, record}.
   const publication = await f.publish();
+  expect(publication.source).not.toHaveProperty('files');
+  const files = f.session.retainedSource(publication.publicationId).seals.map(({path, sha256}) => ({path, sha256}));
+  expect(files).toEqual(expect.arrayContaining([spec, config, {path: 'project.json', sha256: recordHash}]));
   const page = await f.display(publication);
   const submit = (text: string, submissionId: string) =>
     f.ports.commitUIAct(f.session.jobId, f.uiRequest({
@@ -108,6 +119,8 @@ test('Bar A (#1267 §5a): current rig accepts comments across project.json rewri
   // 2. Send act@10 comment 1; it is accepted.
   const first = await submit('comment one', 'bar-a-1');
   expect(first).toMatchObject({ok: true, value: {schema: JOB_COMMENT_ONLY_ACT_SCHEMA, publicationId: publication.publicationId}});
+  if (!first.ok) throw new Error(first.error.code);
+  expect(first.value.source).toEqual({...publication.source, files});
 
   // 3. Rewrite project.json on disk.
   await writeFile(join(f.root, 'project.json'), '{"schema":"rig-create/project@0","interview":{},"step":"advanced"}\n');
@@ -115,20 +128,29 @@ test('Bar A (#1267 §5a): current rig accepts comments across project.json rewri
   // 4. Send comment 2 from the same page; it is accepted.
   const second = await submit('comment two after project rewrite', 'bar-a-2');
   expect(second).toMatchObject({ok: true, value: {schema: JOB_COMMENT_ONLY_ACT_SCHEMA, publicationId: publication.publicationId}});
-  if (second.ok) {
-    expect(second.value.source).toEqual(publication.source);
-    expect(second.value.source.projectHash).toBe(recordHash);
-  }
+  if (!second.ok) throw new Error(second.error.code);
+  expect(second.value.source).toEqual({...publication.source, files});
+  expect(second.value.source.projectHash).toBe(recordHash);
 
-  // 5. Change the model file on disk.
-  const modelPath = join(f.root, 'out/skeleton.model.json');
-  const mutatedModel = JSON.parse(await readFile(modelPath, 'utf8'));
+  // 5. Drift the model and the producer config independently in the disposable fixture.
+  const modelPath = 'out/skeleton.model.json';
+  const mutatedModel = JSON.parse(await readFile(join(f.root, modelPath), 'utf8'));
   mutatedModel.bones[0].x = (mutatedModel.bones[0].x ?? 0) + 5;
-  await writeFile(modelPath, JSON.stringify(mutatedModel));
-
-  // 6. Send comment 3; it is refused JOB_ACT_SOURCE_STALE.
-  const third = await submit('comment three after model mutation', 'bar-a-3');
-  expect(third).toMatchObject({ok: false, error: {code: 'JOB_ACT_SOURCE_STALE'}});
+  const db = new Database(join(f.state, 'jobs.sqlite'), {readonly: true});
+  try {
+    const stored = db.query<{document: string}, [string]>('SELECT document FROM jobs WHERE job_id = ?');
+    const before = stored.get(f.session.jobId)!.document;
+    for (const [path, changed] of [[modelPath, JSON.stringify(mutatedModel)], [config.path, '{"density":2}\n']] as const) {
+      const fullPath = join(f.root, path);
+      const original = await readFile(fullPath);
+      try {
+        await writeFile(fullPath, changed);
+        const refused = await submit('comment after seal drift', 'bar-a-drift-' + path.replaceAll('/', '-'));
+        expect(refused).toMatchObject({ok: false, error: {code: 'JOB_ACT_SOURCE_STALE'}});
+        expect(stored.get(f.session.jobId)!.document).toBe(before);
+      } finally { await writeFile(fullPath, original); }
+    }
+  } finally { db.close(); }
 });
 
 test('Bar B (#1267 §5a control): numbered {rig, version} publication with project.json rewritten after publish still refuses JOB_RECORD_MOVED', async () => {

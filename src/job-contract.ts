@@ -193,7 +193,8 @@ export interface JobCommentOnlyAct {
   readonly kind: 'comments';
   readonly authority: JobHumanAuthority;
   readonly at: string;
-  readonly source: SourceV3;
+  /** Package acts alone may carry the writer's retained file seals; records keep their own source grammar. */
+  readonly source: (JobSourceBinding & {readonly files?: readonly JobFileIdentity[]}) | RecordSource;
   readonly value: {
     readonly comments: readonly JobContextComment[];
     readonly carriers?: readonly JobCommentCarrier[];
@@ -328,6 +329,9 @@ export interface JobFileIdentity {
   readonly path: string;
   readonly sha256: JobSha256;
 }
+
+/** Shared retained-source file limit, also enforced on package act@10 file lists. */
+export const maxSourceFiles = 4096;
 
 /** Optional sealed decision material, bound verbatim to the published source. */
 export interface JobCheckpointEvidence {
