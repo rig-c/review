@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.5.0
+
+A minor release. Comment acts on package publications now list the publication's sealed files. Commands, flags, URLs, `./job-host`, record schemas and publications keep their behavior.
+
+### Added
+
+* A `rig-review/act@10` comment act on a package publication (the `current` selector, rig, draft, post and parts) carries an optional `source.files`. It lists the `{path, sha256}` rows of the publication's sealed files, in seal order. Review's act writer fills it from the publication the send was matched and re-checked against, so a consumer can bind a comment to a sealed spec, such as the rig config, without re-deriving it. A seal that changed before the send still refuses with `JOB_ACT_SOURCE_STALE`. The decoder checks the row shape, unique paths, the order and the existing 4,096-row cap. It does not check the list against `sourceHash`. Record acts already carried `files` and are unchanged. Stored acts without the field decode unchanged, and the publication, its source binding and `sourceHash` do not change (#1394, #1395).
+
+### Compatibility
+
+* An act@10 decoder from Review 5.4.0 or earlier refuses a package act carrying `source.files` with `JOB_ACT_INVALID`. A consumer that reads act@10 through `parseCommentOnlyAct` must move to 5.5.0 before reading acts written by 5.5.0.
+
 ## 5.4.0
 
 A minor release. Publications record when they were committed, and on the parts view the Difference switch works without the original painting. Commands, flags, URLs, `./job-host`, record schemas and acts keep their behavior.
