@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.6.0
+
+A minor release. On a Create current-rig publication that declares its recorded frame clock, animate pins store the producer frame index beside the time. Commands, flags, URLs, `./job-host`, record schemas, acts and publications keep their behavior.
+
+### Added
+
+* A current-rig live manifest may declare the existing optional `frames` path, a `rigc-frames/1` record from the producer's recorded rig check. Review seals it with the other package files, so a change after publishing refuses a send with `JOB_ACT_SOURCE_STALE`. Review also exposes its per-animation clock, so an animate pin stores `frame: {index, basis: "producer"}` instead of the seconds-only fallback that showed "Frame unavailable". A time between frames takes the frame at or before it. A source without `frames` behaves exactly as before. Review needed no code change. This release documents and tests the path; Create writes the field in a later release (#1397, #1398).
+
+### Changed
+
+* The `@rig-c/parts` dev pin moves to 2.75.0.
+
 ## 5.5.0
 
 A minor release. Comment acts on package publications now list the publication's sealed files. Commands, flags, URLs, `./job-host`, record schemas and publications keep their behavior.
