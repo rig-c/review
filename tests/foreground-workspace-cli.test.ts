@@ -133,8 +133,12 @@ test('foreground owner awaits aggregate idle and last-socket shutdown', async ()
     expect(result.waitForExit).toBeDefined();
     const url = new URL(result.url); let exited = false;
     const closing = result.waitForExit!().then(() => {exited = true;});
-    socket = new WebSocket(url.origin.replace('http:', 'ws:') + '/workspace/live', {headers: {Origin: url.origin}} as unknown as string[]);
-    await new Promise<void>((resolve, reject) => {socket!.onmessage = () => resolve(); socket!.onerror = () => reject(new Error('foreground live socket'));});
+    socket = new WebSocket(url.origin.replace('http:', 'ws:') + '/workspace/live');
+    const greeting = await new Promise<string>((resolve, reject) => {
+      socket!.onmessage = event => resolve(event.data);
+      socket!.onerror = () => reject(new Error('foreground live socket'));
+    });
+    expect(greeting).toBe('live');
     await Bun.sleep(1100); expect(exited).toBe(false);
     socket.close(); await closing; expect(exited).toBe(true);
     expect(await Bun.file(join(f.state, 'owner-workspace/host.json')).exists()).toBe(false);

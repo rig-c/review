@@ -158,7 +158,6 @@ export async function startOpenWorkspace(options: OpenWorkspaceOptions) {
   async function route(request: Request, server: UpgradableServer): Promise<Response | undefined> {
     const url = new URL(request.url);
     if (url.origin !== record.origin) return refused('WORKSPACE_LOOPBACK_REQUIRED', 403);
-    const sentOrigin = request.headers.get('origin');
     const launch = sameSecret(request.headers.get('authorization'), 'Bearer ' + registrationCapability);
     const owner = sameSecret(request.headers.get('X-Review-Capability'), ownerCapability);
     if (url.pathname === '/workspace/api/status') {
@@ -179,7 +178,7 @@ export async function startOpenWorkspace(options: OpenWorkspaceOptions) {
       return json(list());
     }
     if (url.pathname === '/workspace/live') {
-      if (request.method !== 'GET' || url.search || sentOrigin !== record.origin) return refused('WORKSPACE_SAME_ORIGIN_REQUIRED', 403);
+      if (request.method !== 'GET' || url.search) return refused('WORKSPACE_REQUEST_INVALID', 403);
       if (live.connections >= WORKSPACE_SOCKET_LIMIT) return refused('WORKSPACE_BUSY', 503);
       return live.upgrade(request, server, securityHeaders);
     }
