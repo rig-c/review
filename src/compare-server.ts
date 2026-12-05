@@ -54,7 +54,7 @@ export interface CompareRequestContextOptions extends CompareServerOptions {
 }
 
 /** Comparison-scoped routes without a listener. An injected lifecycle belongs to its caller. */
-export async function createCompareRequestContext(p: ComparePackage, options: CompareRequestContextOptions = {}, allowAnyLiveOrigin = false) {
+export async function createCompareRequestContext(p: ComparePackage, options: CompareRequestContextOptions = {}) {
   const stageParts=stagePartsRoutes({a:p.a,b:p.b});
   const bundle=options.bundle??await buildWeb();
   const frames=referenceFrameIndex(p.referencePath,p.response.binding.reference.sha256,p.response.sourceHash);
@@ -86,7 +86,7 @@ export async function createCompareRequestContext(p: ComparePackage, options: Co
     const url=new URL(req.url),origin=`http://127.0.0.1:${port}`;
     if(url.origin!==origin)return json({error:'Loopback host required'},403);
     const refused=openNonceGate(req,options.open)??accessGate(req,options.capability,!!control);if(refused)return refused;
-    if(req.method==='GET'&&url.pathname===LIVE_PATH)return upgradeReviewLive(req,srv,live,origin,options,allowAnyLiveOrigin);
+    if(req.method==='GET'&&url.pathname===LIVE_PATH)return upgradeReviewLive(req,srv,live,options);
     live.onRequestStart(url.pathname);
     try {
     const stageResponse=await stageParts(req);if(stageResponse)return stageResponse;
@@ -142,8 +142,7 @@ export async function createCompareRequestContext(p: ComparePackage, options: Co
 
 export async function startCompareServer(p: ComparePackage, options: CompareServerOptions = {}) {
   let rawStop:((closeActiveConnections?:boolean)=>void)|null=null;
-  const allowAnyLiveOrigin=!(options.open||options.onClose||options.activity);
-  const context=await createCompareRequestContext(p,{...options,stopServer:()=>{rawStop?.(true);}},allowAnyLiveOrigin);
+  const context=await createCompareRequestContext(p,{...options,stopServer:()=>{rawStop?.(true);}});
   const server=bindLocalServer(options.port??4317,context.live,context.handle);
   rawStop=server.stop.bind(server);
   server.stop=((closeActiveConnections?:boolean)=>{context.stop();return rawStop!(closeActiveConnections);}) as typeof server.stop;

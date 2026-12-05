@@ -19,7 +19,7 @@ export function staleOpenStatus(identity:OpenIdentity, refusal?:{error:string;de
 }
 /** Header names shared by the worker, the managed front and the page. */
 export {capabilityHeader};
-export const openNonceHeader='X-Review-Open-Nonce';
+const openNonceHeader='X-Review-Open-Nonce';
 const openKeyHeader='X-Review-Open-Key';
 export const capabilityPattern=/^[a-f0-9]{64}$/;
 export function sameSecret(actual:string|null,expected:string):boolean{const a=Buffer.from(actual??''),b=Buffer.from(expected);return a.length===b.length&&timingSafeEqual(a,b);}

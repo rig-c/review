@@ -267,7 +267,7 @@ test('single and compare servers count live WebSocket connections, survive reloa
   expect(compareLines).toEqual(['review compare: exiting — last review window closed (0 live connections for 120ms).']);
 });
 
-test('direct live sockets accept any Origin only when closing has no persistence hook', async () => {
+test('direct live sockets accept any Origin and run close hooks after the last socket', async () => {
   const root = await makeTempRoot();
   const pkgA = join(root, 'a');
   const pkgB = join(root, 'b');
@@ -303,20 +303,18 @@ test('direct live sockets accept any Origin only when closing has no persistence
     expect((await server.live.exited)?.reason, name).toBe('last-window-closed');
 
     const marker = join(root, `closed-${name}.txt`);
-    const guarded = await start({ ...options, onClose: () => writeFile(marker, 'closed') });
-    activeServers.push(guarded);
-    const guardedUrl = `http://127.0.0.1:${guarded.port}${LIVE_PATH}`;
-    for (const origin of ['http://evil.test', null]) {
-      const headers = origin !== null ? { Origin: origin } : undefined;
-      const response = await fetch(guardedUrl, { headers });
-      expect(response.status, name).toBe(403);
-      expect(await response.json(), name).toEqual({ error: 'Same-origin Origin required' });
-      await expect(openLiveSocket(guardedUrl, origin)).rejects.toThrow();
-    }
-    expect(guarded.live.everConnected, name).toBe(false);
+    const withCloseHook = await start({ ...options, onClose: () => writeFile(marker, 'closed') });
+    activeServers.push(withCloseHook);
+    const hookUrl = `http://127.0.0.1:${withCloseHook.port}${LIVE_PATH}`;
+    const noOrigin = await openLiveSocket(hookUrl, null);
+    const foreignOrigin = await openLiveSocket(hookUrl, 'http://evil.test');
+    expect(noOrigin.firstMessage, name).toBe('live');
+    expect(foreignOrigin.firstMessage, name).toBe('live');
+    expect(withCloseHook.live.connections, name).toBe(2);
+    noOrigin.abort();
     expect(await Bun.file(marker).exists(), name).toBe(false);
-    (await openLiveSocket(guardedUrl)).abort();
-    expect((await guarded.live.exited)?.reason, name).toBe('last-window-closed');
+    foreignOrigin.abort();
+    expect((await withCloseHook.live.exited)?.reason, name).toBe('last-window-closed');
     expect(await readFile(marker, 'utf8'), name).toBe('closed');
   }
 });
@@ -770,8 +768,9 @@ test('historical feedback and session files survive exit byte-identically when t
   const before = await readFile(sessionFile(review, stateDir));
   const first = await openReview({ input: pkg, animation: 'inspect', direct: true, viewOnly: true }, { stateDir, graceMs: 100, idleMs: 5_000 });
   const firstOrigin = new URL(first.url).origin;
-  const tab = await openLiveSocket(firstOrigin + LIVE_PATH);
+  const tab = await openLiveSocket(firstOrigin + LIVE_PATH, null);
   expect(await (await fetch(firstOrigin + '/api/session')).json()).toEqual(savedPayload);
+  expect((await readdir(join(stateDir, 'open'))).filter(n => /^[a-f0-9]{64}\.json$/.test(n))).toHaveLength(1);
 
   // Close the only tab and wait for the worker to exit and clean up its open record
   tab.abort();
@@ -792,7 +791,7 @@ test('historical feedback and session files survive exit byte-identically when t
   const reopened = await openReview({ input: pkg, animation: 'inspect', direct: true, viewOnly: true }, { stateDir, graceMs: 100, idleMs: 5_000 });
   expect(reopened.reused).toBe(false);
   const secondOrigin = new URL(reopened.url).origin;
-  const tab2 = await openLiveSocket(secondOrigin + LIVE_PATH);
+  const tab2 = await openLiveSocket(secondOrigin + LIVE_PATH, 'http://evil.test');
   const restoredSession = await (await fetch(secondOrigin + '/api/session')).json();
   const bytesOnReopen = await Promise.all(sessionFiles.map(async f => ({ name: f, sha256: sha256(await readFile(join(stateDir, f))) })));
 
