@@ -52,6 +52,17 @@ export interface ReviewRequestContextOptions extends ReviewServerOptions {
   stopServer?: () => void | Promise<void>;
 }
 
+export function upgradeReviewLive(req: Request, srv: UpgradableServer, live: LiveLifecycle, origin: string,
+  {open, activity}: Pick<ReviewServerOptions, 'open' | 'activity'>, allowAnyLiveOrigin: boolean) {
+  if(!allowAnyLiveOrigin){
+    const sentOrigin=req.headers.get('origin');
+    const fromFront=sentOrigin===null&&open&&sameSecret(req.headers.get(openNonceHeader),open.nonce);
+    if(!fromFront&&sentOrigin!==origin)return json({error:'Same-origin Origin required'},403);
+  }
+  activity?.();
+  return live.upgrade(req,srv,headers,open?.key);
+}
+
 type ProducerTools = {
   rebuilds: ReturnType<typeof createRebuilds>;
   readings: ReturnType<typeof createReadings>;
@@ -139,7 +150,7 @@ export function dispatchProducer(
 }
 
 /** Package-scoped routes without a listener. An injected lifecycle belongs to its caller. */
-export async function createReviewRequestContext(p: ReviewPackage | null, options: ReviewRequestContextOptions = {}) {
+export async function createReviewRequestContext(p: ReviewPackage | null, options: ReviewRequestContextOptions = {}, allowAnyLiveOrigin = false) {
   const joined = options.joined;
   if(!p&&(!joined||!('interviewOnly' in joined)))throw new Error(interviewUnavailable);
   if (joined && !options.capability) throw new Error('Joined interview requires an instance capability');
@@ -181,11 +192,7 @@ export async function createReviewRequestContext(p: ReviewPackage | null, option
       const url=new URL(req.url);const origin=`http://127.0.0.1:${port}`;
       if(url.origin!==origin)return json({error:'Loopback host required'},403);
       const refused=openNonceGate(req,options.open)??accessGate(req,options.capability,!!services?.control);if(refused)return refused;
-      if(req.method==='GET'&&url.pathname===LIVE_PATH){
-        const fromFront=Boolean(options.open&&sameSecret(req.headers.get(openNonceHeader),options.open.nonce)&&req.headers.get('origin')===null);
-        if(!fromFront&&req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-        options.activity?.();return live.upgrade(req,srv,headers,options.open?.key);
-      }
+      if(req.method==='GET'&&url.pathname===LIVE_PATH)return upgradeReviewLive(req,srv,live,origin,options,allowAnyLiveOrigin);
       live.onRequestStart(url.pathname);
       try {
     const path = url.pathname;
@@ -203,7 +210,6 @@ export async function createReviewRequestContext(p: ReviewPackage | null, option
     }
     if(!p){
       await unchanged();
-      if(req.method!=='GET'&&req.method!=='HEAD'&&req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
       if((req.method==='GET'||req.method==='HEAD')&&path==='/api/review'){
         const source=joined as import('./joined-project.ts').JoinedInterview;
         return json({subject:'interview',project:{path:'project.json',sha256:source.opened.hash},
@@ -287,7 +293,9 @@ export async function createReviewRequestContext(p: ReviewPackage | null, option
 
 export async function startServer(p: ReviewPackage | null, options: ReviewServerOptions = {}) {
   let rawStop:((closeActiveConnections?:boolean)=>void)|null=null;
-  const context=await createReviewRequestContext(p,{...options,stopServer:()=>{rawStop?.(true);}});
+  // Open workers can remove their registry record when the last socket closes.
+  const allowAnyLiveOrigin=!(options.open||options.onClose||options.activity);
+  const context=await createReviewRequestContext(p,{...options,stopServer:()=>{rawStop?.(true);}},allowAnyLiveOrigin);
   const server=bindLocalServer(options.port??4317,context.live,context.handle);
   rawStop=server.stop.bind(server);
   server.stop=((closeActiveConnections?:boolean)=>{context.stop();return rawStop!(closeActiveConnections);}) as typeof server.stop;

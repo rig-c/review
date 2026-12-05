@@ -360,7 +360,7 @@ test('local producer wire contract on single, ordered A/B and mounted aliases', 
     const directB = scoped(directPair, 'direct-compare', 'b');
     const mountedB = scoped(mountedPair, 'mounted-compare', 'b');
     const withoutOrigin = {'X-Review-Capability': directB.capability, 'Content-Type': 'application/json'};
-    await wire.row(directB, 'origin-before-unknown', api(directB, 'rebuild/history'), 'POST', 403, error('Same-origin Origin required'), withoutOrigin, '{');
+    await wire.row(directB, 'unknown-without-origin', api(directB, 'rebuild/history'), 'POST', 404, notFound, withoutOrigin, '{');
     await wire.row(directB, 'unscoped', '/api/rebuild', 'POST', 405, wrongMethod, authorized(directB), '{');
     await wire.row(mountedB, 'no-origin-or-capability', api(mountedB, 'rebuild'), 'POST', 403, needsCapability);
     await wire.row(mountedB, 'unscoped', '/api/rebuild', 'POST', 404, noMountRoute, authorized(mountedB), '{');

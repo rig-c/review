@@ -265,7 +265,7 @@ async function stage(lane: Lane, mounted: boolean, kind: 'image' | 'page', bytes
       else await refusal(lane, 'foreign' + label, target, 404, unavailable, 'stage', {headers: foreign});
       await refusal(lane, 'query' + label, target + '?unused=1', 400, 'FRONT_QUERY_REFUSED', 'workspace');
     } else {
-      if (compare) await refusal(lane, 'write-origin' + label, target, 403, 'Same-origin Origin required', 'review',
+      if (compare) await refusal(lane, 'unknown-write' + label, target, 404, missing, 'review',
         {method: 'POST', headers: {...authorized(lane), ...foreign}, body: '{'});
       if (!suffix) await read(lane, 'foreign-query' + label, target + '?unused=1', {status: 200, policy: 'stage', body: get.bytes},
         {headers: {...foreign, Range: 'bytes=0-3'}});

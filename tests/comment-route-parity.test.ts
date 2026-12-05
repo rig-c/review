@@ -391,7 +391,7 @@ async function localLanes(rows: Row[], root: string) {
     await draftSend.exact('capability-before-draft', {origin: null, capability: null, body: '{'}, 403, err(capabilityRequired), 'capability');
     expect(await Bun.file(pkgFile(joined.p, state)).exists()).toBe(false);
     const noModelSend = wire(rows, modelFreeLane, 'POST', local);
-    await noModelSend.exact('origin-before-fallback', {origin: null, body: '{'}, 403, err(sameOrigin));
+    await noModelSend.exact('fallback-without-origin', {origin: null, body: '{'}, 404, err('Not found'));
     await noModelSend.exact('fallback', {body: '{'}, 404, err('Not found'));
     await joined.assertFixture();
   } finally {

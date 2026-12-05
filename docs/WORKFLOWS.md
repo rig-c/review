@@ -251,8 +251,9 @@ Leave existing workers and listeners under their current owner's control.
 
 Workspace descriptors, designations, startup requests and logs live under
 `<state>/owner-workspace/`, with private owner/launcher credentials and distinct
-target capabilities. State stays outside every input package. Loopback-only,
-same-origin bounded JSON mutations and contained package paths remain required.
+target capabilities. State stays outside every input package. The workspace
+listener is loopback-only. Registration and target writes require their
+respective capabilities, bounded JSON and contained package paths.
 Registration carries designated package inputs. Agents use supported commands
 and APIs and never construct internal Review state or human acts.
 

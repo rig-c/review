@@ -68,6 +68,11 @@ test('#817 HTTP owner refusals preserve response and report sanitized metadata',
         await shell.body?.cancel();
         await refused(fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', ...navigation}, body: text}),
             403, 'JOB_CAPABILITY_REQUIRED', 0);
+        const displayed = await fetch(url.replace('/ui/acts', '/ui/displayed'), {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}',
+        });
+        expect(displayed.status).toBe(403);
+        expect((await displayed.json()).error.code).toBe('JOB_CAPABILITY_REQUIRED');
         await refused(post(url + '?secret=' + f.credentials.ui, text), 405, 'JOB_REQUEST_INVALID', 0);
         await refused(post(url.replace(host.session.jobId, 'unknown-job'), text), 404, 'JOB_UNKNOWN', 0);
         await refused(post(url, text, {'X-Review-Capability': f.credentials.agent}), 403, 'JOB_CAPABILITY_REQUIRED', 0);
