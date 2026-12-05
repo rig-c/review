@@ -393,15 +393,11 @@ describe('disjoint job front', () => {
         expect((await h.front.fetch(h.request('unknown')))?.status).toBe(404);
         expect((await h.front.fetch(h.request('publications/%2f')))?.status).toBe(404);
     });
-    test('UI mutations require the exact Origin and preserve the raw Request', async () => {
+    test('UI mutations forward the raw Request to the authenticated port', async () => {
         const h = frontHarness();
         const body = JSON.stringify({ publicationId: 'publication-1', pageId: 'page' });
-        const wrong = await h.front.fetch(h.request('ui/displayed', { method: 'POST', body,
-            headers: { origin: 'http://attacker.example', 'content-type': 'application/json' } }));
-        expect(wrong?.status).toBe(403);
-        expect(h.fixture.acknowledgments).toHaveLength(0);
         const request = h.request('ui/displayed', { method: 'POST', body,
-            headers: { origin: 'http://127.0.0.1:4318', 'content-type': 'application/json', 'X-Review-Capability': 'ui-only' } });
+            headers: { origin: 'https://foreign.invalid', 'content-type': 'application/json', 'X-Review-Capability': 'ui-only' } });
         const response = await h.front.fetch(request);
         expect(response?.status).toBe(200);
         expect(h.fixture.acknowledgments[0]?.request).toBe(request);
@@ -786,9 +782,10 @@ describe('the real standing owner host', () => {
             subject: {kind: 'checkpoint', checkpointId: 'step-one'}})).json();
         expect(asked).toMatchObject({ok: false, error: {code: 'JOB_REQUEST_INVALID', message: 'Unknown job verb: ask'}});
         const body = {publicationId: publication.publicationId, pageId: 'real-page', sourceHash: publication.source.sourceHash};
-        expect((await f.ui('displayed', body, 'http://127.0.0.1:1')).status).toBe(403);
-        expect((await f.ui('displayed', body, f.host.origin, f.credentials.agent)).status).toBe(403);
-        const ack = await (await f.ui('displayed', body)).json();
+        const denied = await f.ui('displayed', body, f.host.origin, f.credentials.agent);
+        expect(denied.status).toBe(403);
+        expect((await denied.json()).error.code).toBe('JOB_CAPABILITY_REQUIRED');
+        const ack = await (await f.ui('displayed', body, 'http://127.0.0.1:1')).json();
         expect(ack.ok).toBe(true);
         const original = await jobInputHashes(f.input.root);
         const refusedCheckpointAct = await (await f.ui('acts', {...ack.value, askId: '00000000-0000-4000-8000-000000001229',
@@ -2097,7 +2094,7 @@ describe('C4 shared parts host', () => {
     });
 });
 
-test('C4 retained crop host enforces origin, capability, instance, current publication, source and body bounds', async () => {
+test('C4 retained crop host enforces capability, instance, current publication, source and body bounds', async () => {
     const fixture = await scriptedJobWindowFixture();
     try {
         const publication = await fixture.publish('parts');
@@ -2108,11 +2105,11 @@ test('C4 retained crop host enforces origin, capability, instance, current publi
             method: 'POST', headers: {'Content-Type': contentType,
                 ...(origin === null ? {} : {Origin: origin}), ...(token === null ? {} : {'X-Review-Capability': token})}, body,
         });
-        expect((await post('{}', null, capability)).status).toBe(403);
-        expect((await post('{}', 'http://attacker.example', capability)).status).toBe(403);
-        expect((await post('{}', fixture.host.origin, null)).status).toBe(403);
+        const denied = await post('{}', null, null);
+        expect(denied.status).toBe(403);
+        expect((await denied.json()).error.code).toBe('JOB_CAPABILITY_REQUIRED');
         expect((await post('{}', fixture.host.origin, fixture.host.session.hostCredentials().agent)).status).toBe(403);
-        const stale = await post(JSON.stringify({sourceHash: 'f'.repeat(64)}), fixture.host.origin, capability);
+        const stale = await post(JSON.stringify({sourceHash: 'f'.repeat(64)}), 'https://foreign.invalid', capability);
         expect(stale.status).toBe(409);
         expect((await stale.json()).error.code).toBe('JOB_ACT_SOURCE_STALE');
         expect((await post('{}', fixture.host.origin, capability, 'text/plain')).status).toBe(400);
