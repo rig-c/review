@@ -13,22 +13,29 @@ async function fixture(){
  let clock=0,changed=false;const sourceHash='a'.repeat(64),instanceKey='b'.repeat(64),token='agent-private-capability';
  const handle=createControlServer({identity:{token,instanceKey},sourceHash,mode:'single',now:()=>clock,unchanged:async()=>{if(changed)throw new Error('Review inputs changed');}});
  const server=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(req,server){return await handle(req,`http://127.0.0.1:${server.port}`)??new Response('not found',{status:404});}});servers.push(server);const origin=`http://127.0.0.1:${server.port}`;
- const call=(path:string,value?:unknown,bearer?:string,extra:Record<string,string>={})=>fetch(origin+path,{method:value===undefined?'GET':'POST',headers:{...(value===undefined?{}:{Origin:origin,'Content-Type':'application/json'}),...(bearer?{Authorization:'Bearer '+bearer}:{}),...extra},...(value===undefined?{}:{body:JSON.stringify(value)})});
+ const call=(path:string,value?:unknown,bearer?:string,extra:Record<string,string>={})=>fetch(origin+path,{method:value===undefined?'GET':'POST',headers:{...(value===undefined?{}:{'Content-Type':'application/json'}),...(bearer?{Authorization:'Bearer '+bearer}:{}),...extra},...(value===undefined?{}:{body:JSON.stringify(value)})});
  const register=async()=>{const r=await call('/api/control/register',{sourceHash,inspection:state()});expect(r.status).toBe(201);return await r.json() as {pageId:string;pageToken:string;revision:number};};
  const command=(pageId:string,requestId='request',expectedRevision=0):ControlRequest=>({schema:'rig-review-control-command/1',requestId,pageId,instanceKey,sourceHash,expectedRevision,command:{type:'theme',value:'light'}});
  return {origin,handle,call,register,command,sourceHash,instanceKey,token,advance:(n:number)=>{clock+=n;},change:()=>{changed=true;}};
 }
-test('localhost control requires separate capabilities, exact origin and bounded closed payloads',async()=>{
+test('localhost control requires separate capabilities and bounded closed payloads',async()=>{
  const f=await fixture();expect((await f.call('/api/control')).status).toBe(403);expect((await f.call('/api/control',undefined,'wrong')).status).toBe(403);
  const page=await f.register(),request=f.command(page.pageId);
- expect((await f.call('/api/control/commands',request)).status).toBe(403);expect((await f.call('/api/control/commands',request,f.token,{Origin:'https://other.example'})).status).toBe(403);
- expect((await f.call('/api/control/commands',request,page.pageToken)).status).toBe(403);expect((await f.call('/api/control/poll',{pageId:page.pageId,revision:0,inspection:state(),active:false},f.token)).status).toBe(403);
+ const missingAgent=await f.call('/api/control/commands',request);
+ expect(missingAgent.status).toBe(403);expect(await missingAgent.json()).toEqual({error:'CONTROL_CAPABILITY_REQUIRED'});
+ expect((await f.call('/api/control/commands',request,page.pageToken)).status).toBe(403);
+ const wrongPageToken=await f.call('/api/control/poll',{pageId:page.pageId,revision:0,inspection:state(),active:false},f.token);
+ expect(wrongPageToken.status).toBe(403);expect(await wrongPageToken.json()).toEqual({error:'CONTROL_PAGE_CAPABILITY_REQUIRED'});
+ expect((await f.call('/api/control/register',{sourceHash:'c'.repeat(64),inspection:state()})).status).toBe(409);
+ expect((await f.call('/api/control/register',{sourceHash:f.sourceHash,inspection:state()},undefined,{'Content-Type':'text/plain'})).status).toBe(400);
  expect((await f.call('/api/control/commands',{...request,command:{type:'eval',code:'x'}},f.token)).status).toBe(400);expect((await f.call('/api/control/commands',{...request,extra:'x'.repeat(17000)},f.token)).status).toBe(400);
  expect((await f.handle(new Request('http://other.example/api/control/config'),f.origin))?.status).toBe(403);
  const snapshot=await (await f.call('/api/control',undefined,f.token)).json();expect(JSON.stringify(snapshot)).not.toContain(f.token);expect(JSON.stringify(snapshot)).not.toContain(page.pageToken);expect(snapshot.pages).toHaveLength(1);
 });
 test('queued is not applied: actual acknowledged state and idempotency are separate',async()=>{
- const f=await fixture(),page=await f.register(),request=f.command(page.pageId),queued=await f.call('/api/control/commands',request,f.token);expect(queued.status).toBe(202);const receipt=await queued.json();expect(receipt.status).toBe('queued');expect(receipt.inspection).toBeNull();
+ const f=await fixture(),page=await f.register(),request=f.command(page.pageId);
+ const queued=await f.call('/api/control/commands',request,f.token,{Origin:'https://other.example','Sec-Fetch-Site':'cross-site'});
+ expect(queued.status).toBe(202);const receipt=await queued.json();expect(receipt.status).toBe('queued');expect(receipt.inspection).toBeNull();
  expect((await (await f.call('/api/control/commands',request,f.token)).json()).commandId).toBe(receipt.commandId);expect((await f.call('/api/control/commands',{...request,command:{type:'theme',value:'dark'}},f.token)).status).toBe(409);
  const delivered=await (await f.call('/api/control/poll',{pageId:page.pageId,revision:0,inspection:state(),active:true},page.pageToken)).json();expect(delivered.command.commandId).toBe(receipt.commandId);expect((await (await f.call('/api/control/receipts/'+receipt.commandId,undefined,f.token)).json()).status).toBe('dispatched');
  const applied={...state(),theme:'light'};expect((await f.call('/api/control/ack',{pageId:page.pageId,revision:1,inspection:applied,commandId:receipt.commandId,status:'applied'},page.pageToken)).status).toBe(200);

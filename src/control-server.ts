@@ -33,7 +33,6 @@ export function createControlServer(options:{identity:ControlIdentity;sourceHash
     if(!agent)return response({error:'CONTROL_CAPABILITY_REQUIRED'},403);const entry=entries.get(url.pathname.slice('/api/control/receipts/'.length));return entry?response(entry.receipt):response({error:'CONTROL_RECEIPT_NOT_FOUND'},404);
    }
    if(req.method!=='POST')return response({error:'CONTROL_METHOD_NOT_ALLOWED'},405);
-   if(req.headers.get('origin')!==origin||req.headers.get('sec-fetch-site')==='cross-site')return response({error:'CONTROL_SAME_ORIGIN_REQUIRED'},403);
    if(url.pathname==='/api/control/commands'){
     if(!agent)return response({error:'CONTROL_CAPABILITY_REQUIRED'},403);
     const input=parseControlRequest(await readControlBody(req));if(input.sourceHash!==options.sourceHash||input.instanceKey!==options.identity.instanceKey)return response({error:'CONTROL_STALE_BINDING'},409);
