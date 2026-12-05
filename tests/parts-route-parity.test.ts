@@ -27,6 +27,7 @@ const foreign = {Origin: 'https://foreign.invalid'};
 const partsPath = '/api/parts';
 const stagePath = '/api/stage-parts';
 const suffixes = ['', '/image/0', '/page/0'];
+const navigation = {headers: {'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document'}};
 const absent = '9'.repeat(80);
 const missing = 'Not found';
 const unavailable = 'PARTS_IMAGE_UNAVAILABLE';
@@ -259,7 +260,9 @@ async function stage(lane: Lane, mounted: boolean, kind: 'image' | 'page', bytes
     await refusal(lane, 'authorized-write' + label, target, mounted || compare ? 404 : 405,
       mounted ? absentRoute : compare ? missing : 'Method not allowed', fallback, {method: 'POST', headers: authorized(lane), body: '{'});
     if (mounted) {
-      await refusal(lane, 'foreign' + label, target, 403, 'WORKSPACE_SAME_ORIGIN_REQUIRED', 'workspace', {headers: foreign});
+      if (!suffix) await read(lane, 'foreign' + label, target, {status: 200, policy: 'stage', body: get.bytes}, {headers: foreign});
+      else if (suffix === media) await asset(lane, 'foreign' + label, suffix, 'stage', bytes, {headers: foreign});
+      else await refusal(lane, 'foreign' + label, target, 404, unavailable, 'stage', {headers: foreign});
       await refusal(lane, 'query' + label, target + '?unused=1', 400, 'FRONT_QUERY_REFUSED', 'workspace');
     } else {
       if (compare) await refusal(lane, 'write-origin' + label, target, 403, 'Same-origin Origin required', 'review',
@@ -270,7 +273,7 @@ async function stage(lane: Lane, mounted: boolean, kind: 'image' | 'page', bytes
       else await refusal(lane, 'foreign-query' + label, target + '?unused=1', 404, unavailable, 'stage', {headers: foreign});
     }
   }
-  if (mounted) await refusal(lane, 'cross-site', lane.base + media, 403, 'WORKSPACE_SAME_ORIGIN_REQUIRED', 'workspace', {headers: {'Sec-Fetch-Site': 'cross-site'}});
+  if (mounted) await asset(lane, 'cross-site', media, 'stage', bytes, navigation);
   else if (compare) await refusal(lane, 'put', lane.base + media, 405, 'Method not allowed', 'review', {method: 'PUT', headers: authorized(lane), body: '{'});
   await closed(lane, compare ? lane.base.replace(/stage-parts$/, 'parts') : partsPath, absentRoute, fallback, 'closed-alias');
   for (const suffix of ['/painting', '/difference/0', '/comment']) {
@@ -447,12 +450,14 @@ async function retainedParts(lane: Lane, sourceHash: string, image: Buffer, firs
   }
   for (const suffix of suffixes) {
     const target = lane.base + suffix, label = suffix || '/metadata';
-    await refusal(lane, 'foreign' + label, target, 403, 'JOB_SAME_ORIGIN_REQUIRED', 'job', {headers: foreign});
+    if (!suffix) await read(lane, 'foreign' + label, target, {status: 200, policy: 'job', body: get.bytes}, {headers: foreign});
+    else if (suffix === '/image/0') await asset(lane, 'foreign' + label, suffix, 'job', image, {headers: foreign});
+    else await refusal(lane, 'foreign' + label, target, 404, jobMissing, 'job', {headers: foreign});
     await refusal(lane, 'query' + label, target + '?unused=1', 400, jobInvalid, 'job');
     await refusal(lane, 'write/no-cap' + label, target, 405, jobInvalid, 'job', {method: 'POST', body: '{'});
     await refusal(lane, 'write/valid-cap' + label, target, 405, jobInvalid, 'job', {method: 'PUT', headers: authorized(lane), body: '{'});
   }
-  await refusal(lane, 'cross-site', lane.base + '/image/0', 403, 'JOB_SAME_ORIGIN_REQUIRED', 'job', {headers: {'Sec-Fetch-Site': 'cross-site'}});
+  await asset(lane, 'cross-site', '/image/0', 'job', image, navigation);
   await read(lane, 'metadata/same-origin-range', lane.base, {status: 200, policy: 'job', body: get.bytes},
     {headers: {Origin: lane.origin, Range: 'bytes=0-3'}});
   for (const suffix of ['/image/' + firstMissing, '/image/' + absent]) {

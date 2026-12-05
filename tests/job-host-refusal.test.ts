@@ -61,11 +61,13 @@ test('#817 HTTP owner refusals preserve response and report sanitized metadata',
     }
     try {
         const text = JSON.stringify(privateText);
-        await refused(post(url, text, {Origin: 'https://example.invalid'}), 403, 'JOB_SAME_ORIGIN_REQUIRED', 0);
-        await refused(post(url, text, {'Sec-Fetch-Site': 'cross-site'}), 403, 'JOB_SAME_ORIGIN_REQUIRED', 0);
-        const missingOrigin = {...headers} as Partial<typeof headers>;
-        delete missingOrigin.Origin;
-        await refused(fetch(url, {method: 'POST', headers: missingOrigin, body: text}), 403, 'JOB_SAME_ORIGIN_REQUIRED', 0);
+        const navigation = {'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document'};
+        const shell = await fetch(url.replace('/ui/acts', '/'), {headers: navigation});
+        expect(shell.status).toBe(200);
+        expect(shell.headers.get('content-type')).toContain('text/html');
+        await shell.body?.cancel();
+        await refused(fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', ...navigation}, body: text}),
+            403, 'JOB_CAPABILITY_REQUIRED', 0);
         await refused(post(url + '?secret=' + f.credentials.ui, text), 405, 'JOB_REQUEST_INVALID', 0);
         await refused(post(url.replace(host.session.jobId, 'unknown-job'), text), 404, 'JOB_UNKNOWN', 0);
         await refused(post(url, text, {'X-Review-Capability': f.credentials.agent}), 403, 'JOB_CAPABILITY_REQUIRED', 0);

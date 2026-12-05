@@ -365,23 +365,23 @@ test('semantic requests are closed, require explicit null fields and reserve dis
   }
 });
 
-test('agent, UI and consumer capabilities remain separate and browser mutations require exact Origin', async () => {
+test('agent, UI and consumer capabilities remain separate across request origins', async () => {
   const f = await fixture(), publication = await f.publish();
   const request = { ...f.base(), verb: 'next', after: null, waitMs: 0 };
   for (const token of [f.credentials.ui, f.session.writerGrant().fetchCapability, 'unrelated']) {
     expect((await (await f.call(request, token)).json()).error.code).toBe('JOB_CAPABILITY_REQUIRED');
   }
-  const invalidOrigin = new Request(f.origin + `/jobs/${f.session.jobId}/api`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://unrelated.invalid',
-      Authorization: 'Bearer ' + f.credentials.agent }, body: JSON.stringify(request),
+  const missingAgent = new Request(f.origin + `/jobs/${f.session.jobId}/api`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://unrelated.invalid' },
+    body: JSON.stringify(request),
   });
-  expect((await (await f.ports.handleJobApi(invalidOrigin)).json()).error.code).toBe('JOB_SAME_ORIGIN_REQUIRED');
+  expect((await (await f.ports.handleJobApi(missingAgent)).json()).error.code).toBe('JOB_CAPABILITY_REQUIRED');
   const fakeUI = await f.ports.commitUIAct(f.session.jobId, f.uiRequest({}, f.credentials.agent));
   expect(fakeUI.ok).toBe(false);
   if (!fakeUI.ok) expect(fakeUI.error.code).toBe('JOB_CAPABILITY_REQUIRED');
-  const crossOrigin = await f.ports.commitUIAct(f.session.jobId, f.uiRequest({}, f.credentials.ui, 'https://unrelated.invalid'));
+  const crossOrigin = await f.ports.commitUIAct(f.session.jobId, f.uiRequest({}, 'unrelated', 'https://unrelated.invalid'));
   expect(crossOrigin.ok).toBe(false);
-  if (!crossOrigin.ok) expect(crossOrigin.error.code).toBe('JOB_SAME_ORIGIN_REQUIRED');
+  if (!crossOrigin.ok) expect(crossOrigin.error.code).toBe('JOB_CAPABILITY_REQUIRED');
   expect((await f.ports.readPublication(f.session.jobId, publication.publicationId)).ok).toBe(true);
 });
 

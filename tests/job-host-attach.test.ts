@@ -600,7 +600,7 @@ test('probe failures and POST /jobs/<jobId>/host security boundaries refuse clea
   // Direct POST /jobs/<jobId>/host boundary checks.
   expect((await fetch(hostUrl, {
     method: 'POST',
-    headers: {'Content-Type': 'application/json', 'X-Review-Capability': uiCap},
+    headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({expected, observed: observed(expected)}),
   })).status).toBe(403);
   expect((await fetch(hostUrl, {
@@ -1426,10 +1426,13 @@ test('CP1 malformed origins, own accessors and HTTP gates refuse through normal 
     await expect(startJobHost(input)).rejects.toMatchObject({code: 'JOB_REQUEST_INVALID'}); expect(invoked).toBe(0);
   }
   const hostUrl = owner.origin + `/jobs/${expected.jobId}/host`, body = JSON.stringify({expected, observed: observed(expected)});
-  for (const headers of [
-    {'Content-Type': 'application/json', Origin: 'http://localhost', 'X-Review-Capability': owner.session.hostCredentials().ui},
-    {'Content-Type': 'application/json', Origin: owner.origin, 'Sec-Fetch-Site': 'cross-site', 'X-Review-Capability': owner.session.hostCredentials().ui},
-  ] as Record<string, string>[]) {const res = await originalFetch(hostUrl, {method: 'POST', headers, body}); expect(res.status).toBe(403); await res.body?.cancel();}
+  const denied = await originalFetch(hostUrl, {method: 'POST', headers: {'Content-Type': 'application/json'}, body});
+  expect(denied.status).toBe(403);
+  expect((await denied.json()).error.code).toBe('JOB_CAPABILITY_REQUIRED');
+  const attached = await originalFetch(hostUrl, {method: 'POST', headers: {'Content-Type': 'application/json',
+    Origin: 'http://localhost', 'Sec-Fetch-Site': 'cross-site', 'X-Review-Capability': owner.session.hostCredentials().ui}, body});
+  expect(attached.status).toBe(200);
+  await attached.body?.cancel();
   for (const content of ['text/plain', 'application/json; charset=utf-8']) {
     const res = await originalFetch(hostUrl, {method: 'POST', headers: {'Content-Type': content, Origin: owner.origin,
       'X-Review-Capability': owner.session.hostCredentials().ui}, body}); expect(res.status).toBe(400); await res.body?.cancel();

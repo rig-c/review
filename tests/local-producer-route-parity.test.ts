@@ -128,7 +128,7 @@ type Wire = ReturnType<typeof wireTable>;
 async function probe(wire: Wire, lane: Lane) {
   const {row} = wire;
   const mounted = !!lane.mount;
-  const wrongOrigin = error(mounted ? 'WORKSPACE_SAME_ORIGIN_REQUIRED' : 'Same-origin Origin required');
+  const wrongOrigin = error('Same-origin Origin required');
   const headers = authorized(lane);
   for (const [tool, limit, overLimit, badRequest, producerLine] of writes) {
     const path = api(lane, tool);
@@ -362,7 +362,7 @@ test('local producer wire contract on single, ordered A/B and mounted aliases', 
     const withoutOrigin = {'X-Review-Capability': directB.capability, 'Content-Type': 'application/json'};
     await wire.row(directB, 'origin-before-unknown', api(directB, 'rebuild/history'), 'POST', 403, error('Same-origin Origin required'), withoutOrigin, '{');
     await wire.row(directB, 'unscoped', '/api/rebuild', 'POST', 405, wrongMethod, authorized(directB), '{');
-    await wire.row(mountedB, 'no-origin-on-allowed', api(mountedB, 'rebuild'), 'POST', 403, error('WORKSPACE_SAME_ORIGIN_REQUIRED'));
+    await wire.row(mountedB, 'no-origin-or-capability', api(mountedB, 'rebuild'), 'POST', 403, needsCapability);
     await wire.row(mountedB, 'unscoped', '/api/rebuild', 'POST', 404, noMountRoute, authorized(mountedB), '{');
     await wire.row(mountedB, 'query', api(mountedB, 'requirements') + '?unused=1', 'GET', 400, error('FRONT_QUERY_REFUSED'));
     await wire.row(mountedB, 'other-target-capability', api(mountedB, 'rebuild'), 'POST', 403, needsCapability,
