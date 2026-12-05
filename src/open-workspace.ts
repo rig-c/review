@@ -158,10 +158,6 @@ export async function startOpenWorkspace(options: OpenWorkspaceOptions) {
   async function route(request: Request, server: UpgradableServer): Promise<Response | undefined> {
     const url = new URL(request.url);
     if (url.origin !== record.origin) return refused('WORKSPACE_LOOPBACK_REQUIRED', 403);
-    const sentOrigin = request.headers.get('origin');
-    if (request.headers.get('sec-fetch-site') === 'cross-site' || sentOrigin !== null && sentOrigin !== record.origin) {
-      return refused('WORKSPACE_SAME_ORIGIN_REQUIRED', 403);
-    }
     const launch = sameSecret(request.headers.get('authorization'), 'Bearer ' + registrationCapability);
     const owner = sameSecret(request.headers.get('X-Review-Capability'), ownerCapability);
     if (url.pathname === '/workspace/api/status') {
@@ -182,7 +178,7 @@ export async function startOpenWorkspace(options: OpenWorkspaceOptions) {
       return json(list());
     }
     if (url.pathname === '/workspace/live') {
-      if (request.method !== 'GET' || url.search || sentOrigin !== record.origin) return refused('WORKSPACE_SAME_ORIGIN_REQUIRED', 403);
+      if (request.method !== 'GET' || url.search) return refused('WORKSPACE_REQUEST_INVALID', 403);
       if (live.connections >= WORKSPACE_SOCKET_LIMIT) return refused('WORKSPACE_BUSY', 503);
       return live.upgrade(request, server, securityHeaders);
     }
@@ -214,7 +210,6 @@ export async function startOpenWorkspace(options: OpenWorkspaceOptions) {
     if (!frontRoute(target.view.mode, request.method, path) && !(agentControl && target.stored.controlToken)) return refused('WORKSPACE_ROUTE_REFUSED', 404);
     const landing = path === '/' || path === '/index.html';
     if (!landing && !!url.search) return refused('FRONT_QUERY_REFUSED', 400);
-    if (request.method !== 'GET' && request.method !== 'HEAD' && sentOrigin !== record.origin) return refused('WORKSPACE_SAME_ORIGIN_REQUIRED', 403);
     if (path === '/api/live' && live.connections >= WORKSPACE_SOCKET_LIMIT) return refused('WORKSPACE_BUSY', 503);
     if (activeStreams >= maximumUpstreamStreams) return refused('WORKSPACE_BUSY', 503);
     const producerRequest = request.method === 'POST' && /^\/api\/(?:compare\/[ab]\/)?(?:rebuild|density-strip|bones-check|requirements|environment-check|readings|strip)(?:\/|$)/.test(path);

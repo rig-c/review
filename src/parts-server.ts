@@ -62,7 +62,6 @@ export async function startPartsServer(pkg: PartsViewPackage, options: PartsServ
       const refused = accessGate(req, options.capability);
       if (refused) return refused;
       if (req.method === 'GET' && url.pathname === LIVE_PATH) {
-        if (req.headers.get('origin') !== origin) return json({ error: 'Same-origin Origin required' }, 403);
         return live.upgrade(req, srv, headers);
       }
       live.onRequestStart(url.pathname);

@@ -1,6 +1,6 @@
 import {stagePartsRoutes} from './stage-parts.ts';
 import {createControlServer,type ControlIdentity} from './control-server.ts';
-import {openGate,staleOpenStatus,accessGate,openNonceGate,openNonceHeader,sameSecret,stampOpen,type OpenIdentity} from './open-protocol.ts';
+import {openGate,staleOpenStatus,accessGate,openNonceGate,stampOpen,type OpenIdentity} from './open-protocol.ts';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +18,7 @@ import { createRequirementsCheck } from './requirements-run.ts';
 import { createEnvironmentCheck } from './environment-check.ts';
 import { createLiveLifecycle, LIVE_PATH, type LiveExitInfo, type LiveLifecycle, type UpgradableServer } from './live-lifecycle.ts';
 import { bodyJson, headers, json, matchReviewWrite } from './review-route-response.ts';
-import { bindLocalServer, dispatchProducer } from './server.ts';
+import { bindLocalServer, dispatchProducer, upgradeReviewLive } from './server.ts';
 
 function serveAsset(req:Request,path:string):Response{
   const file=Bun.file(path),size=file.size;const assetHeaders={...headers,'Content-Security-Policy':"default-src 'none'; script-src 'none'; sandbox",'Content-Type':file.type||'application/octet-stream','Accept-Ranges':'bytes'};
@@ -86,11 +86,7 @@ export async function createCompareRequestContext(p: ComparePackage, options: Co
     const url=new URL(req.url),origin=`http://127.0.0.1:${port}`;
     if(url.origin!==origin)return json({error:'Loopback host required'},403);
     const refused=openNonceGate(req,options.open)??accessGate(req,options.capability,!!control);if(refused)return refused;
-    if(req.method==='GET'&&url.pathname===LIVE_PATH){
-      const fromFront=Boolean(options.open&&sameSecret(req.headers.get(openNonceHeader),options.open.nonce)&&req.headers.get('origin')===null);
-      if(!fromFront&&req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-      options.activity?.();return live.upgrade(req,srv,headers,options.open?.key);
-    }
+    if(req.method==='GET'&&url.pathname===LIVE_PATH)return upgradeReviewLive(req,srv,live,options);
     live.onRequestStart(url.pathname);
     try {
     const stageResponse=await stageParts(req);if(stageResponse)return stageResponse;
@@ -110,10 +106,9 @@ export async function createCompareRequestContext(p: ComparePackage, options: Co
     const sideApi=/^\/api\/compare\/(a|b)(\/.+)$/.exec(url.pathname);
     if(sideApi){
       const side=sideApi[1] as 'a'|'b',sub=sideApi[2]!,tools=sideTools[side];
-      if(req.method==='POST'){
-        if(req.headers.get('origin')!==origin)return json({error:'Same-origin Origin required'},403);
-      }else if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Method not allowed'},405);
-      const producer=dispatchProducer(req,'/api'+sub,tools);
+      if(req.method!=='POST'&&req.method!=='GET'&&req.method!=='HEAD')return json({error:'Method not allowed'},405);
+      const producer=dispatchProducer(req,'/api'+sub,tools,()=>req.headers.get('origin')!==origin
+        ?json({error:'Same-origin Origin required'},403):undefined);
       return producer?await producer:json({error:'Not found'},404);
     }
     if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'Method not allowed'},405);

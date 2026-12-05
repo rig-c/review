@@ -2010,18 +2010,15 @@ export function createJobHostPorts(session: JobSession, origin: string): JobHost
     throw new JobError('JOB_LOOPBACK_REQUIRED');
   }
   const base = `/jobs/${session.jobId}`;
-  function gate(request: Request, path: string, ui: boolean): void {
+  function gate(request: Request, path: string): void {
     const url = new URL(request.url);
     if (url.origin !== origin) throw new JobError('JOB_LOOPBACK_REQUIRED');
     if (request.method !== 'POST' || url.pathname !== path || url.search || url.hash) throw new JobError('JOB_REQUEST_INVALID');
-    const sent = request.headers.get('origin');
-    if (request.headers.get('sec-fetch-site') === 'cross-site' ||
-        (ui ? sent !== origin : sent !== null && sent !== origin)) throw new JobError('JOB_SAME_ORIGIN_REQUIRED');
   }
   async function uiCall<Value>(job: string, request: Request, path: string, action: (body: unknown) => Promise<Value>, maximum = jobBodyLimit): Promise<JobResult<Value>> {
     try {
       if (job !== session.jobId) throw new JobError('JOB_UNKNOWN');
-      gate(request, path, true);
+      gate(request, path);
       session.authorize('ui', request.headers.get('X-Review-Capability'));
       return { ok: true, value: await action(await jobBody(request, maximum)) };
     } catch (error) {
@@ -2038,15 +2035,11 @@ export function createJobHostPorts(session: JobSession, origin: string): JobHost
         const cropUrl = new URL(request.url);
         const crop = new RegExp('^' + base + '/comment-crops/([a-f0-9]{64})\\.png$').exec(cropUrl.pathname);
         if (crop && request.method === 'GET' && cropUrl.origin === origin && !cropUrl.search && !cropUrl.hash) {
-          if (request.headers.get('sec-fetch-site') === 'cross-site' ||
-              request.headers.get('origin') !== null && request.headers.get('origin') !== origin) {
-            throw new JobError('JOB_SAME_ORIGIN_REQUIRED');
-          }
           session.authorize('ui-evidence', request.headers.get('X-Review-Capability'));
           return new Response(new Uint8Array(session.readCommentCrop(crop[1]!)),
             {headers: {...responseHeaders, 'Content-Type': 'image/png'}});
         }
-        gate(request, base + '/api', false);
+        gate(request, base + '/api');
         const body = await jobBody(request, jobBodyLimit, (value, size) => {
           if (size > jobProgressBodyLimit && (value as { verb?: unknown } | null)?.verb === 'progress') {
             throw new JobError('JOB_REQUEST_INVALID');

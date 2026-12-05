@@ -57,7 +57,10 @@ for (const unavailable of [false, true]) test(`#790 close then consume reaches t
     const url = access.route('comment-crops/' + crop.sha256 + '.png');
     expect(jobHash(Buffer.from(await (await front.fetch(new Request(url, {headers: access.headers()})))!.arrayBuffer()))).toBe(crop.sha256);
     expect((await front.fetch(new Request(url)))!.status).toBe(403);
-    expect((await front.fetch(new Request(url, {headers: {...Object.fromEntries(access.headers()), Origin: 'https://example.invalid'}})))!.status).toBe(403);
+    const foreignCrop = await front.fetch(new Request(url, {headers: {...Object.fromEntries(access.headers()),
+      Origin: 'https://example.invalid'}}));
+    expect(foreignCrop?.status).toBe(200);
+    expect(jobHash(Buffer.from(await foreignCrop!.arrayBuffer()))).toBe(crop.sha256);
     const revoked = await (await f.call({...f.base(), verb: 'fetch-act', actId: saved.value.actId}, grant)).json();
     expect(revoked.error.code).toBe('JOB_CLOSED');
     const mutation = await f.ports.commitUIAct(f.session.jobId, f.uiRequest(payload));
@@ -182,8 +185,10 @@ for (const count of [1, 3, 6, 12]) test(`#1350 candidate-labelled DPR 2 ${count}
     if (count === 12) {
       const url = access.route('comment-crops/' + crop.sha256 + '.png');
       expect((await front.fetch(new Request(url)))!.status).toBe(403);
-      expect((await front.fetch(new Request(url, {headers: {...Object.fromEntries(access.headers()),
-        Origin: 'https://example.invalid'}})))!.status).toBe(403);
+      const foreignCrop = await front.fetch(new Request(url, {headers: {...Object.fromEntries(access.headers()),
+        Origin: 'https://example.invalid'}}));
+      expect(foreignCrop?.status).toBe(200);
+      expect(jobHash(Buffer.from(await foreignCrop!.arrayBuffer()))).toBe(crop.sha256);
       const unknown = await front.fetch(new Request(access.route('comment-crops/' + '0'.repeat(64) + '.png'),
         {headers: access.headers()}));
       expect(unknown!.status).toBe(409);

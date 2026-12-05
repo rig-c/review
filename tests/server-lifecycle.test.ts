@@ -7,12 +7,16 @@ import { loadCompare } from '../src/compare.ts';
 import { startCompareServer } from '../src/compare-server.ts';
 import { createLiveLifecycle, DEFAULT_CLOSE_GRACE_MS, DEFAULT_UNOPENED_TIMEOUT_MS, LIVE_PATH } from '../src/live-lifecycle.ts';
 import { loadReview } from '../src/manifest.ts';
-import { loadOpenReview, openReview, running } from '../src/open.ts';
+import { loadOpenPackage, loadOpenReview, openReview, running } from '../src/open.ts';
+import { startPartsServer } from '../src/parts-server.ts';
+import { loadPartsView } from '../src/parts-view.ts';
 import { rebuildDir } from '../src/rebuild.ts';
-import { startServer } from '../src/server.ts';
+import { startServer, type ReviewServerOptions } from '../src/server.ts';
 import { LOCAL_COMMENTS_ROUTE } from '../src/local-comments.ts';
 import { freshSession, saveSession, sessionFile } from '../src/session.ts';
 import { connectLiveWindow } from '../web/live-connection.ts';
+import { interviewOpenFixture } from './helpers/interview-open-fixture.ts';
+import { writePartsPackage } from './helpers/parts-package.ts';
 
 const roots: string[] = [];
 const subprocs: Bun.Subprocess[] = [];
@@ -192,8 +196,8 @@ test('single and compare servers count live WebSocket connections, survive reloa
   activeServers.push(single);
   const singleOrigin = `http://127.0.0.1:${single.port}`;
 
-  // Non-upgrade same-origin GET is refused with 426; missing/foreign Origin is refused with 403
-  expect((await fetch(singleOrigin + LIVE_PATH)).status).toBe(403);
+  // Every plain HTTP request still needs a WebSocket upgrade.
+  expect((await fetch(singleOrigin + LIVE_PATH)).status).toBe(426);
   expect((await fetch(singleOrigin + LIVE_PATH, { headers: { Origin: singleOrigin } })).status).toBe(426);
 
   // Tab 1 opens
@@ -242,8 +246,14 @@ test('single and compare servers count live WebSocket connections, survive reloa
   activeServers.push(compare);
   const compareOrigin = `http://127.0.0.1:${compare.port}`;
 
-  expect((await fetch(compareOrigin + LIVE_PATH)).status).toBe(403);
+  expect((await fetch(compareOrigin + LIVE_PATH)).status).toBe(426);
   expect((await fetch(compareOrigin + LIVE_PATH, { headers: { Origin: compareOrigin } })).status).toBe(426);
+  const unknown = await fetch(compareOrigin + '/api/compare/b/rebuild/history', { method: 'POST' });
+  expect(unknown.status).toBe(404);
+  expect(await unknown.json()).toEqual({ error: 'Not found' });
+  const rebuild = await fetch(compareOrigin + '/api/compare/b/rebuild', { method: 'POST' });
+  expect(rebuild.status).toBe(403);
+  expect(await rebuild.json()).toEqual({ error: 'Same-origin Origin required' });
   const cTab1 = await openLiveSocket(compareOrigin + LIVE_PATH);
   const cTab2 = await openLiveSocket(compareOrigin + LIVE_PATH);
   expect(compare.live.connections).toBe(2);
@@ -257,67 +267,85 @@ test('single and compare servers count live WebSocket connections, survive reloa
   expect(compareLines).toEqual(['review compare: exiting — last review window closed (0 live connections for 120ms).']);
 });
 
-test('foreign and missing Origin headers are refused on both direct servers without raising connections, while same-origin connects', async () => {
+test('direct live sockets accept any Origin and run close hooks after the last socket', async () => {
   const root = await makeTempRoot();
   const pkgA = join(root, 'a');
   const pkgB = join(root, 'b');
+  const partsRoot = join(root, 'parts');
   const ref = join(root, 'ref.mov');
   await cp(join(import.meta.dir, 'fixtures/strip-probe'), pkgA, { recursive: true });
   await cp(pkgA, pkgB, { recursive: true });
   await cp(join(pkgA, 'reference.mov'), ref);
+  await writePartsPackage(partsRoot);
+  const single = await loadReview(pkgA);
+  const compare = await loadCompare({ a: pkgA, b: pkgB, reference: ref, animation: 'inspect' });
+  const parts = await loadPartsView(partsRoot);
+  const hosts = {
+    single: (options: ReviewServerOptions) => startServer(single, options),
+    compare: (options: ReviewServerOptions) => startCompareServer(compare, options),
+    parts: (options: ReviewServerOptions) => startPartsServer(parts, options),
+  };
+  for (const [name, start] of Object.entries(hosts)) {
+    const options = { port: 0, stateDir: join(root, `state-${name}`), graceMs: 100, log: () => {} };
+    const server = await start(options);
+    activeServers.push(server);
+    const url = `http://127.0.0.1:${server.port}${LIVE_PATH}`;
+    const openTabs = [];
+    for (const origin of ['http://evil.test', 'null', null]) {
+      const headers = origin !== null ? { Origin: origin } : undefined;
+      expect((await fetch(url, { headers })).status, name).toBe(426);
+      const socket = await openLiveSocket(url, origin);
+      expect(socket.firstMessage, name).toBe('live');
+      openTabs.push(socket);
+    }
+    expect(server.live.connections, name).toBe(3);
+    for (const tab of openTabs) tab.abort();
+    expect((await server.live.exited)?.reason, name).toBe('last-window-closed');
 
-  const single = await startServer(await loadReview(pkgA), {
-    port: 0,
-    stateDir: join(root, 'state-single'),
-    graceMs: 300,
-    unopenedTimeoutMs: 5_000,
-    log: () => {},
-  });
-  activeServers.push(single);
-  const singleOrigin = `http://127.0.0.1:${single.port}`;
-
-  const compare = await startCompareServer(
-    await loadCompare({ a: pkgA, b: pkgB, reference: ref, animation: 'inspect' }),
-    {
-      port: 0,
-      stateDir: join(root, 'state-compare'),
-      graceMs: 300,
-      unopenedTimeoutMs: 5_000,
-      log: () => {},
-    },
-  );
-  activeServers.push(compare);
-  const compareOrigin = `http://127.0.0.1:${compare.port}`;
-
-  // 1. Direct single server: foreign and missing Origin refused with 403 and 0 connections
-  for (const badOrigin of ['http://evil.test', `http://localhost:${single.port}`, 'null', null]) {
-    const httpRes = await fetch(singleOrigin + LIVE_PATH, {
-      headers: badOrigin !== null ? { Origin: badOrigin } : {},
-    });
-    expect(httpRes.status).toBe(403);
-    expect(await httpRes.json()).toEqual({ error: 'Same-origin Origin required' });
-    await expect(openLiveSocket(singleOrigin + LIVE_PATH, badOrigin)).rejects.toThrow();
-    expect(single.live.connections).toBe(0);
-    expect(single.live.everConnected).toBe(false);
+    const marker = join(root, `closed-${name}.txt`);
+    const withCloseHook = await start({ ...options, onClose: () => writeFile(marker, 'closed') });
+    activeServers.push(withCloseHook);
+    const hookUrl = `http://127.0.0.1:${withCloseHook.port}${LIVE_PATH}`;
+    const noOrigin = await openLiveSocket(hookUrl, null);
+    const foreignOrigin = await openLiveSocket(hookUrl, 'http://evil.test');
+    expect(noOrigin.firstMessage, name).toBe('live');
+    expect(foreignOrigin.firstMessage, name).toBe('live');
+    expect(withCloseHook.live.connections, name).toBe(2);
+    noOrigin.abort();
+    expect(await Bun.file(marker).exists(), name).toBe(false);
+    foreignOrigin.abort();
+    expect((await withCloseHook.live.exited)?.reason, name).toBe('last-window-closed');
+    expect(await readFile(marker, 'utf8'), name).toBe('closed');
   }
-  const sOk = await openLiveSocket(singleOrigin + LIVE_PATH, singleOrigin);
-  expect(single.live.connections).toBe(1);
-  sOk.abort();
+});
 
-  // 2. Direct compare server: foreign and missing Origin refused with 403 and 0 connections
-  for (const badOrigin of ['http://evil.test', `http://localhost:${compare.port}`, 'null', null]) {
-    const httpRes = await fetch(compareOrigin + LIVE_PATH, {
-      headers: badOrigin !== null ? { Origin: badOrigin } : {},
-    });
-    expect(httpRes.status).toBe(403);
-    expect(await httpRes.json()).toEqual({ error: 'Same-origin Origin required' });
-    await expect(openLiveSocket(compareOrigin + LIVE_PATH, badOrigin)).rejects.toThrow();
-    expect(compare.live.connections).toBe(0);
-    expect(compare.live.everConnected).toBe(false);
+test('direct read-only fallbacks ignore Origin but still enforce configured capability and loopback', async () => {
+  const fixture = await interviewOpenFixture();
+  try {
+    const opened = await loadOpenPackage(fixture.inputs);
+    if (opened.mode !== 'interview') throw new Error('Expected interview-only fixture');
+    const capability = 'a'.repeat(64);
+    const server = await startServer(null, { port: 0, joined: opened.joined, stateDir: fixture.stateDir, capability });
+    activeServers.push(server);
+    const origin = `http://127.0.0.1:${server.port}`;
+    const before = await readFile(join(fixture.root, 'project.json'));
+    const post = (path: string, headers: Record<string, string>) => fetch(origin + path, { method: 'POST', headers });
+    const authorized = { 'X-Review-Capability': capability };
+    expect((await post(LOCAL_COMMENTS_ROUTE, {})).status).toBe(403);
+    for (const route of [LOCAL_COMMENTS_ROUTE, '/api/rebuild']) {
+      const response = await post(route, { ...authorized, Origin: 'http://evil.test' });
+      expect(response.status).toBe(route === LOCAL_COMMENTS_ROUTE ? 404 : 409);
+      expect(await response.json()).toEqual({ error: route === LOCAL_COMMENTS_ROUTE ? 'Not found' : 'MODEL_UNAVAILABLE' });
+    }
+    expect((await post(LOCAL_COMMENTS_ROUTE, authorized)).status).toBe(404);
+    const alias = await post(LOCAL_COMMENTS_ROUTE, { ...authorized, Host: `localhost:${server.port}` });
+    expect(alias.status).toBe(403);
+    expect(await alias.json()).toEqual({ error: 'Loopback host required' });
+    expect(await readFile(join(fixture.root, 'project.json'))).toEqual(before);
+    expect(await readdir(join(fixture.root, 'picks'))).toEqual([]);
+  } finally {
+    await fixture.close();
   }
-  const cOk = await openLiveSocket(compareOrigin + LIVE_PATH, compareOrigin);
-  expect(compare.live.connections).toBe(1);
-  cOk.abort();
 });
 
 test('when a live WebSocket drops while the only window is still open, connectLiveWindow reconnects within graceMs and the server survives', async () => {
@@ -740,8 +768,9 @@ test('historical feedback and session files survive exit byte-identically when t
   const before = await readFile(sessionFile(review, stateDir));
   const first = await openReview({ input: pkg, animation: 'inspect', direct: true, viewOnly: true }, { stateDir, graceMs: 100, idleMs: 5_000 });
   const firstOrigin = new URL(first.url).origin;
-  const tab = await openLiveSocket(firstOrigin + LIVE_PATH);
+  const tab = await openLiveSocket(firstOrigin + LIVE_PATH, null);
   expect(await (await fetch(firstOrigin + '/api/session')).json()).toEqual(savedPayload);
+  expect((await readdir(join(stateDir, 'open'))).filter(n => /^[a-f0-9]{64}\.json$/.test(n))).toHaveLength(1);
 
   // Close the only tab and wait for the worker to exit and clean up its open record
   tab.abort();
@@ -762,7 +791,7 @@ test('historical feedback and session files survive exit byte-identically when t
   const reopened = await openReview({ input: pkg, animation: 'inspect', direct: true, viewOnly: true }, { stateDir, graceMs: 100, idleMs: 5_000 });
   expect(reopened.reused).toBe(false);
   const secondOrigin = new URL(reopened.url).origin;
-  const tab2 = await openLiveSocket(secondOrigin + LIVE_PATH);
+  const tab2 = await openLiveSocket(secondOrigin + LIVE_PATH, 'http://evil.test');
   const restoredSession = await (await fetch(secondOrigin + '/api/session')).json();
   const bytesOnReopen = await Promise.all(sessionFiles.map(async f => ({ name: f, sha256: sha256(await readFile(join(stateDir, f))) })));
 

@@ -119,6 +119,15 @@ test('owner landing accepts compatible roots and only the current unique incarna
   const host = await startOpenWorkspace({stateDir: f.stateDir, fingerprint: f.fingerprint, port: 0});
   try {
     const identity = host.record.incarnation;
+    const shell = await fetch(host.record.origin + '/', {
+      headers: {'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document'},
+    });
+    expect(shell.status).toBe(200);
+    expect(shell.headers.get('content-type')).toContain('text/html');
+    await shell.body?.cancel();
+    const write = await register(host, [], '');
+    expect(write.status).toBe(403);
+    expect(await write.json()).toEqual({error: 'WORKSPACE_CAPABILITY_REQUIRED'});
     for (const query of ['', '?lang=en', '?lang=ko', '?workspace=' + identity,
       '?workspace=' + identity + '&lang=en', '?lang=ko&workspace=' + identity,
       '?%77orkspace=' + identity + '&lang=%65n', '?workspace=' + identity + '&']) {

@@ -164,15 +164,14 @@ function wire(rows: Row[], lane: Lane, method: NonNullable<RequestCase['method']
 async function localGates(send: ReturnType<typeof wire>, mounted: boolean, capError: string, body: string, limit: number,
     wrongMethod: string, otherCapability: string) {
   const front = mounted ? 'workspace' : undefined;
-  const origin = mounted ? 'WORKSPACE_SAME_ORIGIN_REQUIRED' : sameOrigin;
   await send.exact('wrong-verb', {method: send.method === 'POST' ? 'PUT' : 'POST', origin: null, body: '{'},
     mounted || wrongMethod === 'Not found' ? 404 : 405, err(mounted ? workspaceDenied : wrongMethod), front);
-  await send.exact('absent-origin', {origin: null, body}, 403, err(origin), front);
-  await send.exact('wrong-origin', {origin: foreign, body}, 403, err(origin), front);
+  await send.exact('absent-origin', {origin: null, body}, 403, err(sameOrigin));
+  await send.exact('wrong-origin', {origin: foreign, body}, 403, err(sameOrigin));
   await send.exact('absent-capability', {capability: null, body}, 403, err(capabilityRequired), 'capability');
   await send.exact('wrong-capability', {capability: otherCapability, body}, 403, err(capabilityRequired), 'capability');
   await send.exact('origin-capability-precedence', {origin: null, capability: null, body: pad(body, limit + 1)},
-    403, err(mounted ? origin : capabilityRequired), mounted ? 'workspace' : 'capability');
+    403, err(capabilityRequired), 'capability');
   await send.exact('invalid-media', {media: 'text/plain', body: '{'}, 400, err('Expected application/json'));
   await send.exact('invalid-json', {body: '{'}, 400, err("JSON Parse error: Expected '}'"));
   await send.exact('cap-plus-one-declared', {body: pad(body, limit + 1)}, 400, err(capError));
@@ -392,7 +391,7 @@ async function localLanes(rows: Row[], root: string) {
     await draftSend.exact('capability-before-draft', {origin: null, capability: null, body: '{'}, 403, err(capabilityRequired), 'capability');
     expect(await Bun.file(pkgFile(joined.p, state)).exists()).toBe(false);
     const noModelSend = wire(rows, modelFreeLane, 'POST', local);
-    await noModelSend.exact('origin-before-fallback', {origin: null, body: '{'}, 403, err(sameOrigin));
+    await noModelSend.exact('fallback-without-origin', {origin: null, body: '{'}, 404, err('Not found'));
     await noModelSend.exact('fallback', {body: '{'}, 404, err('Not found'));
     await joined.assertFixture();
   } finally {
@@ -432,10 +431,8 @@ async function jobLane(rows: Row[], root: string) {
       await ref('wrong-job', {path: '/jobs/unknown-job/ui/acts', capability: null, body}, 404, 'JOB_UNKNOWN', 0);
       await ref('query-before-origin-capability', {path: jobPrefix + '/ui/acts?unused=1', origin: null, capability: null, body},
         405, 'JOB_REQUEST_INVALID', 0);
-      await ref('cross-site-before-query', {path: jobPrefix + '/ui/acts?unused=1', body, headers: {'Sec-Fetch-Site': 'cross-site'}},
-        403, 'JOB_SAME_ORIGIN_REQUIRED', 0);
-      await ref('absent-origin', {origin: null, body: ordinaryOverflow}, 403, 'JOB_SAME_ORIGIN_REQUIRED', 0);
-      await ref('wrong-origin', {origin: foreign, body: ordinaryOverflow}, 403, 'JOB_SAME_ORIGIN_REQUIRED', 0);
+      await ref('cross-site-invalid-query', {path: jobPrefix + '/ui/acts?unused=1', body, headers: {'Sec-Fetch-Site': 'cross-site'}},
+        405, 'JOB_REQUEST_INVALID', 0);
       await ref('absent-capability', {capability: null, body: ordinaryOverflow}, 403, 'JOB_CAPABILITY_REQUIRED', 0);
       await ref('agent-capability', {capability: f.credentials.agent, body: ordinaryOverflow}, 403, 'JOB_CAPABILITY_REQUIRED', 0);
       await ref('invalid-media', {media: 'text/plain', body}, 400, 'JOB_REQUEST_INVALID', 0);
@@ -534,10 +531,13 @@ async function jobLane(rows: Row[], root: string) {
       }
       await agentNeighbor('agent-neighbor', {path: jobPrefix + '/api', body: '{}'}, 400, 'JOB_REQUEST_INVALID', 'JOB_API_SCHEMA_MISMATCH');
       await ref('retained-crop-preparation', {path: jobPrefix + '/publications/' + publication.publicationId +
-        '/instances/' + publication.instanceKey + '/api/stage-parts/comment', origin: null, body: '{}'},
-      403, 'JOB_SAME_ORIGIN_REQUIRED', null);
+        '/instances/' + publication.instanceKey + '/api/stage-parts/comment', origin: null, capability: null, body: '{}'},
+      403, 'JOB_CAPABILITY_REQUIRED', null);
       await agentNeighbor('crop-read-neighbor', {method: 'GET', path: jobPrefix + '/comment-crops/' + staleHash + '.png'},
         409, 'JOB_ACT_UNKNOWN');
+      await agentNeighbor('crop-read-without-capability', {
+        method: 'GET', path: jobPrefix + '/comment-crops/' + staleHash + '.png', origin: null, capability: null,
+      }, 403, 'JOB_CAPABILITY_REQUIRED');
       await f.publish();
       await refuseAct('superseded-publication', {...ordinary, submissionId: 'old-publication'}, 'JOB_ACT_SOURCE_STALE');
       const closed = await f.call({...f.base(), verb: 'close', expectedGeneration: host.session.status().generation,

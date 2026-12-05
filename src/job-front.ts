@@ -110,7 +110,6 @@ const errorStatus: Partial<Record<JobErrorCode, number>> = {
     JOB_REQUEST_INVALID: 400,
     JOB_BODY_LIMIT: 413,
     JOB_LOOPBACK_REQUIRED: 403,
-    JOB_SAME_ORIGIN_REQUIRED: 403,
     JOB_CAPABILITY_REQUIRED: 403,
     JOB_AUTHORITY_REFUSED: 403,
     JOB_UNKNOWN: 404,
@@ -160,16 +159,10 @@ export function createJobFront(options: {
             return failure('JOB_REQUEST_INVALID', 404);
         const jobId = match[1]!;
         const route = match[2]!;
-        const sentOrigin = request.headers.get('origin');
-        if (request.headers.get('sec-fetch-site') === 'cross-site' || sentOrigin !== null && sentOrigin !== origin.origin) {
-            return reject('JOB_SAME_ORIGIN_REQUIRED', 403);
-        }
         const read = request.method === 'GET' || request.method === 'HEAD';
         if (route === 'api' || route === 'ui/displayed' || ownerAct) {
             if (request.method !== 'POST' || url.search)
                 return reject('JOB_REQUEST_INVALID', 405);
-            if (route !== 'api' && sentOrigin !== origin.origin)
-                return reject('JOB_SAME_ORIGIN_REQUIRED', 403);
             // Each method owns streaming size bounds and actual capability authentication.
             // A bearer agent request never gets reclassified as an authenticated UI act.
             if (route === 'api')
@@ -187,7 +180,6 @@ export function createJobFront(options: {
             /^publications\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/instances\/[a-f0-9]{64}\/api\/stage-parts\/comment$/.test(route);
         if (!read && !partsCrop)
             return failure('JOB_REQUEST_INVALID', 405);
-        if (partsCrop && sentOrigin !== origin.origin) return failure('JOB_SAME_ORIGIN_REQUIRED', 403);
         const liveness = await options.ports.jobLiveness(jobId);
         if (!liveness.ok)
             return result(liveness);
@@ -505,8 +497,6 @@ export function retainedPublicationRoutes(session: JobSession) {
                 if (interview) return await interviewImage(interview);
                 if (crop) {
                     if (!parts) return failure('JOB_SOURCE_UNRETAINABLE', 409);
-                    if (request.headers.get('origin') !== new URL(request.url).origin)
-                        return failure('JOB_SAME_ORIGIN_REQUIRED', 403);
                     const raw = await jobBody(request);
                     if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
                         (raw as {sourceHash?: unknown}).sourceHash !== retained.source.sourceHash)
@@ -1018,15 +1008,13 @@ export function createJobRequestContext(session: JobSession, startup: JobHostOpt
             try {
                 const url = new URL(request.url);
                 if (url.pathname === `/jobs/${session.jobId}/host`) {
-                    if (url.origin !== normalizedOrigin || url.search || request.headers.get('sec-fetch-site') === 'cross-site' ||
-                        request.headers.get('origin') !== null && request.headers.get('origin') !== normalizedOrigin) return failure('JOB_REQUEST_INVALID', 403);
+                    if (url.origin !== normalizedOrigin || url.search) return failure('JOB_REQUEST_INVALID', 403);
                     if (request.method === 'GET') {
                         try {session.authorize('ui', request.headers.get('X-Review-Capability'));}
                         catch {return failure('JOB_CAPABILITY_REQUIRED', 403);}
                         return Response.json(record, {headers});
                     }
                     if (request.method === 'POST') {
-                        if (request.headers.get('origin') !== normalizedOrigin) return failure('JOB_SAME_ORIGIN_REQUIRED', 403);
                         try {
                             if (request.headers.get('content-type') !== 'application/json') throw new JobError('JOB_REQUEST_INVALID');
                             const body = exactKeys(await jobBody(request, WORKSPACE_BODY_LIMIT), ['expected', 'observed']);
