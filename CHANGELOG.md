@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.7.0
+
+A minor release. A printed Review URL now opens however it is opened: typed, from a link on another site, through a browser extension, or on reload. The capabilities and tokens keep gating everything they gated before. Commands, flags, URLs, record schemas, publications and acts keep their behavior.
+
+### Changed
+
+* The job host, the `rig-review open` workspace host, the control server and every `/api/live` upgrade no longer refuse a request because of its `Origin` or `Sec-Fetch-Site`. Where a capability or token was already required, it is now the only gate. The listeners stay loopback-only, and no route sends `Access-Control-*` headers, so a page on another site still cannot read a response (#1403, #1404).
+* An `Origin` check stays only on a route with no token that writes or changes content on disk. Those routes are local comments, compare session changes, producer runs, strip export and the standalone Parts crop on the direct `rig-review` servers (#1403, #1404).
+* The `@rig-c/parts` dev pin moves to 2.79.0.
+
+### Removed
+
+* The refusal codes `JOB_SAME_ORIGIN_REQUIRED`, `WORKSPACE_SAME_ORIGIN_REQUIRED` and `CONTROL_SAME_ORIGIN_REQUIRED` are removed, with their catalog entries. When you move your Review pin to this release, update any consumer test that asserts one of them so it checks the route's new result (#1403, #1404).
+
 ## 5.6.0
 
 A minor release. A job host started by a generator can publish deterministically, and its publications say so. Live hosts, commands, flags, URLs, record schemas and acts keep their behavior.
