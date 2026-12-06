@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
-import {JOB_API_SCHEMA, JOB_COMMENT_ONLY_ACT_SCHEMA, type JobNextValue} from '../src/job-contract.ts';
+import {JOB_API_SCHEMA, JOB_COMMENT_ONLY_ACT_SCHEMA, type JobNextValue, type JobResult, type UISubmissionV3} from '../src/job-contract.ts';
 import {jobHash, parseCommentOnlyAct} from '../src/job-api.ts';
 import type {ControlNumericCamera} from '../src/control.ts';
 import type {LocalInspectionDraft} from '../web/inspection-persistence.ts';
@@ -29,6 +29,7 @@ const hintOff = Bun.argv.includes('--hint-off');
 // `--serve` starts the fixture host for a person's look, prints the owner URL and stays up until Ctrl-C.
 // With `--draft` it serves the #1017 draft-verdict fixture; without it, the #1018 rig fixture (add `--frames` for the frame record).
 const serve = Bun.argv.includes('--serve');
+const explicitRepublishCamera = Bun.argv.includes('--republish-camera');
 assert.ok(draft || !hintOff, '--hint-off requires --draft');
 const draftComment = '초안의 이 부분을 수정해 주세요.';
 const draftSelector = {kind: 'draft', id: 'chain'} as const;
@@ -36,6 +37,7 @@ const autoStill=Bun.argv.includes('--auto-still');
 // #1018: `--pin-comment` pins one rig comment in Playback before submission; `--frames` also declares the producer's
 // frame record (the real `rigc render --fps 12` record of the fixture's 1 s `still`, set renamed to the `idle` copy).
 const pinComment=Bun.argv.includes('--pin-comment'),declareFrames=Bun.argv.includes('--frames');
+assert.ok(!explicitRepublishCamera || !(serve || draft || pinComment || declareFrames || autoStill), '--republish-camera runs the standalone #1407 scenario');
 assert.ok(!serve || !pinComment, '--serve leaves the comment to the person');
 assert.ok(!draft || !pinComment, '--draft places its own comment; --pin-comment runs without it');
 const language = argument('--lang') ?? 'both';
@@ -53,8 +55,8 @@ const readyExpression = `!document.body.inert && !!document.querySelector('#stag
   !!document.querySelector('#view-coordinates')?.textContent &&
   !!JSON.parse(document.querySelector('#view-coordinates').textContent).cameras.rig`;
 
-async function run(lang: 'en' | 'ko') {
-  const out = join(output, lang);
+async function run(lang: 'en' | 'ko', republishCamera = false) {
+  const out = republishCamera && !explicitRepublishCamera ? join(output, 'republish-camera', lang) : join(output, lang);
   if (!serve) await mkdir(out, {recursive: true});
   const mark = walkCheckpoint(join(out, 'checkpoints.jsonl'));
   const observations: Record<string, unknown> = {language: lang, fixture: 'synthetic trusted-host job window, static idle'};
@@ -63,7 +65,10 @@ async function run(lang: 'en' | 'ko') {
   const profile = await mkdtemp(join(tmpdir(), 'review-709-browser-'));
   let page: InputCdpSession | undefined;
   let unexpectedDialog: string | undefined;
+  let allowDirtyReopen = false;
+  let acceptedDirtyReopen = false;
   let pageCommand: ((method: string, params?: Record<string, unknown>) => Promise<unknown>) | undefined;
+  const commentPosts = new Map<string, {body: string; status?: number; finished?: boolean}>();
   let loadEvents = 0;
   const documentLoads: {loaderId: string; frameId: string}[] = [];
   const record = async (key: string, value: unknown) => {
@@ -150,6 +155,15 @@ async function run(lang: 'en' | 'ko') {
     assert.equal(body.ok, true);
     return body.value as JobNextValue;
   }
+  const sendEnabled = `document.querySelector('#send-comments')?.disabled===false`;
+  async function addGeneralComment(text: string) {
+    await click(page!, '#stage-comment');
+    await click(page!, '[data-comment-general]');
+    await wait(`!!document.querySelector('.stage-comment-composer input')`, 'general-comment-composer');
+    await page!.evaluate(`(()=>{const form=document.querySelector('.stage-comment-composer');
+      form.querySelector('input').value=${JSON.stringify(text)};form.requestSubmit();})()`);
+    await wait(`!document.querySelector('.stage-comment-composer') && (${sendEnabled})`, 'general-comment-saved');
+  }
   try {
     // Modify only disposable synthetic input, before publication/freeze. The source fixture stays unchanged.
     if (draft) {
@@ -216,14 +230,196 @@ async function run(lang: 'en' | 'ko') {
         const frame = event.params?.frame as {id?: string; loaderId?: string; parentId?: string} | undefined;
         if (frame?.loaderId && frame.id && !frame.parentId) documentLoads.push({loaderId: frame.loaderId, frameId: frame.id});
       }
+      if (republishCamera && event.params?.requestId) {
+        const id = String(event.params.requestId);
+        if (event.method === 'Network.requestWillBeSent') {
+          const request = event.params.request as {method: string; url: string; postData?: string};
+          if (request.method === 'POST' && request.url === fixture.locator + '/ui/acts') {
+            commentPosts.set(id, {body: request.postData ?? ''});
+          }
+        }
+        const post = commentPosts.get(id);
+        if (post && event.method === 'Network.responseReceived') post.status = (event.params.response as {status: number}).status;
+        if (post && event.method === 'Network.loadingFinished') post.finished = true;
+      }
       if (event.method !== 'Page.javascriptDialogOpening') return;
+      if (allowDirtyReopen && !acceptedDirtyReopen && event.params?.type === 'beforeunload') {
+        acceptedDirtyReopen = true;
+        await send('Page.handleJavaScriptDialog', {accept: true});
+        return;
+      }
       unexpectedDialog = String(event.params?.type ?? 'dialog');
       // Dismiss rather than approve a departure. This is a test failure, including after view-only edits.
       await send('Page.handleJavaScriptDialog', {accept: false});
     }});
-    await page.setViewport(1440, 1000);
+    if (republishCamera) {
+      assert.ok(pageCommand, 'the browser exposes the page-scoped CDP sender');
+      await pageCommand('Network.enable', {maxPostDataSize: 4096});
+    }
+    await page.setViewport(1440, republishCamera ? 900 : 1000);
     if(autoStill&&pageCommand)await pageCommand('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:2,mobile:false});
     await page.goto(owner.href, lang);
+    if (republishCamera) {
+      assert.match(owner.hash, /^#cap=[a-f0-9]+$/);
+      const sourceExpression = `JSON.parse(document.getElementById('provenance-full')?.textContent || 'null')?.sourceHash`;
+      const noticeExpression = `document.querySelector('#review-message')`;
+      await wait(`(${readyExpression}) && (${sourceExpression})===${JSON.stringify(publication.source.sourceHash)}`, '1407-old-ready');
+      const viewport = await page.evaluate<{width: number; height: number}>('({width:innerWidth,height:innerHeight})');
+      assert.deepEqual(viewport, {width: 1440, height: 900});
+      await click(page, '#fit');
+      const oldFit = await settled('1407-old-fit');
+      const point = await page.evaluate<{x: number; y: number}>(`(()=>{
+        const rect=document.getElementById('rig-viewport').getBoundingClientRect();
+        return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};
+      })()`);
+      await page.mouse('mouseMoved', point.x, point.y);
+      for (let step = 0; step < 5; step++) await page.mouse('mouseWheel', point.x, point.y, -120);
+      await wait(`(${cameraExpression}).zoom>${oldFit.zoom * 1.2}`, '1407-wheel-zoom');
+      const saved = await settled('1407-wheel-camera');
+      await wait(`(${draftExpression}).some(({draft})=>draft.sourceHash===${JSON.stringify(publication.source.sourceHash)}&&
+        draft.reviewDirty===false&&JSON.stringify(draft.bookmark.view.cameras.rig)===${JSON.stringify(JSON.stringify(saved))})`, '1407-wheel-saved');
+      const oldDocument = documentLoads.at(-1);
+      assert.ok(oldDocument, 'the owner link loaded a top-level document');
+      await record('1407-before-republish', {viewport, point, saved, sourceHash: publication.source.sourceHash, document: oldDocument});
+
+      const oldComment = 'Unsent comment on the earlier rig';
+      const newComment = 'General comment on the replacement rig';
+      const commentRows = `[...document.querySelectorAll('#stage-comment-list .stage-comment-summary')].map(row=>row.textContent)`;
+      const oldSource = JSON.stringify(publication.source.sourceHash);
+      const oldDraftExpression = `Object.entries(localStorage).find(([key,value])=>key.startsWith('rig-review-verdict-comments/1:') &&
+        key.endsWith(':'+${oldSource}) && JSON.parse(value).comments.some(row=>row.summary===${JSON.stringify(oldComment)}))?.[1]`;
+      await addGeneralComment(oldComment);
+      await wait(`!!(${oldDraftExpression})`, '1407-old-comment-persisted');
+      const oldDraft = await page.evaluate<string>(oldDraftExpression);
+      const beforePublishCamera = await camera();
+      assert.equal((await next()).events.filter(event => event.type === 'act').length, 0, 'saving a draft does not submit');
+
+      // Scale the stage and drawn rig together. Fit on the new result needs a much smaller base scale.
+      const frameScale = 16;
+      const root = model.bones.find((bone: {name: string}) => bone.name === 'root');
+      assert.ok(root);
+      root.scaleX = root.scaleY = frameScale;
+      const {x, y, width, height} = model.stage;
+      model.stage = {x: x * frameScale, y: y * frameScale, width: width * frameScale, height: height * frameScale};
+      await writeFile(modelPath, JSON.stringify(model));
+      await writeFile(manifestPath, JSON.stringify({...manifest, title: 'Reframed rig #1407', revision: '2'}));
+      fixture.input.setContext({...fixture.input.getContext(), selector: {kind: 'rig', version: 2}});
+      const replacement = await fixture.publish();
+      assert.equal(replacement.previousPublicationId, publication.publicationId);
+      assert.notEqual(replacement.source.sourceHash, publication.source.sourceHash);
+      const newSource = JSON.stringify(replacement.source.sourceHash);
+      await record('1407-republished', {replacement, stage: model.stage});
+
+      // Capture the live transition before opening a new document, which can replay straight to the head.
+      const updated = catalog['job.updated'].replace('{0}', publication.label).replace('{1}', replacement.label);
+      await wait(`(${readyExpression}) && (((${sourceExpression})===${newSource} &&
+        document.getElementById('message')?.textContent.includes(${JSON.stringify(updated)})) ||
+        (${noticeExpression})?.classList.contains('error'))`, '1407-replacement-outcome');
+      const live = await page.evaluate<{sourceHash: string; notice: string; error: boolean}>(`({
+        sourceHash:(${sourceExpression}),notice:(${noticeExpression})?.textContent??'',
+        error:(${noticeExpression})?.classList.contains('error')??false,
+      })`);
+      const liveCamera = await camera();
+      const cameraRange = (['VIEW_CAMERA_RANGE: saved region cannot fit within zoom 0.25..8',
+        'VIEW_CAMERA_RANGE: derived camera exceeds numeric source-coordinate limits'] as const)
+        .some(key => live.notice.includes(catalog[key]));
+      await record('1407-live-outcome', {...live, cameraRange, camera: liveCamera, document: documentLoads.at(-1)});
+      await writeFile(join(out, '1407-live-outcome.png'), await page.screenshot());
+      assert.deepEqual(documentLoads.at(-1), oldDocument, 'the publication update ran in the original owner document');
+      if (cameraRange) {
+        assert.equal(live.sourceHash, publication.source.sourceHash, 'the camera refusal retained the displayed old rig');
+        sameCamera(liveCamera, beforePublishCamera, 'the refusal retained the old wheel camera');
+      }
+
+      // Probe stale display authority through the real host without submitting a review act.
+      const stale = await fixture.ui('displayed', {publicationId: publication.publicationId,
+        pageId: randomUUID(), sourceHash: publication.source.sourceHash});
+      const refusal = await stale.json();
+      await record('1407-stale-display', {status: stale.status, refusal});
+      assert.equal(stale.status, 409);
+      assert.equal(refusal.error.code, 'JOB_DISPLAY_MISMATCH');
+
+      const oldRetained = live.sourceHash === publication.source.sourceHash;
+      if (oldRetained) {
+        assert.equal(cameraRange, true, live.notice);
+        assert.ok((await page.evaluate<string[]>(commentRows)).some(row => row.includes(oldComment)));
+      } else {
+        assert.equal(live.sourceHash, replacement.source.sourceHash, live.notice);
+        assert.deepEqual(await page.evaluate<string[]>(commentRows), [], 'the old draft stays off the replacement screen');
+        assert.equal(await page.evaluate<boolean>(sendEnabled), false);
+        await click(page, '#fit');
+        const liveFit = await settled('1407-live-explicit-fit');
+        sameCamera(liveCamera, liveFit, 'live replacement falls back to the new Fit');
+        await addGeneralComment(newComment);
+      }
+      await click(page, '#send-comments');
+      await withDeadline('709.' + lang + '.1407-comment-http', 20_000, async signal => {
+        while (!signal.aborted) {
+          if ([...commentPosts.values()].some(post => post.finished)) return;
+          await Bun.sleep(25);
+        }
+        throw signal.reason;
+      });
+      assert.equal(commentPosts.size, 1, 'one real Send posted one act request');
+      const [requestId, post] = [...commentPosts.entries()][0]!;
+      const request = JSON.parse(post.body) as Extract<UISubmissionV3, {kind: 'comments'}>;
+      const response = await pageCommand!('Network.getResponseBody', {requestId}) as {body: string; base64Encoded: boolean};
+      const result = JSON.parse(response.base64Encoded ? Buffer.from(response.body, 'base64').toString('utf8') : response.body) as JobResult<unknown>;
+      const events = (await next()).events.filter(event => event.type === 'act');
+      await record('1407-live-send', {status: post.status, result, publicationId: request.publicationId,
+        comments: request.value.comments, actIds: events.map(event => event.act.actId)});
+      assert.deepEqual(documentLoads.at(-1), oldDocument, 'Send used the original owner document');
+      assert.equal(request.kind, 'comments');
+      assert.equal(request.publicationId, oldRetained ? publication.publicationId : replacement.publicationId);
+      assert.deepEqual(request.value.comments, [{text: oldRetained ? oldComment : newComment}]);
+      if (oldRetained) {
+        assert.equal(post.status, 409);
+        assert.ok(!result.ok);
+        assert.equal(result.error.code, 'JOB_ACT_SOURCE_STALE');
+        assert.equal(events.length, 0, 'the rejected Send did not create an act');
+        await wait(`(${sendEnabled}) && (${commentRows}).some(row=>row.includes(${JSON.stringify(oldComment)}))`, '1407-stale-draft-remains-sendable');
+        await click(page, '#fit');
+        const retainedFit = await settled('1407-old-fit-after-refusal');
+        assert.ok(Math.abs(retainedFit.zoom - oldFit.zoom) < 1e-7, 'Fit works on the retained rig');
+        assert.equal(await page.evaluate<string>(sourceExpression), publication.source.sourceHash);
+      } else {
+        assert.equal(post.status, 200);
+        assert.ok(result.ok);
+        assert.equal(events.length, 1);
+        const act = parseCommentOnlyAct(events[0]!.act);
+        assert.equal(act.actId, parseCommentOnlyAct(result.value).actId);
+        assert.equal(act.publicationId, replacement.publicationId);
+        assert.equal(act.source.sourceHash, replacement.source.sourceHash);
+        assert.deepEqual(act.value.comments, [{text: newComment}]);
+        await wait(`!(${sendEnabled}) && (${commentRows}).some(row=>row.includes(${JSON.stringify(newComment)})) &&
+          document.getElementById('dirty')?.classList.contains('dirty')===false`, '1407-new-comment-submitted-clean');
+      }
+      assert.equal(await page.evaluate<string>(oldDraftExpression), oldDraft, 'the original local comment draft is preserved');
+
+      allowDirtyReopen = oldRetained;
+      try { await freshWalkReopen(page, owner.href, lang, '1407.cap-reopen', 1, mark, mark); }
+      finally { allowDirtyReopen = false; }
+      await record('1407-cap-reopen', {acceptedDirtyReopen});
+      await wait(`(${readyExpression}) && (${sourceExpression})===${newSource}`, '1407-reopen-new-source');
+      const reopened = await settled('1407-reopened-camera');
+      await click(page, '#fit');
+      const newFit = await settled('1407-new-explicit-fit');
+      sameCamera(reopened, newFit, 'fresh #cap open shows the new rig at Fit');
+      const fitScale = newFit.viewport.width / newFit.visible.width / newFit.zoom;
+      const carriedZoom = Math.min(newFit.viewport.width / beforePublishCamera.visible.width,
+        newFit.viewport.height / beforePublishCamera.visible.height) / fitScale;
+      await record('1407-range-proof', {savedVisible: beforePublishCamera.visible, newFit, fitScale, carriedZoom});
+      assert.ok(carriedZoom > 8, 'the saved source region would need more than 8× on the new rig');
+      assert.deepEqual(await jobInputHashes(retained.snapshotRoot), retainedBefore);
+      assert.equal(await page.evaluate<string>(oldDraftExpression), oldDraft, 'reopening preserves the original source-bound draft');
+      assert.ok(!(await page.evaluate<string[]>(commentRows)).some(row => row.includes(oldComment)));
+      assert.equal(await page.evaluate<boolean>(sendEnabled), false, 'reopening does not make old or sent comments sendable');
+      assert.deepEqual((await next()).events.filter(event => event.type === 'act'), events, 'reopening does not create an act');
+      assert.equal(live.sourceHash, replacement.source.sourceHash, `#1407 live publish must display the new rig at Fit; observed ${live.notice}`);
+      assert.equal(live.error, false, live.notice);
+      await record('result', {status: 'PASS', sourceHash: replacement.source.sourceHash});
+      return;
+    }
     if (hintOff) {
       await wait(`document.body.dataset.ready === 'true' && document.querySelector('#parts-canvas')?.width > 0`,
         'hint-off-parts-ready');
@@ -362,11 +558,7 @@ async function run(lang: 'en' | 'ko') {
     }
     if (!draft && !pinComment) {
       assert.equal(await page.evaluate(`document.getElementById('send-comments').disabled`), true);
-      await click(page, '#stage-comment');
-      await click(page, '[data-comment-general]');
-      await wait(`!!document.querySelector('.stage-comment-composer input')`, 'general-comment-composer');
-      await page.evaluate(`(()=>{const form=document.querySelector('.stage-comment-composer');form.querySelector('input').value='Rig comment';form.requestSubmit();})()`);
-      await wait(`!document.querySelector('.stage-comment-composer')`, 'general-comment-saved');
+      await addGeneralComment('Rig comment');
     }
     await wait(`!document.querySelector('#send-comments').disabled`, 'comments-ready');
     await screen('comment-screen');
@@ -448,4 +640,6 @@ async function run(lang: 'en' | 'ko') {
 }
 
 const languages: ('en' | 'ko')[] = language === 'en' ? ['en'] : language === 'ko' ? ['ko'] : ['en', 'ko'];
-for (const lang of languages) await run(lang);
+for (const lang of languages) await run(lang, explicitRepublishCamera);
+if (!explicitRepublishCamera && language === 'both' && !serve && !draft && !pinComment && !declareFrames && !autoStill &&
+  !Bun.argv.includes('--assert-default240')) await run('en', true);
