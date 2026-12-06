@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.7.1
+
+A patch release. When a rig is rebuilt and republished into the same job host, the open job page now shows the new result even if its saved view cannot be applied. Commands, flags, URLs, record schemas, publications and acts keep their behavior.
+
+### Fixed
+
+* When a republished rig replaced the one on screen, the job page carried over the earlier saved camera region. If the new framing could not fit that region within zoom 0.25 to 8, the page kept the earlier rig with a `VIEW_CAMERA_RANGE` banner, and sending a comment was refused because the source was stale. The page now opens the new result at Fit in that case. A saved region that fits is still applied, and the stale-source refusal is unchanged (#1407, #1408).
+* The `@rig-c/parts` dev pin moves to 2.79.1.
+
 ## 5.7.0
 
 A minor release. A printed Review URL now opens however it is opened: typed, from a link on another site, through a browser extension, or on reload. The capabilities and tokens keep gating everything they gated before. Commands, flags, URLs, record schemas, publications and acts keep their behavior.
