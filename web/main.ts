@@ -1853,7 +1853,7 @@ async function restorePublicationNavigation():Promise<void> {
  const limit=inspectionTimeLimit(bookmark,info);
  if(bookmark.time!==null&&(bookmark.time<0||bookmark.time>limit&&limit>=0)){bookmark.time=0;missing=true;}
  if(bookmark.selection.person&&!info.people.includes(bookmark.selection.person)){bookmark.selection.person=null;missing=true;}
- await restoreInspection(bookmark,new AbortController().signal,true,true);
+ await restoreInspection(bookmark,new AbortController().signal,true,'fit-on-range');
  persistence?.save();
  navigationMissing=missing;if(missing)message(tr('job.incompatible'));
 }
@@ -2037,7 +2037,7 @@ function numericView():ControlView {
 function inspectionBinding():InspectionBinding{return {mode:'single',sourceHash:data?.sourceHash??host!.record!.sourceHash,rigs:[data?.reviewedSource.rig?.sha256??null]};}
 // Persist the displayed inspection clock; the runtime clock accumulates across idle loops for physics.
 function inspectionBookmark():InspectionBookmark {if(rigDifference)return structuredClone(rigDifference.bookmark);const turn=turnPad?.snapshot(),turnSelection=turn?{turn}:{};return {schema:'rig-review-inspection/1',binding:inspectionBinding(),animation:animation||null,time:heldSceneCamera()?.frame.authoredSeconds??time,theme:appearance?.get()??'system',layers:{images:layers.images,meshes:layers.mesh,bones:layers.bones},view:numericView(),selection:{...turnSelection,part:parts?.value()??null,view:view==='reference'&&previousBuildView?.active()?'rig':view,checkpoint:checkpoint?.id??null,reference:select('reference-select').value||null,person:selectedPerson||null,inspector:screenDom.querySelector<HTMLElement>('[data-mode][aria-pressed="true"]')?.dataset.mode??selectedInspector(screenDom)??'rig',partSet:select('part-set').disabled?null:select('part-set').value,axis:axisInspection?{id:select('axis-select').value,value:Number(input('axis-value').value)}:null}};}
-async function restoreInspection(bookmark:InspectionBookmark,signal:AbortSignal,preserveSeconds=false,keepCamera=true,feedback?:Feedback):Promise<void> {
+async function restoreInspection(bookmark:InspectionBookmark,signal:AbortSignal,preserveSeconds=false,keepCamera:boolean|'fit-on-range'=true,feedback?:Feedback):Promise<void> {
  const pictureHost=feedback&&(host?.checkpointPairs||host?.record);
  if(pictureHost){
   const picture=await prepareInspection(bookmark,signal,feedback);
@@ -2129,7 +2129,7 @@ async function restoreSealedPicture(bookmark:InspectionBookmark,picture:{path:st
   viewport.writeCamera('reference',{center:camera.center,zoom});viewport.activateCamera('reference');fitCamera();
  }
 }
-async function applyInspection(bookmark:InspectionBookmark,signal:AbortSignal,preserveSeconds=false,keepCamera=true):Promise<void> {
+async function applyInspection(bookmark:InspectionBookmark,signal:AbortSignal,preserveSeconds=false,keepCamera:boolean|'fit-on-range'=true):Promise<void> {
  viewport.state.cameraRestoring=true;try{
  const selection=bookmark.selection;
  turnPad?.restore(selection.turn);
@@ -2151,8 +2151,14 @@ async function applyInspection(bookmark:InspectionBookmark,signal:AbortSignal,pr
  // while restoration is held, before measuring/applying the saved pane camera.
  await settleAnimationFrames();if(signal.aborted)throw new Error('Inspection restore superseded');fitCamera();
  const camera=bookmark.view.cameras.rig,ref=bookmark.view.cameras.reference,rigViewport=el('rig-viewport'),referenceViewport=el('reference-viewport');
- const nextZoom=camera&&player&&rigViewport.clientWidth&&rigViewport.clientHeight?restoredZoom(camera,viewport.state.rigScale/viewport.state.zoom,rigViewport.clientWidth,rigViewport.clientHeight):camera?.zoom??null;
- const nextReferenceZoom=ref&&referenceSize&&referenceViewport.clientWidth&&referenceViewport.clientHeight?restoredZoom(ref,viewport.state.referenceScale/viewport.state.referenceZoom,referenceViewport.clientWidth,referenceViewport.clientHeight):ref?.zoom??null;
+ let nextZoom:number|null=null,nextReferenceZoom:number|null=null;
+ try{
+  nextZoom=camera&&player&&rigViewport.clientWidth&&rigViewport.clientHeight?restoredZoom(camera,viewport.state.rigScale/viewport.state.zoom,rigViewport.clientWidth,rigViewport.clientHeight):camera?.zoom??null;
+  nextReferenceZoom=ref&&referenceSize&&referenceViewport.clientWidth&&referenceViewport.clientHeight?restoredZoom(ref,viewport.state.referenceScale/viewport.state.referenceZoom,referenceViewport.clientWidth,referenceViewport.clientHeight):ref?.zoom??null;
+ }catch(error){
+  if(keepCamera!=='fit-on-range'||!(error instanceof Error)||!error.message.startsWith('VIEW_CAMERA_RANGE:'))throw error;
+  keepCamera=false;
+ }
  // A job rig subject opens at Fit (#709): the bookmark camera was saved at another window size, so opening requests the Fit instead.
  if(keepCamera){viewport.cancelFit();
  if(nextZoom!==null&&camera){viewport.state.zoom=nextZoom;viewport.state.cameraCenter={...camera.center};}
