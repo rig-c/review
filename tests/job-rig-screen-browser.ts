@@ -347,6 +347,9 @@ async function run(lang: 'en' | 'ko', republishCamera = false) {
         assert.equal(live.sourceHash, replacement.source.sourceHash, live.notice);
         assert.deepEqual(await page.evaluate<string[]>(commentRows), [], 'the old draft stays off the replacement screen');
         assert.equal(await page.evaluate<boolean>(sendEnabled), false);
+        await click(page, '#fit');
+        const liveFit = await settled('1407-live-explicit-fit');
+        sameCamera(liveCamera, liveFit, 'live replacement falls back to the new Fit');
         await addGeneralComment(newComment);
       }
       await click(page, '#send-comments');
@@ -414,7 +417,6 @@ async function run(lang: 'en' | 'ko', republishCamera = false) {
       assert.deepEqual((await next()).events.filter(event => event.type === 'act'), events, 'reopening does not create an act');
       assert.equal(live.sourceHash, replacement.source.sourceHash, `#1407 live publish must display the new rig at Fit; observed ${live.notice}`);
       assert.equal(live.error, false, live.notice);
-      sameCamera(liveCamera, newFit, 'live replacement falls back to the new Fit');
       await record('result', {status: 'PASS', sourceHash: replacement.source.sourceHash});
       return;
     }
