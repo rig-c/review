@@ -27,17 +27,12 @@ Review runs the installed producers and never installs them. Keep one folder tha
 ```sh
 mkdir "$BASE/review-producer" && cd "$BASE/review-producer"
 npm init -y
-npm i -D @rig-c/review@0.13.0 @rig-c/parts@1.78.0 @rig-c/core@2.81.0 @rig-c/pose@1.5.3
+npm i -D @rig-c/review @rig-c/parts@2.81.1 @rig-c/core@3.13.0 @rig-c/pose@1.7.0
 cd "$BASE"
 ```
 
-**Scoped compiler prerequisite (#221).** Published Review 0.13.0 still resolves
-only `rig-c`; the scoped-only bench above needs the fixed Review checkout
-containing #221, or a later release that includes it. Until that release, run
-`bun /absolute/path/to/review/src/cli.ts open …` from the bench in step 3 instead
-of `npx rig-review open …` (install that checkout's dependencies first). After
-release, replace the Review pin with that released version. The producer pins
-above were checked against npm on 2026-10-30; both parts and pose depend on
+The Review install is unpinned, so it takes the current release. The producer pins
+above were checked against npm on 2026-12-22; both parts and pose depend on
 `@rig-c/core`.
 
 Bump a version here when a card needs a newer producer. Review refuses an older one by name where a flag needs it, for example `MODELING_PRODUCER_TOO_OLD` for `check --environment`.
