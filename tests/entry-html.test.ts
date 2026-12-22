@@ -56,6 +56,11 @@ async function snapshot(response: Response) {
   return { status: response.status, headers, byteLength: bytes.byteLength, sha256: sha256(bytes) };
 }
 
+/** A HEAD response without the framing headers Bun adds itself; they differ between Bun versions, and no server here sets them. */
+function headSnapshot({ headers, ...rest }: Awaited<ReturnType<typeof snapshot>>) {
+  return { ...rest, headers: Object.fromEntries(Object.entries(headers).filter(([key]) => key !== 'content-length' && key !== 'connection')) };
+}
+
 test('#655 slice 1: single rig server serves pinned GET and HEAD HTML bytes and headers on / and /index.html', async () => {
   const work = await scratchRoot();
   const pkg = await loadReview('examples/demo/review.json');
@@ -75,16 +80,11 @@ test('#655 slice 1: single rig server serves pinned GET and HEAD HTML bytes and 
       byteLength: 291,
       sha256: UNMARKED_HTML_SHA256,
     };
-    const expectedHead = {
-      ...expectedGet,
-      headers: { ...expectedGet.headers, 'content-length': '0' },
-      byteLength: 0,
-      sha256: EMPTY_BODY_SHA256,
-    };
+    const expectedHead = headSnapshot({ ...expectedGet, byteLength: 0, sha256: EMPTY_BODY_SHA256 });
     expect(await snapshot(await fetch(origin + '/'))).toEqual(expectedGet);
     expect(await snapshot(await fetch(origin + '/index.html'))).toEqual(expectedGet);
-    expect(await snapshot(await fetch(origin + '/', { method: 'HEAD' }))).toEqual(expectedHead);
-    expect(await snapshot(await fetch(origin + '/index.html', { method: 'HEAD' }))).toEqual(expectedHead);
+    expect(headSnapshot(await snapshot(await fetch(origin + '/', { method: 'HEAD' })))).toEqual(expectedHead);
+    expect(headSnapshot(await snapshot(await fetch(origin + '/index.html', { method: 'HEAD' })))).toEqual(expectedHead);
   } finally {
     server.stop(true);
   }
@@ -109,12 +109,7 @@ test('#655 slice 1: Parts server serves pinned marked HTML on / and /index.html 
       byteLength: 318,
       sha256: PARTS_HTML_SHA256,
     };
-    const expectedHead = {
-      ...expectedGet,
-      headers: { ...expectedGet.headers, 'content-length': '0' },
-      byteLength: 0,
-      sha256: EMPTY_BODY_SHA256,
-    };
+    const expectedHead = headSnapshot({ ...expectedGet, byteLength: 0, sha256: EMPTY_BODY_SHA256 });
     const expectedRedirect = {
       status: 302,
       headers: {
@@ -129,10 +124,10 @@ test('#655 slice 1: Parts server serves pinned marked HTML on / and /index.html 
     };
     expect(await snapshot(await fetch(origin + '/'))).toEqual(expectedGet);
     expect(await snapshot(await fetch(origin + '/index.html'))).toEqual(expectedGet);
-    expect(await snapshot(await fetch(origin + '/', { method: 'HEAD' }))).toEqual(expectedHead);
-    expect(await snapshot(await fetch(origin + '/index.html', { method: 'HEAD' }))).toEqual(expectedHead);
+    expect(headSnapshot(await snapshot(await fetch(origin + '/', { method: 'HEAD' })))).toEqual(expectedHead);
+    expect(headSnapshot(await snapshot(await fetch(origin + '/index.html', { method: 'HEAD' })))).toEqual(expectedHead);
     expect(await snapshot(await fetch(origin + '/parts.html?lang=ko', { redirect: 'manual' }))).toEqual(expectedRedirect);
-    expect(await snapshot(await fetch(origin + '/parts.html?lang=ko', { method: 'HEAD', redirect: 'manual' }))).toEqual(expectedRedirect);
+    expect(headSnapshot(await snapshot(await fetch(origin + '/parts.html?lang=ko', { method: 'HEAD', redirect: 'manual' })))).toEqual(headSnapshot(expectedRedirect));
   } finally {
     await server.shutdown();
   }
@@ -156,12 +151,7 @@ test('#655 slice 1: job front serves pinned GET, HEAD and 304 HTML bytes and hea
       byteLength: 291,
       sha256: UNMARKED_HTML_SHA256,
     };
-    const expectedHead = {
-      ...expectedGet,
-      headers: { ...expectedGet.headers, 'content-length': '0' },
-      byteLength: 0,
-      sha256: EMPTY_BODY_SHA256,
-    };
+    const expectedHead = headSnapshot({ ...expectedGet, byteLength: 0, sha256: EMPTY_BODY_SHA256 });
     const expectedNotModified = {
       status: 304,
       headers: {
@@ -177,7 +167,7 @@ test('#655 slice 1: job front serves pinned GET, HEAD and 304 HTML bytes and hea
     };
     expect(await snapshot(await fetch(fixture.locator + '/'))).toEqual(expectedGet);
     expect(await snapshot(await fetch(fixture.locator + '/?lang=ko'))).toEqual(expectedGet);
-    expect(await snapshot(await fetch(fixture.locator + '/', { method: 'HEAD' }))).toEqual(expectedHead);
+    expect(headSnapshot(await snapshot(await fetch(fixture.locator + '/', { method: 'HEAD' })))).toEqual(expectedHead);
     expect(await snapshot(await fetch(fixture.locator + '/', { headers: { 'If-None-Match': etag } }))).toEqual(expectedNotModified);
   } finally {
     await fixture.close();
@@ -201,15 +191,10 @@ test('#655 slice 1: owner workspace serves pinned GET and HEAD HTML bytes and he
       byteLength: 322,
       sha256: WORKSPACE_HTML_SHA256,
     };
-    const expectedHead = {
-      ...expectedGet,
-      headers: { ...expectedGet.headers, 'content-length': '0' },
-      byteLength: 0,
-      sha256: EMPTY_BODY_SHA256,
-    };
+    const expectedHead = headSnapshot({ ...expectedGet, byteLength: 0, sha256: EMPTY_BODY_SHA256 });
     expect(await snapshot(await fetch(host.record.origin + '/'))).toEqual(expectedGet);
     expect(await snapshot(await fetch(host.record.origin + '/?lang=ko'))).toEqual(expectedGet);
-    expect(await snapshot(await fetch(host.record.origin + '/', { method: 'HEAD' }))).toEqual(expectedHead);
+    expect(headSnapshot(await snapshot(await fetch(host.record.origin + '/', { method: 'HEAD' })))).toEqual(expectedHead);
     const mainJs = await fetch(host.record.origin + '/main.js');
     expect(mainJs.status).toBe(200);
     expect(mainJs.headers.get('content-type')).toBe('text/javascript');

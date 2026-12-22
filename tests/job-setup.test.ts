@@ -2,7 +2,7 @@ import {drawPlayer,takeSample} from '../web/scene-plates.ts';
 import type {DirectionInspection} from '../src/direction-inspection.ts';
 import {expect,test} from 'bun:test';
 import {readFileSync} from 'node:fs';
-import {RigPlayer} from '@rig-c/play';
+import {RigPlayer,type PosedFrame} from '@rig-c/play';
 import {applyDomI18n,setLanguagePreference,setSourceText} from '../web/i18n.ts';
 import {PartInspection,partCatalog} from '../web/part-selection.ts';
 import {loadSetupAssets,setupRoot} from './helpers/setup-mesh.ts';
@@ -13,6 +13,12 @@ const lifecycle=fragment('function createInspectionPlayer(', 'async function ini
 const controls=fragment('function candidateTake(', 'function stopAudio()');
 const idle=fragment('function canRepeatIdle(', 'async function playPreview(');
 const setup=fragment(" else if(player){sceneCameraTrack=null;restartSetupPlayer(true);",' if(selection.axis)');
+
+/** The player's `generation` is non-enumerable and the inspection copy's is not, so read it by name on both sides. */
+function expectSameFrame(actual:PosedFrame|undefined,expected:PosedFrame){
+ expect(expected.generation).toBeNumber();
+ expect({...actual,generation:actual?.generation}).toEqual({...expected,generation:expected.generation});
+}
 
 /** Execute the shared screen's actual transport over the published player and native canvas. */
 async function screen(visible=true,direction?:DirectionInspection){
@@ -39,7 +45,7 @@ async function screen(visible=true,direction?:DirectionInspection){
 }
 
 test('#557 shared Setup holds a public null-animation pose before inspection',async()=>{
- const h=await screen();try{expect(h.player.current).toBeNull();expect(h.player.entry(0)?.animation).toBeNull();expect(h.parts.frame('single')).toEqual(h.player.posedFrame());expect(h.player.posedFrame().order.length).toBeGreaterThan(0);}finally{h.close();}
+ const h=await screen();try{expect(h.player.current).toBeNull();expect(h.player.entry(0)?.animation).toBeNull();expectSameFrame(h.parts.frame('single'),h.player.posedFrame());expect(h.player.posedFrame().order.length).toBeGreaterThan(0);}finally{h.close();}
 });
 test('#796 setup → animation → Setup → animation retains source, camera and selection with the correct public pose/time',async()=>{
  const h=await screen();try{
@@ -48,7 +54,7 @@ test('#796 setup → animation → Setup → animation retains source, camera an
    h.at(animation,time);const identity=h.scope.player;expect(h.scope.source).toBe(source);expect(h.camera).toEqual(camera);
    expect(identity.current).toBe(animation||null);expect(identity.entry(0)?.animationTime??0).toBe(time);
    expect(h.scope.time).toBe(time);expect(h.clock.value).toBe(String(time));
-   expect(h.parts.frame('single')).toEqual(identity.posedFrame());expect(h.parts.value()).toEqual(selection);
+   expectSameFrame(h.parts.frame('single'),identity.posedFrame());expect(h.parts.value()).toEqual(selection);
   }
  }finally{h.close();}
 });
@@ -73,7 +79,7 @@ test('#796 context and solo preserve the public whole pose and the selected insp
  }finally{h.close();}
 });
 test('#557 shared Setup clears the animated pose on the same public player',async()=>{
- const h=await screen();try{h.at('inspect',.375);const animated=structuredClone(h.player.posedFrame());h.at('',0);expect(h.player.current).toBeNull();expect(h.player.time).toBe(0);expect(h.player.posedFrame()).not.toEqual(animated);expect(h.parts.frame('single')).toEqual(h.player.posedFrame());}finally{h.close();}
+ const h=await screen();try{h.at('inspect',.375);const animated=structuredClone(h.player.posedFrame());h.at('',0);expect(h.player.current).toBeNull();expect(h.player.time).toBe(0);expect(h.player.posedFrame()).not.toEqual(animated);expectSameFrame(h.parts.frame('single'),h.player.posedFrame());}finally{h.close();}
 });
 test('#796 Repeat-end UI endpoint, public wrapped frame agree by loop phase; Setup keeps reference-only seconds',async()=>{
  const h=await screen();try{
@@ -81,12 +87,12 @@ test('#796 Repeat-end UI endpoint, public wrapped frame agree by loop phase; Set
    expect(h.clock.value).toBe('1');expect(h.scope.time).toBe(1);expect(h.player.current).toBe('inspect');expect(actual).toBeCloseTo(repeat?0:1,12);
    expect(repeat?h.scope.time%h.scope.duration:h.scope.time).toBeCloseTo(actual,12);
   }
-  h.at('',1.25);expect(h.scope.time).toBe(1.25);expect(h.clock.value).toBe('1.25');expect(h.player.current).toBeNull();expect(h.player.time).toBe(0);expect(h.parts.frame('single')).toEqual(h.player.posedFrame());
+  h.at('',1.25);expect(h.scope.time).toBe(1.25);expect(h.clock.value).toBe('1.25');expect(h.player.current).toBeNull();expect(h.player.time).toBe(0);expectSameFrame(h.parts.frame('single'),h.player.posedFrame());
  }finally{h.close();}
 });
 
 test('#796 restored Setup retains numeric reference seconds without seeking a cleared rig track',async()=>{
- const h=await screen();try{await h.restoreTime(1.25);expect(h.scope.time).toBe(1.25);expect(h.clock.value).toBe('1.25');expect(h.player.current).toBeNull();expect(h.player.time).toBe(0);expect(h.parts.frame('single')).toEqual(h.player.posedFrame());h.at('inspect',.375);expect(h.player.entry(0)!.animationTime).toBe(.375);}finally{h.close();}
+ const h=await screen();try{await h.restoreTime(1.25);expect(h.scope.time).toBe(1.25);expect(h.clock.value).toBe('1.25');expect(h.player.current).toBeNull();expect(h.player.time).toBe(0);expectSameFrame(h.parts.frame('single'),h.player.posedFrame());h.at('inspect',.375);expect(h.player.entry(0)!.animationTime).toBe(.375);}finally{h.close();}
 });
 
 

@@ -136,7 +136,8 @@ async function metadata(lane: Lane, policy: Policy, expected: Partial<Metadata>,
   const get = await read(lane, 'metadata/get', lane.base, {status: 200, policy}, request);
   const data = JSON.parse(get.bytes.toString('utf8')) as Metadata;
   expect(data, lane.label).toMatchObject({schema: 'rig-review-parts-view/1', verdict: null, verdictStale: null, ...expected});
-  await read(lane, 'metadata/head', lane.base, {status: 200, policy, body: '', length: policy === 'job' ? '0' : numberHeader(get.bytes)}, {...request, method: 'HEAD'});
+  // The job route sets no HEAD content-length; whether one appears is up to the Bun version.
+  await read(lane, 'metadata/head', lane.base, {status: 200, policy, body: '', ...(policy === 'job' ? {} : {length: numberHeader(get.bytes)})}, {...request, method: 'HEAD'});
   return {get, data};
 }
 
