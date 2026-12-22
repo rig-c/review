@@ -18,14 +18,14 @@ test('#221: published package guidance distinguishes canonical, convenience and 
   for (const text of [panels, contract]) { expect(text).toContain(COMPILER_PACKAGE); expect(text).toContain('legacy `rig-c` only when'); }
 });
 
-test('#221: the guide pins scoped producers and names the released Review limitation', () => {
+test('#221: the guide pins scoped producers and installs the released Review', () => {
   const guide = read('docs/LIVE_FIXTURE.md');
   const line = guide.split('\n').find(line => line.startsWith('npm i -D '))!;
   expect(line).toContain('@rig-c/core@'); expect(line).not.toMatch(/(?:^| )rig-c@/);
   const parts = /@rig-c\/parts@([\d.]+)/.exec(line)![1]!;
   expect(versionAtLeast(parts, REMESH_DELTA_SINCE)).toBe(true);
-  expect(guide).toContain('Published Review 0.13.0 still resolves');
-  expect(guide).toContain('bun /absolute/path/to/review/src/cli.ts open');
+  expect(line).toMatch(/ @rig-c\/review(?: |$)/);
+  expect(guide).not.toContain('/absolute/path/to/review');
   expect(guide).toContain('have not been re-measured for the current producer pins');
 });
 
