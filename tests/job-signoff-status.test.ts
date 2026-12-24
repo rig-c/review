@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test';
 import {readFileSync} from 'node:fs';
-import ts from 'typescript';
+import ts from 'typescript-api';
 import { JOB_API_SCHEMA, JOB_COMMENT_ONLY_ACT_SCHEMA, JOB_RECORD_ACT_SCHEMA, type ActV3, type EventV3, type JobResult, type UISubmissionV3 } from '../src/job-contract.ts';
 import {createJobHostPorts} from '../src/job-api.ts';
 import {createJobFront, jobWindowResources, retainedPublicationRoutes} from '../src/job-front.ts';
@@ -54,7 +54,7 @@ type ScreenReadback = {
   statusKind: string;
   form: boolean;
   formStatus: string;
-  submitDisabled: boolean;
+  submitDisabled: HTMLElement['hidden'];
   actions: {id: string; disabled: boolean; opacityOverride: boolean}[];
 };
 

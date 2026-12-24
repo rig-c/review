@@ -467,7 +467,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
  const revealLatest=()=>{
   if(inline&&list.closest('.workspace-review-panel'))list.lastElementChild?.scrollIntoView({block:'nearest',behavior:'instant'});
  };
- const setOpen=(value:boolean)=>{
+ const setOpen=(value:HTMLElement['hidden'])=>{
   if(!value){cancel();list.hidden=!inline;toggle.setAttribute('aria-expanded',String(inline));setCapture(false);return;}
   if(host.busy?.()){(host.busyError??host.error)(t('COMMENT_BUSY: close the active editor or wait for the inspection to settle'));return;}
   if(host.shortcutBlocked?.()){host.error(t('COMMENT_BUSY: close the active editor or wait for the inspection to settle'));return;}

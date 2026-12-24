@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import ts from 'typescript-api';
 
 /** Read one named production declaration without evaluating its adjacent bindings. */
 export function sourceFunction(source:string,name:string):string {

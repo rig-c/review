@@ -14,12 +14,12 @@ interface DrawerReadback {
   drawerOpen: boolean;
   openDrawerIds: string[];
   bodyParentId: string | null;
-  separatorHidden: boolean;
+  separatorHidden: HTMLElement['hidden'];
   inspectorCollapsed: string | null;
   headingHeight: number;
   modePressed: string | null;
-  playbackHidden: boolean;
-  rigHidden: boolean;
+  playbackHidden: HTMLElement['hidden'];
+  rigHidden: HTMLElement['hidden'];
   selectedBlockTab: string | null;
   playbackVisibleInDrawer: boolean;
   stageHitId: string | null;
