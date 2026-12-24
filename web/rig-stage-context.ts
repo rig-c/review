@@ -37,7 +37,7 @@ export interface RigDifferenceView {
  assets:ModelAssets;
  painting:HTMLImageElement;
  camera:ViewportState;
- hidden:Map<HTMLElement,boolean>;
+ hidden:Map<HTMLElement,HTMLElement['hidden']>;
  label:string;
  bookmark:InspectionBookmark;
 }

@@ -4,7 +4,7 @@ See [Start](README.md#start) for installation and [AGENTS.md](https://github.com
 
 ## Development
 
-From a clone:
+From a clone, with [Bun](https://bun.sh) 1.5+ on `PATH` (CI typechecks and tests with the version in `.bun-version`; the published package itself still runs on Bun 1.3.0):
 
 ```sh
 bun install
@@ -15,10 +15,13 @@ Open the printed loopback URL. The bundled original lantern study has source art
 
 ```sh
 bun run typecheck
+bun run lint
 bun test
 bun run build
 bun run smoke
 ```
+
+`typecheck` runs TypeScript 7. `lint` runs `bun lint` with the rules in `bunfig.toml`, then knip and jscpd; the pre-commit hook runs the same three. TypeScript 7 has no compiler API, so tests that read source import it from `typescript-api`, an alias of TypeScript 5.9.
 
 `smoke` packs this tree, installs the tarball into an empty project, and runs the installed bin: `--help`, `open --help`, `check` on the bundled demo, and a served page whose browser bundle is built from the installed files. A file missing from `files` in `package.json` fails there, not after publishing.
 

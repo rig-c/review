@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-for tool in ./node_modules/.bin/eslint ./node_modules/.bin/knip ./node_modules/.bin/jscpd; do
+for tool in ./node_modules/.bin/knip ./node_modules/.bin/jscpd; do
   if [ ! -x "$tool" ]; then
     echo "pre-commit: $tool not found; run 'bun install --frozen-lockfile' first." >&2
     exit 1
   fi
 done
+
+# Stops the commit when there is no Bun new enough to lint with.
+bash scripts/bun.sh --version >/dev/null
 
 files=()
 while IFS= read -r -d '' file; do
@@ -25,7 +28,7 @@ while IFS= read -r -d '' file; do
 done < <(git diff --cached --name-only --diff-filter=ACMR -z)
 
 if [ "${#files[@]}" -gt 0 ]; then
-  ./node_modules/.bin/eslint --no-warn-ignored -- "${files[@]}"
+  bash scripts/bun.sh lint --no-script --no-warn-ignored -- "${files[@]}"
 fi
 
 ./node_modules/.bin/knip
