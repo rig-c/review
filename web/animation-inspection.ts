@@ -19,7 +19,6 @@ import {
  findBoneConstraint,
  MAX_ANIMATION_OPS,
  overlayDraftOnInspection,
- seedCubicCurve,
  type AnimationEditGate,
  type AnimationSourceOp,
  type EasingTuple,
@@ -33,27 +32,17 @@ import {InspectionSelection} from './inspection-selection.ts';
 import {animationPreviewAdjust} from './preview.ts';
 import {actionButton as button} from './view-controls.ts';
 import {formatSeconds} from './format-seconds.ts';
+import {
+ buildRulerTicks,curveBounds,curvePoint,curveValue,fullSegmentCubic,
+ intersectsKey,mergeEasings,numeric,timelinePercent,type DraftKey,
+} from './animation-timeline-math.ts';
+import {inspectionBoneMatrix} from './animation-bone-math.ts';
 import {svg} from './svg-elements.ts';
 
+export {buildRulerTicks} from './animation-timeline-math.ts';
 export {formatSeconds} from './format-seconds.ts';
 
 const NS='http://www.w3.org/2000/svg';
-const numeric=(value:number)=>Object.is(value,-0)?'-0':String(value);
-
-/** Clean ruler tick positions from 0 to end for the given horizontal zoom factor. */
-export function buildRulerTicks(end:number,zoom=1):number[] {
- if(!(end>0)||!Number.isFinite(end))return [0];
- const cleanEnd=Number(end.toFixed(4));
- const niceSteps=[0.02,0.05,0.1,0.2,0.25,0.5,1,2,5,10];
- const targetCount=Math.max(6,Math.min(32,Math.round(8*Math.max(1,zoom))));
- const step=niceSteps.find(s=>cleanEnd/s<=targetCount)??niceSteps.at(-1)!;
- const ticks:number[]=[0];
- for(let i=1;i*step<cleanEnd-step*0.35;i++){
-  ticks.push(Number((i*step).toFixed(4)));
- }
- if(ticks.at(-1)!==cleanEnd)ticks.push(cleanEnd);
- return ticks;
-}
 
 export interface AnimationPanelOptions {
  active?:()=>boolean;
@@ -1275,8 +1264,8 @@ export class AnimationInspectionPanel {
   };
  }
 
- private readDraftTrackKeys(trackIndex:number):Array<{t:number;v:number[];ease?:string;curve?:number[]|'stepped'}>{
-  const doc=this.draftDocument() as {animations?:Record<string,{tracks?:Array<{keys?:Array<{t:number;v:number[];ease?:string;curve?:number[]|'stepped'}>}>}>}|undefined;
+ private readDraftTrackKeys(trackIndex:number):DraftKey[]{
+  const doc=this.draftDocument() as {animations?:Record<string,{tracks?:Array<{keys?:DraftKey[]}>}>}|undefined;
   const keys=doc?.animations?.[this.animation]?.tracks?.[trackIndex]?.keys;
   return Array.isArray(keys)?keys:[];
  }
@@ -1570,7 +1559,7 @@ export class AnimationInspectionPanel {
    const tick=document.createElement('span');
    tick.className='animation-ruler-tick';
    tick.dataset.rulerTick=formatSeconds(tickTime);
-   tick.style.left=`${Math.max(0,Math.min(100,tickTime/end*100))}%`;
+   tick.style.left=`${timelinePercent(tickTime,end)}%`;
    tick.textContent=`${formatSeconds(tickTime)} s`;
    rulerTrack.append(tick);
   }
@@ -1595,7 +1584,7 @@ export class AnimationInspectionPanel {
     const key=track.keys[kIdx]!;
     const cleanT=formatSeconds(key.time);
     mark.dataset.keyTime=cleanT;
-    mark.style.left=`${Math.max(0,Math.min(100,key.time/end*100))}%`;
+    mark.style.left=`${timelinePercent(key.time,end)}%`;
     mark.title=`${track.target} · ${track.name} · key ${kIdx} · ${cleanT} s${isEditable?' (drag to retime)':' (read-only)'}`;
     mark.setAttribute('aria-label',mark.title);
    }
@@ -1649,7 +1638,7 @@ export class AnimationInspectionPanel {
    const tick=document.createElement('span');
    tick.className='animation-ruler-tick';
    tick.dataset.rulerTick=formatSeconds(tickTime);
-   tick.style.left=`${Math.max(0,Math.min(100,tickTime/end*100))}%`;
+   tick.style.left=`${timelinePercent(tickTime,end)}%`;
    tick.textContent=`${formatSeconds(tickTime)} s`;
    rulerTrack.append(tick);
   }
@@ -1767,7 +1756,7 @@ export class AnimationInspectionPanel {
       editable:String(isEditable),
       ...(cls!==undefined?{sourceTrack:String(cls.trackIndex)}:{}),
      });
-     mark.style.left=`${Math.max(0,Math.min(100,key.time/end*100))}%`;
+     mark.style.left=`${timelinePercent(key.time,end)}%`;
      mark.title=`${track.target} · ${track.name} · key ${index} · ${cleanT} s${isEditable?' (drag to retime)':' (read-only)'}`;
      mark.setAttribute('aria-label',mark.title);
 
@@ -1929,10 +1918,7 @@ export class AnimationInspectionPanel {
    const allMarks=list.querySelectorAll<HTMLButtonElement>('.animation-key');
    for(const mark of allMarks){
     const r=mark.getBoundingClientRect();
-    const cx=(r.left+r.right)/2;
-    const cy=(r.top+r.bottom)/2;
-    const intersects=r.right>=minX&&r.left<=maxX&&r.bottom>=minY&&r.top<=maxY&&(cx>=minX-4&&cx<=maxX+4&&cy>=minY-4&&cy<=maxY+4);
-    if(!intersects)continue;
+    if(!intersectsKey(r,minX,maxX,minY,maxY))continue;
     if(mark.dataset.editable==='true'&&mark.dataset.sourceTrack!==undefined){
      const tr=Number(mark.dataset.sourceTrack);
      const kIdx=Number(mark.dataset.keyIndex);
@@ -2159,46 +2145,12 @@ export class AnimationInspectionPanel {
   return this.tracksInfo().find(c=>c.targetKind==='bone'&&c.target===track.target&&c.property===track.name);
  }
 
- private availableEasings():Record<string,EasingTuple>{
-  const out:Record<string,EasingTuple>={...(this.source?.easings??{})};
-  const doc=this.draftDocument() as {easings?:Record<string,unknown>}|undefined;
-  if(doc?.easings&&typeof doc.easings==='object'&&!Array.isArray(doc.easings)){
-   for(const [k,v] of Object.entries(doc.easings)){
-    if(Array.isArray(v)&&v.length===4&&v.every(n=>typeof n==='number'&&Number.isFinite(n))){
-     out[k]=[v[0] as number,v[1] as number,v[2] as number,v[3] as number];
-    }
-   }
-  }
-  return out;
+ private availableEasings(){
+  return mergeEasings(this.source?.easings,this.draftDocument());
  }
 
- private fullSegmentCubic(trackIndex:number,segmentIndex:number):number[]|null{
-  const rawKeys=this.readDraftTrackKeys(trackIndex);
-  const k0=rawKeys[segmentIndex],k1=rawKeys[segmentIndex+1];
-  if(!k0||!k1)return null;
-  const numChannels=k0.v.length;
-  if(Array.isArray(k0.curve)&&k0.curve.length===numChannels*4){
-   return k0.curve.map(n=>cleanMotionNumber(n));
-  }
-  if(typeof k0.ease==='string'&&k0.ease!=='stepped'){
-   const handles=this.availableEasings()[k0.ease];
-   if(handles&&handles.length===4){
-    const [hx1,hy1,hx2,hy2]=handles;
-    const dt=k1.t-k0.t;
-    const out:number[]=[];
-    for(let c=0;c<numChannels;c++){
-     const v1=k0.v[c]!,dv=k1.v[c]!-v1;
-     out.push(
-      cleanMotionNumber(k0.t+dt*hx1),
-      cleanMotionNumber(v1+dv*hy1),
-      cleanMotionNumber(k0.t+dt*hx2),
-      cleanMotionNumber(v1+dv*hy2),
-     );
-    }
-    return out;
-   }
-  }
-  return seedCubicCurve(k0.t,k0.v,k1.t,k1.v);
+ private fullSegmentCubic(trackIndex:number,segmentIndex:number){
+  return fullSegmentCubic(this.readDraftTrackKeys(trackIndex),segmentIndex,()=>this.availableEasings());
  }
 
  private applyCurveModeChange(mode:string){
@@ -2357,10 +2309,7 @@ export class AnimationInspectionPanel {
   const field=CHANNELS[this.track.name]?.[this.channel]?.field;
   if(!field||!this.track.keys.length)return;
   const segments=channelSegments(this.track,this.channel);
-  const values=this.track.keys.map(k=>k[field] as number);
-  for(const s of segments)if(Array.isArray(s.curve))values.push(s.curve[1]!,s.curve[3]!);
-  const low=Math.min(...values),high=Math.max(...values),span=high-low||1;
-  const end=Math.max(this.runtimeDuration,this.track.keys.at(-1)!.time,Number.MIN_VALUE);
+  const bounds=curveBounds(this.track,field,segments,this.runtimeDuration);
   this.draggingCurveHandle={
    pointerId:e.pointerId,
    trackIndex:cls.trackIndex,
@@ -2368,10 +2317,7 @@ export class AnimationInspectionPanel {
    handleIndex:handleIdx,
    channel:this.channel,
    undoGroupId:this.builder?this.builder.beginUndoGroup():1,
-   low,
-   high,
-   span,
-   end,
+   ...bounds,
   };
   this.curvePlot.setPointerCapture?.(e.pointerId);
  }
@@ -2393,8 +2339,7 @@ export class AnimationInspectionPanel {
    if(!toPlot)return;
    const svgX=toPlot.a*e.clientX+toPlot.c*e.clientY+toPlot.e;
    const svgY=toPlot.b*e.clientX+toPlot.d*e.clientY+toPlot.f;
-   const rawT=((svgX-48)/728)*drag.end;
-   const rawV=drag.low+((195-svgY)/160)*drag.span;
+   const {rawT,rawV}=curveValue(svgX,svgY,drag);
    const rawKeys=this.readDraftTrackKeys(drag.trackIndex);
    const k0=rawKeys[drag.segmentIndex],k1=rawKeys[drag.segmentIndex+1];
    if(!k0||!k1)return;
@@ -2431,13 +2376,10 @@ export class AnimationInspectionPanel {
   }
   const segments=channelSegments(t,this.channel);
   this.renderCurveControls(t,segments,cls,trackEditable);
-  const values=t.keys.map(k=>k[field] as number);for(const s of segments)if(Array.isArray(s.curve))values.push(s.curve[1]!,s.curve[3]!);
   const activeDrag=this.draggingCurveHandle&&cls&&this.draggingCurveHandle.trackIndex===cls.trackIndex&&this.draggingCurveHandle.channel===this.channel?this.draggingCurveHandle:null;
-  const low=activeDrag?activeDrag.low:Math.min(...values);
-  const high=activeDrag?activeDrag.high:Math.max(...values);
-  const span=activeDrag?activeDrag.span:(high-low||1);
-  const end=activeDrag?activeDrag.end:Math.max(this.runtimeDuration,t.keys.at(-1)!.time,Number.MIN_VALUE);
-  const plot=this.plot=(time:number,value:number)=>({x:48+time/end*728,y:195-(value-low)/span*160});
+  const bounds=activeDrag??curveBounds(t,field,segments,this.runtimeDuration);
+  const {low,high,end}=bounds;
+  const plot=this.plot=(time:number,value:number)=>curvePoint(time,value,bounds);
   host.append(svg(NS,'path',{d:'M48 20 V195 H776',class:'animation-axes'}));
   for(const [time,value]of [[0,low],[end,high]]){const n=svg(NS,'text',{x:time===0?48:650,y:time===0?220:15});n.textContent=`${formatSeconds(time)} s · ${formatSeconds(value)}`;host.append(n);}
   for(const [index,s]of segments.entries()){
@@ -2484,7 +2426,7 @@ export class AnimationInspectionPanel {
  private placePlayheads(){
   // #356: a translate in the lane's container units (each playhead parent is an inline-size container), snapped to
   // the device pixel the way a left offset is: moving it needs no layout, where a left change relaid every lane.
-  const end=this.effectiveEnd(),at=Math.max(0,Math.min(100,this.at/end*100)),step=1/(globalThis.devicePixelRatio||1),host=this.options.host;
+  const end=this.effectiveEnd(),at=timelinePercent(this.at,end),step=1/(globalThis.devicePixelRatio||1),host=this.options.host;
   const translate=`round(${at}cqw,${step}px)`;
   // #356: a live collection of the playheads (one query for the panel's life) instead of a subtree query per call.
   const nodes=typeof host.getElementsByClassName==='function'?(this.playheadNodes??=host.getElementsByClassName('animation-playhead') as unknown as ArrayLike<HTMLElement>):host.querySelectorAll<HTMLElement>('[data-playhead]');
@@ -2497,33 +2439,7 @@ export class AnimationInspectionPanel {
    return {x:captured.x,y:captured.y,a:captured.a,b:captured.b,c:captured.c,d:captured.d};
   }
   if(!this.inspection)return {x:captured?.x??0,y:captured?.y??0,a:1,b:0,c:0,d:1};
-  const chain:string[]=[];
-  let curr:string|undefined=boneName;
-  const visited=new Set<string>();
-  while(curr&&!visited.has(curr)){
-   visited.add(curr);
-   chain.unshift(curr);
-   const b=this.inspection.bones.find(x=>x.name===curr);
-   curr=b?.parent;
-  }
-  let wa=1,wb=0,wc=0,wd=1,wx=0,wy=0;
-  for(const name of chain){
-   const locals=evaluateBoneLocals(this.inspection,name,this.at);
-   const rx=(locals.rotation+locals.shearX)*(Math.PI/180);
-   const ry=(locals.rotation+90+locals.shearY)*(Math.PI/180);
-   const la=Math.cos(rx)*locals.scaleX;
-   const lb=Math.cos(ry)*locals.scaleY;
-   const lc=Math.sin(rx)*locals.scaleX;
-   const ld=Math.sin(ry)*locals.scaleY;
-   const nx=wa*locals.x+wb*locals.y+wx;
-   const ny=wc*locals.x+wd*locals.y+wy;
-   const na=wa*la+wb*lc;
-   const nb=wa*lb+wb*ld;
-   const nc=wc*la+wd*lc;
-   const nd=wc*lb+wd*ld;
-   wx=nx;wy=ny;wa=na;wb=nb;wc=nc;wd=nd;
-  }
-  return {x:wx,y:wy,a:wa,b:wb,c:wc,d:wd};
+  return inspectionBoneMatrix(this.inspection,boneName,this.at);
  }
 
  private clientToWorld(clientX:number,clientY:number):{x:number;y:number}{
