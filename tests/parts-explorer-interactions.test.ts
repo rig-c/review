@@ -2,9 +2,10 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import {browserInvocation} from '../scripts/browser-gate.ts';
 
-const runner = readFileSync(new URL('./parts-explorer-browser.ts', import.meta.url), 'utf8');
+const panel = readFileSync(new URL('./helpers/parts-explorer-panel.ts', import.meta.url), 'utf8');
+const cdp = readFileSync(new URL('./helpers/parts-explorer-cdp.ts', import.meta.url), 'utf8');
 
-function runnerBlock(start: string, end: string): string {
+function runnerBlock(runner: string, start: string, end: string): string {
   const from = runner.indexOf(start);
   const to = runner.indexOf(end, from + start.length);
   if (from < 0 || to < 0) throw new Error('Parts explorer runner block missing: ' + start);
@@ -25,7 +26,7 @@ function row(side: string, slot: string, onClick = () => {}) {
 
 const rowSelector = 'li > button[data-slot]';
 const selectedRowSelector = rowSelector + '[aria-pressed="true"]';
-const secondRowClick = runnerBlock('    let secondRowClickOk = false;', '      const soloInput');
+const secondRowClick = runnerBlock(panel, '    let secondRowClickOk = false;', '      const soloInput');
 
 test.each([
   { name: 'follows live physical order after replacement', stale: false },
@@ -73,8 +74,8 @@ test.each([
   expect(liveClicks).toBe(stale ? 0 : 1);
 });
 
-const establishCompare = runnerBlock('    const compareButton =', '    // If in compact drawer mode');
-const checkCompare = runnerBlock('    const buttons = [...list.querySelectorAll', '    const listScrollTopBefore');
+const establishCompare = runnerBlock(panel, '    const compareButton =', '    // If in compact drawer mode');
+const checkCompare = runnerBlock(panel, '    const buttons = [...list.querySelectorAll', '    const listScrollTopBefore');
 
 test.each([
   { width: 460, press: 'restore' },
@@ -167,7 +168,7 @@ test('Check runs sharded discovered browser job without masking failures and alw
   expect(invocation.env.OUT_JSON).toBe('/tmp/measurements/report.json');expect(invocation.env.NO_ASSERT).toBeUndefined();
 });
 
-const mouseDispatch = runnerBlock('      async mouse(', '      async touch(');
+const mouseDispatch = runnerBlock(cdp, '      async mouse(', '      async touch(');
 
 test('launchCdpSession.mouse preserves button left during held mouseMoved while keeping hover, press, release, and wheel payloads exact', async () => {
   const dispatched: Array<{ method: string; params: Record<string, unknown>; sessionId: string }> = [];
