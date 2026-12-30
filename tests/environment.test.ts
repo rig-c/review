@@ -170,7 +170,7 @@ test('the page records its evaluated environment; physics preview is explicit an
  expect(panel).toContain('Clear resumes authored values without resetting integrated history');
  const preview=await readFile(new URL('../web/preview.ts',import.meta.url),'utf8');
  for(const method of ['setPhysicsParameters','readPhysicsParameters','clearPhysicsParameters'])expect(preview).toContain(`.${method}(`);
- const rebuild=await readFile(new URL('../web/rebuild-client.ts',import.meta.url),'utf8');
+ const rebuild=await readFile(new URL('../web/rebuild-client-panels.ts',import.meta.url),'utf8');
  const apply=main.slice(main.indexOf('async function applyPhysics('),main.indexOf('\nfunction inspectedCheckView('));
  expect(apply).toContain("preparePanelPatch(status, ops, 'PHYSICS_NOTHING_PENDING:");
  expect(rebuild).toContain("makePatch(status,ops,{cmd:'rig',args})");

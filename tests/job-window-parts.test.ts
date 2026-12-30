@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { prepareJobInspection } from '../web/job-session.ts';
 import { type PendingAskV3, type ActV3, type JobPartsVerdictAct } from '../src/job-contract.ts';
 import { fixturePublication, fixtureAct, scriptedJobWindowFixture, harness } from './helpers/job-window-fixture.ts';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { jobInputHashes } from './helpers/job-api-fixture.ts';
 import { join } from 'node:path';
 import { parseManifest } from '../src/manifest.ts';
@@ -55,7 +55,9 @@ describe('C4 shared parts host', () => {
     });
 
     test('C4 source mounts one workspace and removes duplicate parts controls', async () => {
-        const source = await Bun.file(new URL('../web/job-session.ts', import.meta.url)).text();
+        const web = new URL('../web/', import.meta.url);
+        const files = (await readdir(web)).filter(name => /^job-session(?:-.+)?\.ts$/.test(name)).sort();
+        const source = (await Promise.all(files.map(name => Bun.file(new URL(name, web)).text()))).join('\n');
         expect(source.match(/mountPartsWorkspace\(panel\.slots/g)).toBeNull();
         expect(source).not.toContain("images.className = 'job-part-images'");
         expect(source).not.toContain("partOutcome.name = 'parts.'");

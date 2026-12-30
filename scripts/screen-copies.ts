@@ -137,11 +137,11 @@ export const ROWS: readonly CopyRow[] = [
     {pattern: /grid-template-columns\s*:/gu, files: ['web/styles.css'], cssSelector: /\.job-inspection\[data-job-(?:parts|plan)-workspace\]/u, plant: '\n.job-window .job-inspection[data-job-plan-workspace]{grid-template-columns:1fr 1fr}\n', plantIn: 'web/styles.css'},
   ]},
   {name: 'job inline layer toggles (layerShortcuts loop)', step: '5', ceiling: 0, matchers: [
-    {pattern: /for\s*\(\s*const\s+\w+\s+of\s+layerShortcuts\s*\)/gu, except: ['web/view-controls.ts'], plant: '\nfor (const item of layerShortcuts) {}\n', plantIn: 'web/job-session.ts'},
+    {pattern: /for\s*\(\s*const\s+\w+\s+of\s+layerShortcuts\s*\)/gu, except: ['web/view-controls.ts'], plant: '\nfor (const item of layerShortcuts) {}\n', plantIn: 'web/job-session-mount.ts'},
   ]},
   {name: 'background select builders outside web/parts-render.ts', step: '2/5', ceiling: 0, matchers: [
-    // job-session.ts builds its select from the SENTINELS keys.
-    {pattern: /Object\.keys\(\s*SENTINELS\s*\)/gu, except: ['web/parts-render.ts'], plant: '\nconst planted = Object.keys(SENTINELS);\n', plantIn: 'web/job-session.ts'},
+    // Catch a second background select builder in the live job mount.
+    {pattern: /Object\.keys\(\s*SENTINELS\s*\)/gu, except: ['web/parts-render.ts'], plant: '\nconst planted = Object.keys(SENTINELS);\n', plantIn: 'web/job-session-mount.ts'},
     // parts.ts builds its select from a hand-written value/label list.
     {pattern: /\[\s*'magenta'\s*,\s*'Magenta'\s*\]/gu, except: ['web/parts-render.ts'], plant: "\nconst planted = [['magenta', 'Magenta']];\n", plantIn: 'web/main.ts'},
   ]},

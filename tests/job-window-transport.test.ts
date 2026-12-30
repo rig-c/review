@@ -3,7 +3,7 @@ import { jobPublicationRoutes, jobWindowAccess, jobWindowEvents, jobWindowRefusa
 import { createJobWindowFixture, fixturePublication, frontHarness } from './helpers/job-window-fixture.ts';
 import { t } from '../web/i18n.ts';
 import { checkWebHardcodedStrings } from './helpers/i18n-test-helpers.ts';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 
 test('C4 panel parser shares one browser-safe implementation with manifest compatibility exports', async () => {
     const contract = await import('../src/job-contract.ts');
@@ -19,8 +19,8 @@ test('C4 job browser runtime graph excludes the server manifest and Node imports
     const entry = new URL('../web/job-session.ts', import.meta.url);
     const manifest = new URL('../src/manifest.ts', import.meta.url).href;
     const transpiler = new Bun.Transpiler({loader: 'ts', target: 'browser'});
-    // The rig composition (web/main.ts) is the one review screen; job-session.ts loads it lazily for rig
-    // publications (#709). It is walked as its own graph below, so the job-only graph stays node-free.
+    // The session mount loads the shared rig composition (web/main.ts) lazily for rig publications (#709).
+    // Walk the composition separately to check the browser boundary of the job-only graph.
     const rigComposition = new URL('../web/main.ts', import.meta.url).href;
     async function runtimeGraph(extraEntryImport = '', start = entry, skip = rigComposition) {
         const pending = [start];
@@ -65,7 +65,8 @@ test('C4 job browser runtime graph excludes the server manifest and Node imports
     expect(mutant.files.has(manifest)).toBe(true);
     expect([...mutant.imports]).toContain('node:fs/promises');
     expect(() => assertBrowserBoundary(mutant)).toThrow();
-    expect(await Bun.file(entry).text()).toContain("import('./main.ts')");
+    const mount = new URL('../web/job-session-mount.ts', import.meta.url);
+    expect(await Bun.file(mount).text()).toContain("import('./main.ts')");
     const rig = await runtimeGraph('', new URL(rigComposition), '');
     expect(rig.files.has(manifest)).toBe(false);
     expect(rig.files.has(new URL('../web/parts-viewport-provider.ts', import.meta.url).href)).toBe(true);
@@ -242,8 +243,13 @@ describe('job browser transport boundaries', () => {
 });
 
 test('the new job web module passes the existing i18n scanner without exemptions', async () => {
-    const content = await readFile(new URL('../web/job-session.ts', import.meta.url), 'utf8');
-    const result = checkWebHardcodedStrings([{ path: 'web/job-session.ts', content }], { exemptions: [] });
+    const web = new URL('../web/', import.meta.url);
+    const files = (await readdir(web)).filter(name => /^job-session(?:-.+)?\.ts$/.test(name)).sort();
+    const sources = await Promise.all(files.map(async name => ({
+        path: 'web/' + name,
+        content: await readFile(new URL(name, web), 'utf8'),
+    })));
+    const result = checkWebHardcodedStrings(sources, { exemptions: [] });
     expect(result.violations).toEqual([]);
     expect(result.ok).toBe(true);
 });

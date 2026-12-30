@@ -1,5 +1,10 @@
 import {checkpointEvidencePair} from '../src/checkpoint-evidence-packet.ts';
-import {formFor, isPendingOwnerAsk, jobJson, jobPublicationRoutes, jobSourceDraftId, matchesJobRecordAct, prepareJobForms, prepareJobInspection, jobSubmissionRefusal, type JobForm, type JobFormDependencies, type JobPreparedInspection, type JobWindowAsk} from './job-session.ts';
+import {formFor, jobSourceDraftId, prepareJobForms, type JobForm, type JobFormDependencies} from './job-session-forms.ts';
+import {jobJson, prepareJobInspection, type JobPreparedInspection} from './job-session-inspection.ts';
+import {jobSubmissionRefusal} from './job-session-refusals.ts';
+import {isPendingOwnerAsk, matchesJobRecordAct} from './job-session-source.ts';
+import {jobPublicationRoutes} from './job-session-transport.ts';
+import type {JobWindowAsk} from './job-session-window.ts';
 import {commentPartsIssues,partsIssueComments,type PartsIssue} from '../src/parts-comment.ts';
 import type {PartsSubjectData} from './parts-viewport-provider.ts';
 /** Card I (#709): a rig publication of a live job opens the one review screen (`main.ts`) instead of the job

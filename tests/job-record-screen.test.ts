@@ -249,7 +249,7 @@ test('#750 missing record form dependencies refuse before legacy fallback',async
 });
 
 test('#774 all shared publications keep one stream; cancellation never mounts another screen',async()=>{
- const source=await readFile(new URL('../web/job-session.ts',import.meta.url),'utf8');
+ const source=await readFile(new URL('../web/job-session-mount.ts',import.meta.url),'utf8');
  const start=source.indexOf('export async function mountJobScreen(');
  const body=source.slice(start).replace('export async function mountJobScreen','async function mountJobScreen').replace("await import('./i18n.ts')",'i18nDouble');
  const run=new Function('environment',`with(environment){${new Bun.Transpiler({loader:'ts'}).transformSync(body)};return mountJobScreen;}`);
@@ -393,7 +393,7 @@ for(const absence of ['absent','invalid','limit','no-issue','no-projection'] as 
   inspection.metadata.planText=absence==='no-projection'?undefined:{...original,steps:original.steps.map((row,index)=>{const {does: _does,issues,...rest}=row;return {...rest,rests_on:[plan.steps[1-index]!.id],issues:[...issues.filter(issue=>!['does','rests_on'].includes(issue.field)),...absence==='no-issue'?[]:[{field:'does' as const,reason:absence as 'absent'|'invalid'|'limit'}]]};})};
   const node=((tag:string,key?:string)=>{const element=h.dom.document.createElement(tag);if(key){element.dataset.jobText=key;element.textContent=i18n.t(key);}return element;}) as JobFormDependencies['node'];
   const helpers=createJobFormHelpers(node,i18n.t),list=helpers.planTextList(plan,inspection.metadata.planText),container=h.dom.document.createElement('div');container.append(list);
-  const source=await readFile(new URL('../web/job-session.ts',import.meta.url),'utf8'),subscription=source.split('\n').find(line=>line.includes('const localize=i18n.onLanguageChange('))!;
+  const source=await readFile(new URL('../web/job-session-mount.ts',import.meta.url),'utf8'),subscription=source.split('\n').find(line=>line.includes('const localize=i18n.onLanguageChange('))!;
   expect(subscription).toBeDefined();unbind=new Function('i18n','t','host',new Bun.Transpiler({loader:'ts'}).transformSync(subscription+';return localize;'))(i18n,i18n.t,container);
   for(const language of ['ko','en'] as const){
    i18n.setLanguagePreference(language);const reason=absence==='no-issue'||absence==='no-projection'?'absent':absence,copy=i18n.t('job.plan.field.'+reason);

@@ -116,7 +116,7 @@ describe('standalone event subscription lifetime', () => {
         expect(requests[0]!.aborted).toBe(true);
     });
     test('#906 stream notice stays while reconnects fail and clears once a reconnect reader opens with no new event', async () => {
-        const source = await readFile(new URL('../web/job-session.ts', import.meta.url), 'utf8');
+        const source = await readFile(new URL('../web/job-session-mount.ts', import.meta.url), 'utf8');
         const start = source.indexOf('export async function mountJobScreen(');
         const body = source.slice(start).replace('export async function mountJobScreen', 'async function mountJobScreen').replace("await import('./i18n.ts')", 'i18nDouble');
         const run = new Function('environment', `with(environment){${new Bun.Transpiler({loader: 'ts'}).transformSync(body)};return mountJobScreen;}`);
@@ -251,7 +251,7 @@ describe('standalone event subscription lifetime', () => {
         }
     }, 10_000);
     test('#906 reconnect never clears a non-stream notice from a transaction error or submit refusal', async () => {
-        const source = await readFile(new URL('../web/job-session.ts', import.meta.url), 'utf8');
+        const source = await readFile(new URL('../web/job-session-mount.ts', import.meta.url), 'utf8');
         const start = source.indexOf('export async function mountJobScreen(');
         const body = source.slice(start).replace('export async function mountJobScreen', 'async function mountJobScreen').replace("await import('./i18n.ts')", 'i18nDouble');
         const run = new Function('environment', `with(environment){${new Bun.Transpiler({loader: 'ts'}).transformSync(body)};return mountJobScreen;}`);
@@ -394,7 +394,7 @@ describe('standalone event subscription lifetime', () => {
         }
     }, 10_000);
     test('#941 uncatalogued errors log once with [job-window], fallback code and the Error instance across bootstrap report, mounted rig/record screen and formFor submit', async () => {
-        const source = await readFile(new URL('../web/job-session.ts', import.meta.url), 'utf8');
+        const source = await readFile(new URL('../web/job-session-mount.ts', import.meta.url), 'utf8');
         const start = source.indexOf('export async function mountJobScreen(');
         const body = source.slice(start).replace('export async function mountJobScreen', 'async function mountJobScreen').replace("await import('./i18n.ts')", 'i18nDouble');
         const run = new Function('environment', `with(environment){${new Bun.Transpiler({loader: 'ts'}).transformSync(body)};return mountJobScreen;}`);
