@@ -449,6 +449,17 @@ test('Slice 2 Apply: retime, delete, insert, value, curve match H5; cumulative s
       expect(missingHashReply.status).toBe('refused');
       expect(missingHashReply.error).toStartWith('REBUILD_REQUEST_INVALID:');
 
+      for (const flag of ['constructor', 'toString']) {
+        const malformed = await api<{ status: string; error: string }>('/api/rebuild', {
+          animation: {
+            configHash, animationsFromHash, args: [flag, 'ctl'],
+            ops: [{ op: 'set_key_time', animation: 'tilt', track: 0, key: 1, time: 0.42 }],
+          },
+        });
+        expect(malformed.status).toBe('refused');
+        expect(malformed.error).toStartWith(`REBUILD_REQUEST_INVALID: args: ${flag} is not a flag`);
+      }
+
       const staleHashReply = await api<{ status: string; error: string }>('/api/rebuild', {
         animation: {
           configHash,

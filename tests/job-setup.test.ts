@@ -8,7 +8,7 @@ import {applyDomI18n,setLanguagePreference,setSourceText} from '../web/i18n.ts';
 import {PartInspection,partCatalog} from '../web/part-selection.ts';
 import {loadSetupAssets,setupRoot} from './helpers/setup-mesh.ts';
 
-const main=readFileSync(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('inspection-screen');
+const main=controllerSource('player-screen','playback-screen','inspection-screen');
 function fragment(start:string,end:string){const a=main.indexOf(start),b=main.indexOf(end,a);expect(a).toBeGreaterThanOrEqual(0);expect(b).toBeGreaterThan(a);return main.slice(a,b);}
 const lifecycle=fragment('function createInspectionPlayer(', 'async function initPlayer(');
 const controls=fragment('function candidateTake(', 'function stopAudio()');

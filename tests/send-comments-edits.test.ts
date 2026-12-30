@@ -1,5 +1,6 @@
 /** #1231: a pending Edit Mesh or chest edit is content for Send comments, like an unsent comment. Runs the actual
- * main.ts helpers and Send comments handler with the shared act presenter, without a browser. */
+ * feedback helpers and Send comments handler with the shared act presenter, without a browser. */
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect, test} from 'bun:test';
 import {bindRigAct} from '../web/inspector-blocks.ts';
 import {rigActBindingSource} from './helpers/rig-act-binding.ts';
@@ -17,10 +18,10 @@ function host(options: {edits: boolean; rows?: {id: string; summary: string}[]})
 
 async function app(options: {edits: boolean; rows?: {id: string; summary: string}[]}) {
   const fixture = host(options), confirms: string[] = [];
-  const source = await Bun.file(new URL('../web/main.ts', import.meta.url)).text();
+  const source = controllerSource('feedback-screen');
   const slice = (start: string, end: string) => {
     const from = source.indexOf(start), to = source.indexOf(end, from);
-    if (from < 0 || to < 0) throw new Error('main.ts slice not found: ' + start);
+    if (from < 0 || to < 0) throw new Error('controller slice not found: ' + start);
     return source.slice(from, to);
   };
   const javascript = new Bun.Transpiler({loader: 'ts'}).transformSync(

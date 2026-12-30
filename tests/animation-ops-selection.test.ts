@@ -3,6 +3,24 @@ import { readFileSync } from 'node:fs';
 import { AnimationOpBuilder, findBoneConstraint } from '../src/animation-ops.ts';
 import { sha256, StubElement } from './helpers/animation-ops-fixture.ts';
 
+const moduleUrl = (source: string) => {
+  const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(source)
+    .replaceAll('../src/', new URL('../src/', import.meta.url).href)
+    .replaceAll('./', new URL('../web/', import.meta.url).href);
+  return 'data:text/javascript;base64,' + Buffer.from(js).toString('base64');
+};
+
+function readWeb(name: string) {
+  return readFileSync(new URL(`../web/${name}.ts`, import.meta.url), 'utf8');
+}
+
+function withController(name: string, source: string) {
+  const panel = readWeb('animation-inspection');
+  const path = `./${name}.ts`;
+  expect(panel).toContain(path);
+  return import(moduleUrl(panel.replace(path, moduleUrl(source))));
+}
+
 test('Slice 4a: loading gate before /api/rebuild resolves, read-only badge subrow separation, and Curves view Bezier handle editing + coalescing', async () => {
   // jscpd:ignore-start -- isolated per-test DOM stub and synthetic compiled-model fixture kept self-contained per slice test
   const { AnimationInspectionPanel } = await import('../web/animation-inspection.ts');
@@ -621,15 +639,10 @@ test('Slice 4b: multi-key selection (Shift-click, box drag, group move + 1-step 
     const mutantWebTs = webSrc
       .replace('const localX=Math.abs(det)>1e-8?(parentWorld.d*dx-parentWorld.b*dy)/det:dx;', 'const localX=dx;')
       .replace('const localY=Math.abs(det)>1e-8?(-parentWorld.c*dx+parentWorld.a*dy)/det:dy;', 'const localY=dy;');
-    const moduleUrl = (source: string) => {
-      const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(source)
-        .replaceAll('../src/', new URL('../src/', import.meta.url).href)
-        .replaceAll('./', new URL('../web/', import.meta.url).href);
-      return 'data:text/javascript;base64,' + Buffer.from(js).toString('base64');
-    };
-    const panelSource = readFileSync(new URL('../web/animation-inspection.ts', import.meta.url), 'utf8');
-    expect(panelSource).toContain('./animation-bone-math.ts');
-    const modWebMutant = await import(moduleUrl(panelSource.replace('./animation-bone-math.ts', moduleUrl(mutantWebTs))));
+    const stageSource = readWeb('animation-panel-stage');
+    expect(stageSource).toContain('./animation-bone-math.ts');
+    const modWebMutant = await withController('animation-panel-stage',
+      stageSource.replace('./animation-bone-math.ts', moduleUrl(mutantWebTs)));
     const mPanel = new modWebMutant.AnimationInspectionPanel({
       ...options,
       host: new StubElement('section'),
@@ -655,4 +668,147 @@ test('Slice 4b: multi-key selection (Shift-click, box drag, group move + 1-step 
     if (prevWin) Object.defineProperty(globalThis, 'window', prevWin);
     else Reflect.deleteProperty(globalThis, 'window');
   }
+});
+
+type PanelClass = typeof import('../web/animation-inspection.ts').AnimationInspectionPanel;
+
+function selectedTilt(Panel: PanelClass) {
+  const host = new StubElement('section');
+  const create = (tag: string) => new StubElement(tag);
+  const saved = ['document', 'window'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+  const doc = { createElement: create, createElementNS: (_ns: string, tag: string) => create(tag), activeElement: null };
+  Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
+  Object.defineProperty(globalThis, 'window', { value: new EventTarget(), configurable: true });
+  const panel = new Panel({
+    host: host as unknown as HTMLElement, stage: create('main') as unknown as HTMLElement,
+    enabled: () => true, project: (x, y) => ({ x, y }), seek() {}, select() {}, preview() {}, async apply() {},
+  });
+  const text = readFileSync(new URL('./fixtures/motion/demo.json', import.meta.url), 'utf8');
+  const source = { available: true, text, sha256: sha256(text), path: 'demo.json', reason: null, easings: {} };
+  const keys = [{ time: 0, value: 0 }, { time: 0.35, value: 10 }, { time: 0.95, value: 8.5 }];
+  const bones = [{ name: 'head', timelines: [{ name: 'rotate', keys }] }];
+  const model = {
+    spec: 'rigc-compiled/3', bones: [{ name: 'head' }], slots: [],
+    animations: ['tilt', 'look_l'].map(name => ({ name, duration: 1.6, bones, slots: [] })),
+  };
+  panel.loadSource(source);
+  panel.model(model, 'tilt');
+  panel.update(0.35, 1.6);
+  expect(panel.selectKey(0, 1)).toBe(true);
+  return {
+    host, panel, model, source,
+    [Symbol.dispose]() {
+      panel.dispose();
+      for (const [name, descriptor] of saved) {
+        if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+        else Reflect.deleteProperty(globalThis, name);
+      }
+    },
+  };
+}
+
+async function selectionMutant(before: string, after: string, name = 'animation-panel-selection'): Promise<PanelClass> {
+  const source = readWeb(name);
+  expect(source.split(before)).toHaveLength(2);
+  return (await withController(name, source.replace(before, after))).AnimationInspectionPanel;
+}
+
+test('#1452 a late retime cannot write through a rapid key selection round trip', async () => {
+  function lateMove(Panel: PanelClass, reselect: boolean) {
+    using f = selectedTilt(Panel);
+    const mark = f.host.querySelectorAll('.animation-key')[1]!;
+    const send = (type: string, clientX: number) => mark.dispatchEvent(Object.assign(new Event(type), {
+      pointerId: 17, isPrimary: true, button: 0, clientX,
+    }));
+    send('pointerdown', 175);
+    if (reselect) {
+      for (const index of [2, 1]) {
+        expect(f.panel.selectKey(0, index)).toBe(true);
+        expect(f.panel.selectedKeyInfo()?.keyIndex).toBe(index);
+      }
+    }
+    send('pointermove', 250);
+    send('pointerup', 250);
+    return { ops: f.panel.ops(), anchor: f.panel.selectedKeyInfo()?.time };
+  }
+  const { AnimationInspectionPanel } = await import('../web/animation-inspection.ts');
+  const retimed: ReturnType<typeof lateMove> = { ops: [{ op: 'set_key_time', animation: 'tilt', track: 0, key: 1, time: 0.5 }], anchor: 0.5 };
+  expect(lateMove(AnimationInspectionPanel, false)).toEqual(retimed);
+  expect(lateMove(AnimationInspectionPanel, true)).toEqual({ ops: [], anchor: 0.35 });
+  const stale = await selectionMutant('this.cancelDrags();\n  const {cls,track,key,time}', 'const {cls,track,key,time}');
+  expect(lateMove(stale, true)).toEqual(retimed);
+});
+
+function submitField(host: StubElement, selector: string, value: string) {
+  const field = host.querySelector(selector)!;
+  field.value = value;
+  const insert = selector === '[data-insert-time]';
+  const target = insert ? host.querySelector('[data-insert-key]')! : field;
+  if (insert) target.onclick!();
+  else target.onchange!();
+}
+
+test('#1452 malformed fields preserve draft, selection and alert through a side switch', async () => {
+  const { AnimationInspectionPanel } = await import('../web/animation-inspection.ts');
+  const unchecked = await selectionMutant('input.value.trim()?Number(input.value):NaN', 'Number(input.value)', 'animation-panel-keys');
+  const channel = '[data-key-channel="0"]';
+  {
+    using mutant = selectedTilt(unchecked);
+    submitField(mutant.host, channel, '');
+    expect(mutant.panel.selectedKeyInfo()?.values).toEqual([0]);
+    expect(mutant.panel.ops()).toHaveLength(1);
+  }
+  using f = selectedTilt(AnimationInspectionPanel);
+  const { host, panel, model, source } = f;
+  submitField(host, channel, '14');
+  expect(panel.selectedKeyInfo()?.values).toEqual([14]);
+  const anchor = panel.selectedKeyInfo();
+  const draft = panel.ops();
+  const status = host.querySelector('[data-animation-editor-status]')!;
+  for (const [field, value] of [[channel, ''], ['[data-key-time-input]', ' '], ['[data-insert-time]', '1e999']] as const) {
+    submitField(host, field, value);
+    expect(host.querySelector(field)?.value).toBe(value);
+    expect(panel.ops()).toEqual(draft);
+    expect(panel.selectedKeyInfo()).toEqual(anchor);
+    expect(status.textContent).toStartWith('ANIMATION_NUMBER_NONFINITE: ');
+    expect(status.title).toBe(status.textContent);
+    expect(status.getAttribute('role')).toBe('alert');
+  }
+  const saved = panel.exportSideState();
+  expect(saved.editorStatus).toEqual({ text: 'ANIMATION_NUMBER_NONFINITE: Infinity', error: true });
+  panel.importSideState(null);
+  panel.loadSource(source);
+  panel.model(model, 'look_l');
+  panel.setStagePoseMode('translate');
+  expect(panel.selectedKeyInfo()).toBeNull();
+  panel.importSideState(saved);
+  panel.model(model, 'tilt');
+  expect(panel.exportSideState().editorStatus).toEqual(saved.editorStatus);
+  expect(panel.exportSideState().poseModeLockedByUser).toBe(false);
+  expect(panel.selectedKeyInfo()).toEqual(anchor);
+  expect(panel.ops()).toEqual(draft);
+  expect(status.getAttribute('role')).toBe('alert');
+  submitField(host, channel, '0');
+  expect(panel.selectedKeyInfo()?.values).toEqual([0]);
+  expect(status.getAttribute('role')).toBe('status');
+});
+
+test('#1452 a refused second pose axis leaves the previous key anchor and history intact', async () => {
+  const { AnimationInspectionPanel } = await import('../web/animation-inspection.ts');
+  using f = selectedTilt(AnimationInspectionPanel);
+  const tracks = ['rotate', 'translatex', 'translatey'].map(property => ({
+    bone: 'head', property, keys: [{ t: 0, v: [0] }, { t: 0.35, v: [10] }],
+  }));
+  tracks[2]!.keys[1]!.t = 0;
+  const text = JSON.stringify({ spec: 'rigc-motion/1', animations: { tilt: { duration: 1.6, tracks } } });
+  f.panel.loadSource({ ...f.source, text, sha256: sha256(text) });
+  expect(f.panel.selectKey(0, 1)).toBe(true);
+  const selected = f.panel.selectedKeysInfo();
+  expect(f.panel.poseBoneOnStage('head', 'translate', 25, 30)).toEqual({
+    ok: false, error: 'ANIMATION_KEY_ORDER: invalid segment [0, 0]',
+  });
+  expect(f.panel.selectedKeysInfo()).toEqual(selected);
+  expect(f.panel.selectedKeyInfo()?.property).toBe('rotate');
+  expect(f.panel.ops()).toEqual([]);
+  expect(f.panel.undoOp()).toBe(false);
 });

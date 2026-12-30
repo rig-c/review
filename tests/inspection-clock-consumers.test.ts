@@ -8,7 +8,7 @@ import {bindRigStageViewport} from '../web/viewport-pair.ts';
 import {PartInspection,partCatalog} from '../web/part-selection.ts';
 import {formatSeconds} from '../web/animation-inspection.ts';
 import {sourceFunction} from './helpers/4b-source-probe.ts';
-const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('stage-jobs-screen');
+const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('playback-screen','stage-jobs-screen');
 // Execute the actual consumer body with distinct clocks, without importing the page's startup side effects.
 const refresh=main.slice(main.indexOf('function refreshAnimationInspection()'),main.indexOf('\nlet overlays:'));
 test('#1200 formats both rejected seek readouts while keeping the exact seek bounds', () => {

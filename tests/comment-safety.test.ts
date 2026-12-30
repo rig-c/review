@@ -10,7 +10,7 @@ import { requireFeedbackFrames, parseStageComment, projectMark, unprojectMark, r
 import {turnPackage} from './helpers/turn-pad.ts';
 import {loadCompare} from '../src/compare.ts';
 import {freshCompareSession,saveCompareSession} from '../src/compare-session.ts';
-const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('record-screen','strip-export-controls');
+const source=controllerSource('playback-screen','record-screen','strip-export-controls');
 function singleHost(patch:Record<string,any>={}){
  let host:any;const scope:any={activeInterviewImages:null,openReview(){},host:null,isSubmittedFeedback:()=>false,comments:null,bindStageComments:(h:any)=>{host=h;return {};},el:()=>({parentElement:{},hidden:true,childElementCount:0}),document:{getElementById:()=>null},saving:false,persistence:null,seekingControl:false,video:null,rebuildBusy:false,appliedOnStage:null,rigDifference:null,stripPending:null,idleAdjust:null,dialAdjust:null,physicsPreview:{read:()=>[]},meshEditor:null,bonesPanel:null,cutsPanel:null,clothPanel:null,meshPanel:null,rigFieldsPanel:null,idlePanel:null,chestRegions:()=>[],chestCircles:()=>[],chestMarkers:()=>[],inspectionBookmark:()=>({}),session:{feedback:[]},submittedBaseline:null,markDirty(){},renderProposals(){},message(){},restoreInspection(){},parseBookmark(){},inspectionBinding(){},playing:false,player:{held:false,paused:true,pause(){this.paused=true;},hold(on:boolean){this.held=on;},resume(){this.paused=false;}},turnPad:null,playbackIntent:0,desiredPlay:false,suspendedPreview:false,idleHeld:false,heldPhysicsFailed:false,lastFrame:0,playbackCarry:0,stopAudio(){},button:()=>({setAttribute(){}}),...patch};
  const pauseLine=source.slice(source.indexOf('function pause():')).split('\n')[0];

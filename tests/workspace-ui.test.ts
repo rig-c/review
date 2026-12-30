@@ -193,7 +193,7 @@ test('review dialog actions move once to the act row alongside Send comments wit
  expect(dialog).not.toContain('for="review-status"');
  const composition=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
  expect(composition).not.toContain('review-status');expect(composition).not.toContain("getElementById('save')");expect(composition).toContain('bottom.actHome.append(act)');expect(composition).toContain('actHome:actHome??heading');expect(composition).toContain('dialog.remove()');
- const main=await mainSource()+controllerSource('inspection-screen','record-screen','stage-jobs-screen','stage-draft');
+ const main=await mainSource()+controllerSource('inspection-screen','record-screen','stage-jobs-screen','stage-draft','feedback-screen','playback-screen','player-screen');
  expect(main).toContain("rigInspector.row.reveal=()=>");expect(main).not.toContain('dialog.showModal()');expect(main).not.toContain("button('write-review')");
  expect(main).toContain("onStatus:value=>{draftStatus=value;renderDraftState();}");expect(main).toContain('rigAct.renderDraftState(recordSubmission);');expect(composition).toContain('actBar.setSaveState(');for(const id of ['review-draft-state','draft-state'])expect(main+composition).not.toMatch(new RegExp(`text\\('${id}'|el\\('${id}'\\)\\.(title|textContent)`));expect(main).toContain("text('review-message', value);");
  for(const gone of ["button('export')","button('export-markdown')","select('review-status')","button('save')"])expect(main).not.toContain(gone);
@@ -203,7 +203,7 @@ test('review dialog actions move once to the act row alongside Send comments wit
  expect(composition).toContain('recovery.after(sendComments)');
 });
 test('Stage 1 Parts has no hidden verdict handler or verdict route',async()=>{
- const source=await mainSource()+controllerSource('record-screen','inspection-screen','stage-jobs-screen','stage-draft');
+ const source=await mainSource()+controllerSource('record-screen','inspection-screen','stage-jobs-screen','stage-draft','feedback-screen','playback-screen','player-screen');
  const viewControls=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8');
  const parts=between(source,'async function startParts(','bindPartsNavigation(stage)');
  const partsControls=between(viewControls,'export function bindPartsViewControls(','export function bindPartsNavigation(');

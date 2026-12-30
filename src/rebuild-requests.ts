@@ -147,8 +147,8 @@ function parseAnimationArgs(args: unknown): string[] {
     if (seen.has(flag)) bad(`args: ${flag} given twice`);
     seen.add(flag);
     if (value === undefined) bad(`args: ${flag} has no value`);
-    const allowed = PATCH_FLAGS[flag];
-    if (!allowed) bad(`args: ${flag} is not a flag an animation Apply may pass to rig (allowed: ${Object.keys(PATCH_FLAGS).join(', ')})`);
+    const allowed = Object.hasOwn(PATCH_FLAGS, flag) ? PATCH_FLAGS[flag] : undefined;
+    if (!allowed) return bad(`args: ${flag} is not a flag an animation Apply may pass to rig (allowed: ${Object.keys(PATCH_FLAGS).join(', ')})`);
     if (!allowed.includes(value)) bad(`args: ${flag} ${value} (allowed: ${allowed.join(' | ')})`);
   }
   return [...list];

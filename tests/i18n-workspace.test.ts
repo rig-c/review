@@ -106,7 +106,7 @@ test('#756 rendered semantic refusals remain idempotent across repeated translat
 });
 
 test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN while keeping supplied hex prefixes untranslated in code',async()=>{
- const mainSource=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('record-screen');
+ const mainSource=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('feedback-screen','record-screen');
  const compareSource=await readFile(new URL('../web/pair-review.ts',import.meta.url),'utf8');
  const transpiler=new Bun.Transpiler({loader:'ts'});
  const rpStart=mainSource.indexOf('function renderProvenance(): void {'),rpEnd=mainSource.indexOf('\nfunction renderCheckpoints(',rpStart);

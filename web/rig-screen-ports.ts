@@ -1,5 +1,5 @@
 import type {CheckpointPairView} from './rig-host.ts';
-import type {SceneInspection} from '../src/scene-inspection.ts';
+import type {SceneBox,SceneInspection} from '../src/scene-inspection.ts';
 import type {RecordSource} from '../src/job-contract.ts';
 import type {bindPairTransport,PairSide} from './pair-transport.ts';
 import type {PartsIssue} from '../src/parts-comment.ts';
@@ -29,13 +29,13 @@ import type {AppliedAnimation,AppliedRetarget,createJobUiState,AppliedHistoryVie
 import type {RetargetPanel} from './retarget-panel.ts';
 import type {CropWorldMapping} from '../src/chest-regions.ts';
 import type {WorkspaceUI} from './workspace-ui.ts';
-import type {mountRigInspector,bindRigAct,InspectorBlocks} from './inspector-blocks.ts';
+import type {mountRigInspector,mountRigActControls,bindRigAct,RigActState,InspectorBlocks} from './inspector-blocks.ts';
 import type {InstanceAccess} from './instance-access.ts';
 import type {ControlCommand,ControlView} from '../src/control.ts';
 import type {InputState} from '../src/comparison-eligibility.ts';
 import type {InspectionBookmark,InspectionBinding,PersistenceConnection} from './inspection-persistence.ts';
 import type {ReferenceBinding} from '../src/reference.ts';
-import type {Checkpoint,ReviewedSource,ReviewManifest} from '../src/manifest.ts';
+import type {Checkpoint,Json,ReviewedSource,ReviewManifest} from '../src/manifest.ts';
 import type {Feedback,ReviewSession} from '../src/session.ts';
 import type {ReportSeeds} from '../src/report.ts';
 import type {ChestFieldValue} from './chest-regions-tool.ts';
@@ -54,6 +54,9 @@ import type {PhysicsPreview} from './preview.ts';
 import type {RigFieldsPanel} from './rig-fields-panel.ts';
 import type {CheckpointPairMode,CheckpointPairState,PoseSequence,RecordPicture} from './reference-pane.ts';
 import type {RigStageContext,RigDifferenceView} from './rig-stage-context.ts';
+import type {bindScenePlates} from './scene-plates.ts';
+import type {ScheduleContext} from '../src/environment-schedule.ts';
+import type {ReadingsContext} from '../src/readings.ts';
 import type {bindPairScreen} from './pair-screen.ts';
 
 export interface ReviewResponse { scene?:SceneInspection; direction?:DirectionInspection; recordSource?:RecordSource; setsHash?:string; referenceHashes?:Record<string,string>; initialAnimation?:string|null; manifest: ReviewManifest; referenceBinding?:ReferenceBinding; explicitReference?:{id:string;name:string;sha256:string;url:string}; sourcePainting?:{id:string;path:string;sha256:string;url:string}; sourceHash: string; reviewedSource: ReviewedSource; report: ReportSeeds | null; feedbackCatalog: FeedbackCatalog; assetsBase: string; capabilities: { interview?:true; preRig?:true; playback: boolean; modeling: false; motion: false; feedback: boolean; audio: boolean } }
@@ -62,13 +65,14 @@ type StagePorts = Pick<RigStageContext,
  'managed' | 'pairData' | 'paired' | 'editSide' | 'pairPlayers' | 'toolSide' | 'lifecycle' | 'disposed' | 'isActive' |
  'waitForActive' | 'onScreenLanguage' | 'screenDom' | 'el' | 'input' | 'select' | 'button' | 'text' |
  'option' | 'errorText' | 'host' | 'partsOnly' | 'partsCanvas' | 'previousBuildView' | 'selectedSceneCamera'
- | 'heldSceneCamera' | 'fitCamera' | 'playing' | 'duration' | 'view' | 'referenceInput' | 'effectiveView' |
+ | 'heldSceneCamera' | 'fitCamera' | 'mayRender' | 'duration' | 'view' | 'referenceInput' | 'effectiveView' |
  'activeSetupBones' | 'viewDisposers' | 'layers' | 'controlledVideoSample' | 'selectedPerson' |
  'lastPoseFrame' | 'message' | 'referenceUrl' | 'setView' | 'chooseInspectionView' | 'layoutEligibility' |
  'renderLayout' | 'renderSequenceFrame' | 'showReference' | 'renderTransport' | 'drawPlayer' | 'pause' |
  'chooseAxis' | 'applyAxis' | 'activeInterviewImage' | 'showCheckpointPair' | 'showInspector' |
  'currentAuthoredProjection' | 'redrawOverlay' | 'inspectionBookmark' | 'chestRegions' | 'chestCircles' |
- 'chestMarkers'>;
+ 'chestMarkers' | 'syncCheckpointPair' | 'leaveRigDifference' | 'leavePreviousBuild' | 'holdVideoReference' |
+ 'overlays' | 'referenceGeneration'>;
 
 type PairPorts = Readonly<Pick<ReturnType<typeof bindPairScreen>,
  'setEditSide' | 'pairMode' | 'readSideJobState' | 'loadPairRebuildStatus' | 'pairHandoffs' |
@@ -94,6 +98,9 @@ export interface RigScreenPorts extends StagePorts, PairPorts {
  readonly primaryToolbar: HTMLElement;
  readonly secondaryToolbar: HTMLDivElement;
  readonly rigInspector: ReturnType<typeof mountRigInspector>;
+ readonly rigActControls: ReturnType<typeof mountRigActControls>;
+ readonly rigActState: RigActState;
+ readonly sendComments: RigScreenPorts['rigActControls']['sendComments'];
  readonly rigAsk: HTMLButtonElement;
  readonly partsReference: HTMLCanvasElement;
  readonly video: HTMLVideoElement|null;
@@ -103,13 +110,17 @@ export interface RigScreenPorts extends StagePorts, PairPorts {
  readonly checkpointPair: CheckpointPairState|null;
  sceneCameraBinding: {bound:BoundSceneCamera;assets:ModelAssets}|null;
  sceneCameraTrack: SceneCameraFrame|null;
- readonly sceneCameraRefusal: string|null;
+ drawnSceneCamera: RigStageContext['drawnSceneCamera'];
+ sceneComposite: ReturnType<typeof bindScenePlates>|undefined;
+ readonly sceneBox: () => SceneBox|null;
+ sceneCameraRefusal: string|null;
  readonly boundSceneCamera: () => BoundSceneCamera | null;
  readonly activeScene: () => DirectionInspection | undefined;
  readonly rebuildFramingBoxes: WeakMap<ModelAssets, PoseBounds>;
  readonly stage: RigStageContext;
  readonly viewport: ReturnType<typeof bindRigStageViewport>['viewport'];
  readonly rigFramingBox: ReturnType<typeof bindRigStageViewport>['rigFramingBox'];
+ readonly alignCameras: RigScreenPorts['viewport']['alignCameras'];
  readonly paneFrame: RigScreenPorts['viewport']['paneFrame'];
  readonly renderCameraControls: () => void;
  readonly updateCamera: RigScreenPorts['viewport']['updateCamera'];
@@ -120,7 +131,7 @@ export interface RigScreenPorts extends StagePorts, PairPorts {
  readonly directionPanel: ReturnType<typeof bindDirectionPanel>|undefined;
  session: ReviewSession;
  dirty: boolean;
- readonly saving: boolean;
+ saving: boolean;
  stripBusy: boolean;
  readonly feedbackAnimation:()=>string|null;
  readonly pairReview:ReturnType<typeof import('./pair-review.ts').bindPairReview>|null;
@@ -133,6 +144,12 @@ export interface RigScreenPorts extends StagePorts, PairPorts {
  player: RigPlayer | null;
  animation: string;
  time: number;
+ playing: boolean;
+ lastFrame: number;
+ playbackCarry: number;
+ suspendedPreview: boolean;
+ readonly controlWork: number;
+ readonly audioPlaying: Set<HTMLAudioElement>;
  stageClock: StageClock | null;
  comments: ReturnType<typeof bindStageComments>|null;
  readonly recordComments: CommentRow[];
@@ -155,7 +172,7 @@ export interface RigScreenPorts extends StagePorts, PairPorts {
  partModel: unknown;
  stageModelBones: string[]|null;
  readonly hasStageModel: () => boolean;
- readonly inspectedModel: {url:string;prefix:string;sha256:string}|null;
+ inspectedModel: {url:string;prefix:string;sha256:string}|null;
  rebuildStatus: RebuildStatusView|null;
  appliedOnStage: AppliedRecord|AppliedPatch|AppliedDelta|AppliedRetarget|AppliedAnimation|null;
  rebuildBusy: boolean;
@@ -172,7 +189,7 @@ export interface RigScreenPorts extends StagePorts, PairPorts {
  readonly readSetupChest: (p: RigPlayer | null) => { x: number; y: number; } | null;
  readonly activeChestMapping: () => CropWorldMapping;
  readonly referenceSize: { width: number; height: number } | null;
- readonly axisInspection: boolean;
+ axisInspection: boolean;
  readonly sequence: PoseSequence | null;
  readonly reportView: ReturnType<typeof createReportView>;
  readonly wind: ReturnType<typeof createWindModel>;
@@ -188,7 +205,7 @@ export interface RigScreenPorts extends StagePorts, PairPorts {
  readonly rigFieldsPanel: RigFieldsPanel|null;
  readonly idleAdjust: BoneAdjust|null;
  readonly dialAdjust: BoneAdjust|null;
- readonly turnPad: TurnPad|null;
+ turnPad: TurnPad|null;
  readonly animAdjust: BoneAdjust|null;
  readonly meshPanel: MeshPanel|null;
  readonly lastOverlay: OverlaySnapshot|null;
@@ -220,7 +237,10 @@ export interface RigScreenPorts extends StagePorts, PairPorts {
  readonly renderCheckpoint: () => void;
  readonly renderReadingTicks: (force?: boolean) => void;
  readonly activeFrameClock: () => FrameClock | null;
- readonly drawRig: (action:()=>void, previousFrame?:'seek')=>void;
+ inDrawRig: boolean;
+ turnAdjust: BoneAdjust|null;
+ readonly setAdjust: (reposeHeld?:boolean) => void;
+ readonly drawRig: (action:()=>void, previousFrame?:'seek'|((view:NonNullable<RigStageContext['previousBuildView']>)=>void))=>void;
  readonly seekSceneCameraPose: (current: RigPlayer, seconds: number) => void;
  readonly authoredControlSeek: () => ((seconds: number) => void) | undefined;
  readonly chooseAnimation: (name: string, move?: ClipMove) => void;
@@ -270,6 +290,12 @@ export interface RigScreenPorts extends StagePorts, PairPorts {
  readonly populateChestBones: () => void;
  readonly updateChestMapping: () => void;
  readonly renderChest: () => void;
+ readonly feedbackEnvironment: () => Json;
+ readonly feedbackSchedule: () => ScheduleContext|null;
+ readonly readingsContext: () => ReadingsContext|null;
+ readonly enableEnvironment: (modelUrl:string, fetcher:typeof fetch) => void;
+ readonly stepEnvironment: (dt:number) => void;
+ readonly clipDuration: (name:string) => number;
  readonly applyEnvironment: () => void;
  readonly clipMoved: (move: ClipMove) => void;
  environmentCheckBusy: boolean;

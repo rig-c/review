@@ -131,7 +131,7 @@ test('issue export names the environment of a note; a note without one has no en
 });
 
 test('the page records its evaluated environment; physics preview is explicit and Apply keeps the producer patch path',async()=>{
- const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('stage-jobs-screen'),html=(rigWorkspaceMarkup+rigReviewDialogMarkup);
+ const main=controllerSource('playback-screen','feedback-screen','stage-jobs-screen'),html=(rigWorkspaceMarkup+rigReviewDialogMarkup);
  // Exercise the real playback tick and drawRigSteps in the ordinary single-rig path.
  const calls:({kind:'environment'|'advance';seconds:number}|{kind:'draw'})[]=[];
  const noop=()=>{};
@@ -142,7 +142,7 @@ test('the page records its evaluated environment; physics preview is explicit an
   stepEnvironment:(seconds:number)=>calls.push({kind:'environment',seconds}),drawRig:(action:()=>void)=>action(),
   renderSequenceFrame:noop,renderTransport:noop,pause:noop,message:(value:string)=>{throw Error(value);},errorText:String,
  };
- const playback=main.slice(main.indexOf('function drawRigSteps('),main.indexOf('\nfunction configureTurnPad('));
+ const playback=main.slice(main.indexOf('function drawRigSteps('),main.indexOf('\nfunction chooseAxis('));
  const code=new Bun.Transpiler({loader:'ts'}).transformSync(playback);
  const tick=new Function('scope',`with(scope){${code};return tickPlaying;}`)(scope) as (now:number)=>void;
  tick(1000);expect(calls).toEqual([]);

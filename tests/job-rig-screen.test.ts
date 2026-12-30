@@ -141,7 +141,7 @@ test('#709 job-window rig verdict mount and capture path are deleted, not hidden
   expect(rigScreenSource).not.toContain('jobRigScreenDecisions');
   expect(rigScreenSource).not.toContain('submitParts');
   expect(rigScreenSource).not.toContain('freezeJobRigStage');
-  const mainSource = await Bun.file(new URL('../web/main.ts', import.meta.url)).text()+controllerSource('record-screen','inspection-screen','stage-jobs-screen','stage-draft');
+  const mainSource = await Bun.file(new URL('../web/main.ts', import.meta.url)).text()+controllerSource('record-screen','inspection-screen','stage-jobs-screen','stage-draft','feedback-screen','playback-screen','player-screen');
   expect(mainSource).not.toContain('Review the reopened stage.');
   const actSource = await Bun.file(new URL('../src/job-act.ts', import.meta.url)).text();
   expect(actSource).not.toContain('reopen');

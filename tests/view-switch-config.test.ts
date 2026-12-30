@@ -187,7 +187,7 @@ test('#677 production view-state writes stay in the shared constructor and rig c
  const readWeb=(file:string)=>readFileSync(new URL('../web/'+file,import.meta.url),'utf8');
  const controls=readWeb('view-controls.ts');
  const source=[controls.replace(sourceFunction(controls,'createViewControls'),''),
-  ...['main.ts','viewport-pair.ts','reference-pane.ts','previous-build-view.ts','parts-viewport-provider.ts'].map(readWeb)].join('\n');
+  ...['main.ts','player-screen.ts','playback-screen.ts','feedback-screen.ts','viewport-pair.ts','reference-pane.ts','previous-build-view.ts','parts-viewport-provider.ts'].map(readWeb)].join('\n');
  expect(source).not.toContain('[data-view]');expect(source).not.toContain('view-menu-label');expect(source).not.toContain('menuLabels');
  // CI's typecheck proves that the rig layout cannot omit its screen configuration.
  if(false){

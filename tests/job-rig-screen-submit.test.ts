@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {seedHistoricalVerdictAsk} from './helpers/historical-verdict-ask.ts';
 import {expect, test, spyOn} from 'bun:test';
 import {readFile, writeFile} from 'node:fs/promises';
@@ -28,7 +29,7 @@ function baseline(): ReviewSession {
 
 /** Execute the shared Send comments click and observe the act row without mounting a browser. */
 async function mainSend(host: Pick<RigHost, 'submitComments'>) {
-  const source = await Bun.file(new URL('../web/main.ts', import.meta.url)).text();
+  const source = controllerSource('feedback-screen');
   const start = source.indexOf('sendComments.onclick=async()=>{'), end = source.indexOf('async function saveLocalComments(', start);
   expect(start).toBeGreaterThanOrEqual(0);
   expect(end).toBeGreaterThan(start);
