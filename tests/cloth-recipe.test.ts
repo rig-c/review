@@ -147,10 +147,13 @@ test('#111 bar 1: the written config\'s diff lists every path, and a path outsid
 
 test('#111 bar 3: the cloth runner and route never read or reference the producer\'s proposal file or its shape',async()=>{
  const root=join(import.meta.dir,'..');
+ const runnerModules=(await readdir(join(root,'src'))).sort()
+  .filter(name=>/^rebuild-runner(?:-.+)?[.]ts$/.test(name))
+  .map(name=>`src/${name}`);
  const rebuildModules=(await readdir(join(root,'web'))).sort()
   .filter(name=>/^rebuild-client(?:-.+)?[.]ts$/.test(name))
   .map(name=>`web/${name}`);
- for(const file of ['src/cloth-recipe.ts','src/rebuild.ts','src/rebuild-config.ts','src/rebuild-runner.ts','src/rebuild-status.ts','web/cloth-panel.ts',...rebuildModules]){
+ for(const file of ['src/cloth-recipe.ts','src/rebuild.ts','src/rebuild-config.ts',...runnerModules,'src/rebuild-status.ts','web/cloth-panel.ts',...rebuildModules]){
   const text=await readFile(join(root,file),'utf8');
   // No proposal file name, no Proposal type, no import of the producer's propose module or its serializer.
   expect({file,hits:text.match(/proposal\.json|basis\.json|\bProposal\b|serializeProposal|clothConfigEdits|writtenClothConfig|from\s+['"][^'"]*propose(\.ts)?['"]/g)}).toEqual({file,hits:null});

@@ -133,6 +133,8 @@ export function createLiveLifecycle(options: LiveLifecycleOptions = {}): LiveLif
     try {
       await options.flush?.();
     } catch { /* best-effort state flush */ }
+    // An explicit stop owns shutdown once it settles exited during the flush.
+    if (stopped) return;
     // Re-check connection count if a page connected or new work arrived while flushing.
     if (connections > 0 || isBusy()) {
       closing = false;
@@ -144,6 +146,7 @@ export function createLiveLifecycle(options: LiveLifecycleOptions = {}): LiveLif
     try {
       await options.onClose?.(info);
     } catch { /* best-effort close hook */ }
+    if (stopped) return;
     try {
       await options.stopServer?.();
     } catch { /* best-effort server stop */ }

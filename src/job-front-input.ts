@@ -1,12 +1,7 @@
 import type { ValidatedJobSeed } from './job-seeded.ts';
 import { JobError } from './job-store.ts';
-import type { JobHostOptions } from './job-front-types.ts';
-
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-    const proto = Object.getPrototypeOf(value);
-    return proto === Object.prototype || proto === null;
-}
+import { isPlainObject } from './value-checks.ts';
+export { isPlainObject } from './value-checks.ts';
 
 export function exactKeys(value: unknown, allowed: readonly string[]): Record<string, unknown> {
     if (!isPlainObject(value)) throw new JobError('JOB_REQUEST_INVALID');
@@ -42,7 +37,7 @@ export function parseSeededOptions(raw: unknown): ValidatedJobSeed | undefined {
     return Object.freeze({seed, at, epoch});
 }
 
-export function snapshotHostOptions(options: JobHostOptions): JobHostOptions {
+export function snapshotHostOptions<T extends object>(options: T): T {
     const copy = ownData(options);
     if (copy.reuseOnly !== undefined && Object.keys(copy).some(key => ![
         'root', 'stateDir', 'fingerprint', 'reviewer', 'publicationMode', 'readPublished', 'readerId',
@@ -55,7 +50,7 @@ export function snapshotHostOptions(options: JobHostOptions): JobHostOptions {
         const data = ownData(copy.reviewer);
         Object.defineProperty(copy, 'reviewer', {value: {...data}, enumerable: true, configurable: true});
     }
-    return copy as unknown as JobHostOptions;
+    return copy as T;
 }
 
 export function reuseOnlyDescriptor(value: object): PropertyDescriptor | undefined {
