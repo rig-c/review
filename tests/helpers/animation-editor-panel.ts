@@ -53,7 +53,7 @@ export async function measureBottomPanel(session: CdpSession) {
 export async function checkPanelResize(
   session: CdpSession,
   screenshotDir: string | null,
-  server: { port: number },
+  server: { readonly port: number | undefined },
 ) {
   // #781 measures the existing shared panel at 1600x1000 before user resizing.
   await session.setViewport(1600, 1000);
