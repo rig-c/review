@@ -489,7 +489,7 @@ test('Slice 4b: multi-key selection (Shift-click, box drag, group move + 1-step 
     const host = new StubElement('section');
     const stage = new StubElement('div');
     const seeked: number[] = [];
-    const panel = new AnimationInspectionPanel({
+    const options: ConstructorParameters<typeof AnimationInspectionPanel>[0] = {
       host: host as unknown as HTMLElement,
       stage: stage as unknown as HTMLElement,
       select: () => {},
@@ -498,15 +498,17 @@ test('Slice 4b: multi-key selection (Shift-click, box drag, group move + 1-step 
       enabled: () => true,
       preview: () => {},
       apply: async () => {},
-    });
-    panel.loadSource({
+    };
+    const panel = new AnimationInspectionPanel(options);
+    const source = {
       available: true,
       reason: null,
       path: 'animations.json',
       sha256: smileSourceHash,
       text: smileSourceText,
       easings: {},
-    });
+    };
+    panel.loadSource(source);
     panel.model(model, 'smile');
     panel.update(0.3, 1.6);
 
@@ -614,33 +616,27 @@ test('Slice 4b: multi-key selection (Shift-click, box drag, group move + 1-step 
     expect(mBuilder.ops.length).toBe(1);
 
     // Mutant B: ignore parent rotation in poseBoneOnStage -> rotated parent translate lands far from cursor!
-    const webSrc = readFileSync(new URL('../web/animation-inspection.ts', import.meta.url), 'utf8');
+    const webSrc = readFileSync(new URL('../web/animation-bone-math.ts', import.meta.url), 'utf8');
     expect(webSrc).toContain('const localX=Math.abs(det)>1e-8?(parentWorld.d*dx-parentWorld.b*dy)/det:dx;');
     const mutantWebTs = webSrc
       .replace('const localX=Math.abs(det)>1e-8?(parentWorld.d*dx-parentWorld.b*dy)/det:dx;', 'const localX=dx;')
       .replace('const localY=Math.abs(det)>1e-8?(-parentWorld.c*dx+parentWorld.a*dy)/det:dy;', 'const localY=dy;');
-    // jscpd:ignore-start -- in-memory Bun.Transpiler planted-mutant loader repeated for self-contained mutant control
-    const mutantWebJs = new Bun.Transpiler({ loader: 'ts' })
-      .transformSync(mutantWebTs)
-      .replaceAll('../src/', new URL('../src/', import.meta.url).href)
-      .replaceAll('./', new URL('../web/', import.meta.url).href);
-    const modWebMutant = await import(
-      'data:text/javascript;base64,' + Buffer.from(mutantWebJs).toString('base64')
-    );
-    const mHost = new StubElement('section');
-    const mStage = new StubElement('div');
+    const moduleUrl = (source: string) => {
+      const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(source)
+        .replaceAll('../src/', new URL('../src/', import.meta.url).href)
+        .replaceAll('./', new URL('../web/', import.meta.url).href);
+      return 'data:text/javascript;base64,' + Buffer.from(js).toString('base64');
+    };
+    const panelSource = readFileSync(new URL('../web/animation-inspection.ts', import.meta.url), 'utf8');
+    expect(panelSource).toContain('./animation-bone-math.ts');
+    const modWebMutant = await import(moduleUrl(panelSource.replace('./animation-bone-math.ts', moduleUrl(mutantWebTs))));
     const mPanel = new modWebMutant.AnimationInspectionPanel({
-      host: mHost,
-      stage: mStage,
-      select: () => {},
+      ...options,
+      host: new StubElement('section'),
+      stage: new StubElement('div'),
       seek: () => {},
-      project: (x: number, y: number) => ({ x, y }),
-      enabled: () => true,
-      preview: () => {},
-      apply: async () => {},
     });
-    // jscpd:ignore-end
-    mPanel.loadSource({ available: true, reason: null, path: 'animations.json', sha256: smileSourceHash, text: smileSourceText, easings: {} });
+    mPanel.loadSource(source);
     mPanel.model(model, 'smile');
     mPanel.update(0.3, 1.6);
     mPanel.capture(mockPlayer, mockFrame);

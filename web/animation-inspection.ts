@@ -35,7 +35,8 @@ import {AnimationDock} from './animation-panel-dock.ts';
 import {AnimationKeyInspector} from './animation-panel-keys.ts';
 import {AnimationTimeline} from './animation-panel-timeline.ts';
 import {AnimationCurves} from './animation-panel-curves.ts';
-import {inspectionBoneMatrix} from './animation-bone-math.ts';
+import {AnimationBoneTargets} from './animation-bone-targets.ts';
+import {inspectionBoneMatrix,poseTargets} from './animation-bone-math.ts';
 export {buildRulerTicks} from './animation-timeline-math.ts';
 export {formatSeconds} from './format-seconds.ts';
 
@@ -110,6 +111,12 @@ export class AnimationInspectionPanel {
  private disposers:(()=>void)[]=[];
  private boneButtons=new Map<string,HTMLButtonElement>();
  private bonePoints=false;
+ private readonly targets=new AnimationBoneTargets({
+  bones:()=>this.bones,inspection:()=>this.inspection,selection:()=>this.selection.value(),
+  hasLayout:name=>(this.boneButtons.get(name)?.getBoundingClientRect?.().width??0)>0,
+  project:(x,y)=>this.options.project(x,y),
+  editable:()=>this.gateInfo().editable,tracks:()=>this.tracksInfo(),
+ });
 
  // Keyed animation editing state (Slice 3 / Slice 3b / Slice 4a / Slice 4b / Slice 4c)
  private source:AnimationSourceView|null=null;
@@ -229,102 +236,6 @@ export class AnimationInspectionPanel {
    pb.setAttribute('aria-pressed',String(pb.dataset.stagePoseMode===this.poseMode));
   }
   this.redraw();
- }
-
- private isBoneEditableInMode(boneName:string,mode:'rotate'|'translate'=this.poseMode):boolean{
-  if(!this.gateInfo().editable)return false;
-  const props=mode==='rotate'?['rotate']:['translate','translatex','translatey'];
-  return this.tracksInfo().some(
-   c=>c.targetKind==='bone'&&c.target===boneName&&c.editable&&props.includes(c.property),
-  );
- }
-
- private firstEditableTrackIndexForBone(boneName:string,mode:'rotate'|'translate'=this.poseMode):number{
-  const props=mode==='rotate'?['rotate']:['translate','translatex','translatey'];
-  const hit=this.tracksInfo().find(
-   c=>c.targetKind==='bone'&&c.target===boneName&&c.editable&&props.includes(c.property),
-  );
-  return hit?hit.trackIndex:Number.MAX_SAFE_INTEGER;
- }
-
- private overlappingBonesFor(boneName:string,maxScreenDistPx:number):string[]{
-  const origin=this.bones.get(boneName);
-  if(!origin)return [boneName];
-  const originScreen=this.options.project(origin.x,origin.y);
-  const btn=this.boneButtons.get(boneName);
-  const hasRealDomLayout=(btn?.getBoundingClientRect?.().width??0)>0;
-  const out:string[]=[];
-  for(const [name,p] of this.bones){
-   const worldDist=Math.hypot(p.x-origin.x,p.y-origin.y);
-   if(worldDist<=1e-3){
-    out.push(name);
-    continue;
-   }
-   if(hasRealDomLayout&&maxScreenDistPx>0){
-    const sc=this.options.project(p.x,p.y);
-    if(Math.hypot(sc.x-originScreen.x,sc.y-originScreen.y)<=maxScreenDistPx){
-     out.push(name);
-    }
-   }
-  }
-  return out.length>0?out:[boneName];
- }
-
- private sortOverlappingBones(candidates:readonly string[],mode:'rotate'|'translate'=this.poseMode):string[]{
-  const otherMode:'rotate'|'translate'=mode==='rotate'?'translate':'rotate';
-  const boneOrder=new Map((this.inspection?.bones??[]).map((b,i)=>[b.name,i]));
-  return [...candidates].sort((a,b)=>{
-   const aEdit=this.isBoneEditableInMode(a,mode);
-   const bEdit=this.isBoneEditableInMode(b,mode);
-   if(aEdit!==bEdit)return aEdit?-1:1;
-   if(aEdit&&bEdit){
-    const ta=this.firstEditableTrackIndexForBone(a,mode);
-    const tb=this.firstEditableTrackIndexForBone(b,mode);
-    if(ta!==tb)return ta-tb;
-   }
-   const aOther=this.isBoneEditableInMode(a,otherMode);
-   const bOther=this.isBoneEditableInMode(b,otherMode);
-   if(aOther!==bOther)return aOther?-1:1;
-   return (boneOrder.get(a)??0)-(boneOrder.get(b)??0);
-  });
- }
-
- private resolveBoneForStageDrag(boneName:string,mode:'rotate'|'translate'=this.poseMode):string{
-  const selected=this.selection.value();
-  const exactGroup=this.overlappingBonesFor(boneName,2);
-  const editableExact=this.sortOverlappingBones(
-   exactGroup.filter(n=>this.isBoneEditableInMode(n,mode)),
-   mode,
-  );
-  if(editableExact.length>0){
-   if(selected?.kind==='bone'&&editableExact.includes(selected.name)){
-    return selected.name;
-   }
-   return editableExact[0]!;
-  }
-  const hitboxGroup=this.overlappingBonesFor(boneName,12);
-  const editableNearby=this.sortOverlappingBones(
-   hitboxGroup.filter(n=>this.isBoneEditableInMode(n,mode)),
-   mode,
-  );
-  if(editableNearby.length>0){
-   if(selected?.kind==='bone'&&editableNearby.includes(selected.name)){
-    return selected.name;
-   }
-   return editableNearby[0]!;
-  }
-  return boneName;
- }
-
- private resolveBoneForStageClick(boneName:string):string{
-  const group=this.overlappingBonesFor(boneName,2);
-  const candidates=group.length>1?group:this.overlappingBonesFor(boneName,10);
-  if(candidates.length<=1)return boneName;
-  const ordered=this.sortOverlappingBones(candidates,this.poseMode);
-  const selected=this.selection.value();
-  const curIdx=selected?.kind==='bone'?ordered.indexOf(selected.name):-1;
-  if(curIdx<0)return ordered[0]!;
-  return ordered[(curIdx+1)%ordered.length]!;
  }
 
  private autoSyncPoseModeFromProperty(property:string|undefined){
@@ -1189,41 +1100,8 @@ export class AnimationInspectionPanel {
    gesture?.parentWorld??
    (setup.parent?this.boneWorldMatrix(setup.parent):{x:0,y:0,a:1,b:0,c:0,d:1});
   const originWorld=gesture?.originWorld??this.boneWorldMatrix(boneName);
-  const det=parentWorld.a*parentWorld.d-parentWorld.b*parentWorld.c;
-
-  let targetOps:Array<{trackIndex:number;property:string;channel?:number;value:number|readonly number[]}>=[];
-
-  if(mode==='rotate'){
-   const rotTrack=editableMatches.find(c=>c.property==='rotate')!;
-   const vx=worldPt.x-originWorld.x;
-   const vy=worldPt.y-originWorld.y;
-   if(Math.hypot(vx,vy)<1e-6){
-    return {ok:true,ops:this.builder.ops};
-   }
-   const lvx=Math.abs(det)>1e-8?(parentWorld.d*vx-parentWorld.b*vy)/det:vx;
-   const lvy=Math.abs(det)>1e-8?(-parentWorld.c*vx+parentWorld.a*vy)/det:vy;
-   const angleDeg=Math.atan2(lvy,lvx)*(180/Math.PI);
-   const rawDelta=angleDeg-(setup.rotation??0);
-   const wrapped=((((rawDelta+180)%360)+360)%360)-180;
-   const rotVal=cleanMotionNumber(wrapped);
-   targetOps=[{trackIndex:rotTrack.trackIndex,property:'rotate',value:[rotVal]}];
-  }else{
-   const dx=worldPt.x-parentWorld.x;
-   const dy=worldPt.y-parentWorld.y;
-   const localX=Math.abs(det)>1e-8?(parentWorld.d*dx-parentWorld.b*dy)/det:dx;
-   const localY=Math.abs(det)>1e-8?(-parentWorld.c*dx+parentWorld.a*dy)/det:dy;
-   const trackValX=cleanMotionNumber(localX-(setup.x??0));
-   const trackValY=cleanMotionNumber(localY-(setup.y??0));
-   const tr2d=editableMatches.find(c=>c.property==='translate');
-   if(tr2d){
-    targetOps=[{trackIndex:tr2d.trackIndex,property:'translate',value:[trackValX,trackValY]}];
-   }else{
-    const trx=editableMatches.find(c=>c.property==='translatex');
-    const tryTrack=editableMatches.find(c=>c.property==='translatey');
-    if(trx)targetOps.push({trackIndex:trx.trackIndex,property:'translatex',value:[trackValX]});
-    if(tryTrack)targetOps.push({trackIndex:tryTrack.trackIndex,property:'translatey',value:[trackValY]});
-   }
-  }
+  const targetOps=poseTargets(mode,editableMatches,setup,worldPt,originWorld,parentWorld);
+  if(!targetOps)return {ok:true,ops:this.builder.ops};
 
   const groupId=gesture?.undoGroupId??this.builder.beginUndoGroup();
   const savedText=this.builder.text;
@@ -1301,7 +1179,7 @@ export class AnimationInspectionPanel {
    if(!e.isPrimary||e.button!==0||this.isBusy||this.space)return;
    e.stopPropagation();
    const mode:'rotate'|'translate'=e.altKey?(this.poseMode==='rotate'?'translate':'rotate'):this.poseMode;
-   const targetBone=this.resolveBoneForStageDrag(boneName,mode);
+   const targetBone=this.targets.resolveBoneForStageDrag(boneName,mode);
    const setup=this.inspection?.bones.find(b=>b.name===targetBone);
    const originWorld=this.boneWorldMatrix(targetBone);
    const parentWorld=setup?.parent?this.boneWorldMatrix(setup.parent):{x:0,y:0,a:1,b:0,c:0,d:1};
@@ -1393,7 +1271,7 @@ export class AnimationInspectionPanel {
       this.suppressNextBoneClick=false;
       return;
      }
-     const targetName=this.resolveBoneForStageClick(name);
+     const targetName=this.targets.resolveBoneForStageClick(name,this.poseMode);
      this.select({kind:'bone',name:targetName});
     });
     b.className='animation-bone-pick';
@@ -1414,13 +1292,13 @@ export class AnimationInspectionPanel {
     order++;
     continue;
    }
-   const editableNow=this.isBoneEditableInMode(name,this.poseMode);
-   const editableOther=this.isBoneEditableInMode(name,otherMode);
+   const editableNow=this.targets.isBoneEditableInMode(name,this.poseMode);
+   const editableOther=this.targets.isBoneEditableInMode(name,otherMode);
    b.dataset.poseEditable=editableNow?'true':editableOther?'other':'false';
    const zRank=isSelected&&editableNow
     ?500
     :editableNow
-    ?400-Math.min(90,this.firstEditableTrackIndexForBone(name,this.poseMode))
+    ?400-Math.min(90,this.targets.firstEditableTrackIndexForBone(name,this.poseMode))
     :isSelected||editableOther
     ?200+order
     :100+order;
