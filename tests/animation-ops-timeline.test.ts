@@ -378,19 +378,22 @@ test('PR #257 review findings 1-3 (compare read-only gate, retained key live tra
     // Controls (planted mutants) for Findings 1, 2, and 3
     // -------------------------------------------------------------------------
     const srcText = readFileSync(new URL('../web/animation-inspection.ts', import.meta.url), 'utf8');
-    const loadMutant = async (mutatedTs: string) => {
-      const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(mutatedTs);
+    const moduleUrl = (source: string) => {
+      const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(source);
       const resolved = js
         .replaceAll('../src/', new URL('../src/', import.meta.url).href)
         .replaceAll('./', new URL('../web/', import.meta.url).href);
-      return import('data:text/javascript;base64,' + Buffer.from(resolved).toString('base64'));
+      return 'data:text/javascript;base64,' + Buffer.from(resolved).toString('base64');
     };
+    const timeline = readFileSync(new URL('../web/animation-panel-timeline.ts', import.meta.url), 'utf8');
+    const loadTimelineMutant = (source: string) =>
+      import(moduleUrl(srcText.replace('./animation-panel-timeline.ts', moduleUrl(source))));
 
     // Control 1 (Finding 1 mutant: omit !this.options.apply||!this.options.preview gate check)
     expect(srcText).toContain('if(ro||!this.options.apply||!this.options.preview){');
-    const modF1 = await loadMutant(
+    const modF1 = await import(moduleUrl(
       srcText.replace('if(ro||!this.options.apply||!this.options.preview){', 'if(false){'),
-    );
+    ));
     const c1Host = new StubElement('section');
     const c1Panel = new modF1.AnimationInspectionPanel({
       host: c1Host,
@@ -407,10 +410,10 @@ test('PR #257 review findings 1-3 (compare read-only gate, retained key live tra
     c1Panel.dispose();
 
     // Control 2 (Finding 2 mutant: capture stale track & key in mark click handler)
-    expect(srcText).toContain('const liveTrack=this.inspection?.tracks.find(t=>t.pointer===trackPointer)??track;');
-    const modF2 = await loadMutant(
-      srcText
-        .replaceAll('const liveTrack=this.inspection?.tracks.find(t=>t.pointer===trackPointer)??track;', 'const liveTrack=track;')
+    expect(timeline).toContain('const liveTrack=this.view.inspection?.tracks.find(t=>t.pointer===trackPointer)??track;');
+    const modF2 = await loadTimelineMutant(
+      timeline
+        .replaceAll('const liveTrack=this.view.inspection?.tracks.find(t=>t.pointer===trackPointer)??track;', 'const liveTrack=track;')
         .replaceAll('const liveKey=liveTrack.keys[liveIdx]??key;', 'const liveKey=key;'),
     );
     const c2Host = new StubElement('section');
@@ -436,12 +439,12 @@ test('PR #257 review findings 1-3 (compare read-only gate, retained key live tra
     c2Panel.dispose();
 
     // Control 3 (Finding 3 mutant: skip syncRulerInPlace and freeze end at 1.6 in scrub/drag)
-    expect(srcText).toContain('this.syncRulerInPlace(end);');
-    const modF3 = await loadMutant(
-      srcText
+    expect(timeline).toContain('this.syncRulerInPlace(end);');
+    const modF3 = await loadTimelineMutant(
+      timeline
         .replace('this.syncRulerInPlace(end);', '')
-        .replace('const end=this.effectiveEnd();\n   const ratio=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));', 'const end=this.runtimeDuration;\n   const ratio=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));')
-        .replace('end:this.effectiveEnd(),', 'end:this.runtimeDuration,'),
+        .replace('const end=this.effectiveEnd();\n   const ratio=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));', 'const end=this.view.runtimeDuration;\n   const ratio=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));')
+        .replace('end:this.effectiveEnd(),', 'end:this.view.runtimeDuration,'),
     );
     const c3Host = new StubElement('section');
     const c3Seeked: number[] = [];

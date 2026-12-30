@@ -78,8 +78,9 @@ async function actualAnimationActions(document:{createElement(tag:string):Animat
  const source=await Bun.file(new URL('../web/animation-inspection.ts',import.meta.url)).text();
  const controls=(await Bun.file(new URL('../web/view-controls.ts',import.meta.url)).text()).split('export type ThemePreference')[0]!.replace(/^import .*\n/gm,'').replaceAll('export const','const');
  const tree=source.slice(source.indexOf(' private renderTree(){'),source.indexOf(' /**',source.indexOf(' private renderTree(){'))).replace('private renderTree()','function renderTree()');
- const start=source.indexOf("     const mark=button('◆',e=>{");
- const marker=source.slice(start,source.indexOf("     mark.className='animation-key';",start));
+ const timeline=await Bun.file(new URL('../web/animation-panel-timeline.ts',import.meta.url)).text();
+ const start=timeline.indexOf("     const mark=button('◆',e=>{");
+ const marker=timeline.slice(start,timeline.indexOf("     mark.className='animation-key';",start));
  expect(start).toBeGreaterThan(0);expect(tree).toContain('boneHierarchy(this.inspection)');
  const script=`${controls}\nconst button=actionButton;${tree}\nfunction makeMark(track,index,isEditable,cls,readonlyReason){const trackPointer=track.pointer,key=track.keys[index];${marker}return mark;}`;
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(script);
@@ -91,7 +92,7 @@ test('#658 animation tree actions preserve order, literal labels and captured bo
  const actions=await actualAnimationActions(document),seen:unknown[]=[];
  const storedInspection=readAnimationInspection(await inspectionControl(),'control');
  const inspection:AnimationInspection={...storedInspection,slots:[...storedInspection.slots,{name:'sleeve',bone:'probe'}]};
- const host={panes:new Map([['tree',pane]]),inspection,select:(value:unknown)=>seen.push(value)};
+ const host={dock:{panes:new Map([['tree',pane]])},inspection,select:(value:unknown)=>seen.push(value)};
  actions.renderTree.call(host);
  const buttons:AnimationActionNode[]=[];
  const visit=(node:AnimationActionNode)=>{if(node.tagName==='button')buttons.push(node);for(const child of node.children)visit(child);};visit(pane);
@@ -107,7 +108,7 @@ test('#658 actual timeline key action receives native Events, keeps shift/detail
  const selection:Pick<AnimationSideState,'selectedKey'|'selectedKeys'>&{track:typeof liveTrack|null}={track:null,selectedKey:null,selectedKeys:[]};
  const host={inspection:{tracks:[liveTrack]},animation:'idle',runtimeDuration:2,suppressNextKeyClick:false,...selection,channel:1,
   renderChannels:()=>calls.push('channels'),toggleKeySelection:(...args:unknown[])=>calls.push(['toggle',...args]),autoSyncPoseModeFromProperty:(value:string)=>calls.push(['pose',value]),syncTimelineKeysInPlace:()=>calls.push('timeline'),syncKeyInspectorInPlace:()=>calls.push('inspector'),setEditorStatus:(...args:unknown[])=>calls.push(['status',...args]),options:{seek:(value:number)=>calls.push(['seek',value])}};
- const mark=actions.makeMark.call(host,track,0,true,{trackIndex:7,property:'rotate'},'read-only') as AnimationActionNode;
+ const mark=actions.makeMark.call(Object.assign(host,{view:host,panel:host,keys:{sync:host.syncKeyInspectorInPlace}}),track,0,true,{trackIndex:7,property:'rotate'},'read-only') as AnimationActionNode;
  mark.dataset.keyIndex='1';
  mark.dispatchEvent(Object.assign(new Event('click'),{detail:1,shiftKey:false}));expect(calls).toEqual([]);
  mark.dispatchEvent(Object.assign(new Event('click'),{detail:0,shiftKey:true}));
