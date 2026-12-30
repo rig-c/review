@@ -148,7 +148,7 @@ test('rig snapshot race: bind parsed A and refuse replaced B; planted late-hash 
         return data;
       }}));
       if (${mutant}) Bun.plugin({ name: 'planted-late-rig-hash', setup(build) {
-        build.onLoad({ filter: /parts-view\\.ts$/ }, async ({path}) => {
+        build.onLoad({ filter: /parts-view-load\\.ts$/ }, async ({path}) => {
           const source = await originalRead(path, 'utf8'), needle = ${JSON.stringify(binding)};
           if (source.split(needle).length !== 2) throw new Error('mutant binding target is not unique');
           return { contents: source.replace(needle, 'files.push(await hashFile(rigPath));'), loader: 'ts' };

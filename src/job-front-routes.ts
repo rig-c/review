@@ -1,3 +1,4 @@
+import {validEventCursor} from './job-validation.ts';
 import { buildWeb, entryHtml } from './build.ts';
 import type { JobErrorCode, JobHostPorts } from './job-contract.ts';
 import { observeJobBody } from './job-api.ts';
@@ -75,7 +76,7 @@ export function createJobFront(options: {
             if (keys.length > 1 || keys.some(key => key !== 'after'))
                 return failure('JOB_CURSOR_INVALID', 400);
             const after = url.searchParams.get('after');
-            if (after !== null && (!after || after.length > 256))
+            if (after !== null && !validEventCursor(after))
                 return failure('JOB_CURSOR_INVALID', 400);
             const abort = new AbortController();
             streams.add(abort);

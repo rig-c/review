@@ -1,3 +1,4 @@
+import {validEventCursor} from '../src/job-validation.ts';
 import type {EventV3, JobProgressLineV3, JobProgressV3} from '../src/job-contract.ts';
 import type {JobWindowAccess} from './job-session-transport.ts';
 
@@ -52,7 +53,7 @@ export async function* jobWindowEvents(access: JobWindowAccess, after: string | 
                     newline = buffered.indexOf('\n');
                     continue;
                 }
-                if (!event || event.jobId !== access.jobId || typeof event.cursor !== 'string' ||
+                if (!event || event.jobId !== access.jobId || !validEventCursor(event.cursor) ||
                     !Number.isSafeInteger(event.generation) || event.generation < 0 ||
                     !['published', 'pending', 'act', 'closed'].includes(event.type))
                     throw new Error('JOB_STREAM_FAILED');

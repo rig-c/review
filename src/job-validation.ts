@@ -34,3 +34,8 @@ export function jobPath(value: unknown): string {
   }
   return path;
 }
+
+/** A delivered cursor must be usable as the front's opaque reconnect token. */
+export function validEventCursor(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 256;
+}

@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import {validatePngCrop} from './comment-crops.ts';
 import { JOB_API_SCHEMA, JOB_ACT_SCHEMA, type JobEvent } from './job-contract.ts';
 
-import {JobError} from './job-validation.ts';
+import {record} from './value-checks.ts';
+import {JobError, validEventCursor} from './job-validation.ts';
 export {JobError} from './job-validation.ts';
 
 export interface StoredJob<Data> {
@@ -104,13 +105,23 @@ function decode<Data>(row: JobRow): StoredJob<Data> {
   try {
     if (Buffer.byteLength(row.document) > maximumDocumentBytes || !Number.isSafeInteger(row.revision) ||
         row.revision < 0 || ![0, 1].includes(row.active)) throw new Error('Invalid row');
+    const closure: JobClosure | undefined = row.closure == null ? undefined : JSON.parse(row.closure);
+    if (closure !== undefined) {
+      const value = record(closure?.replay?.value);
+      if (row.active || !Number.isSafeInteger(closure?.generation) || closure.generation < 1 ||
+          closure.event?.type !== 'closed' || closure.event.jobId !== row.job_id ||
+          closure.event.generation !== closure.generation || !validEventCursor(closure.event.cursor) ||
+          typeof closure.event.reason !== 'string' || typeof closure.replayKey !== 'string' || !closure.replayKey ||
+          typeof closure.replay?.digest !== 'string' || value?.status !== 'closed' || value.cursor !== closure.event.cursor)
+        throw new Error('Invalid closure');
+    }
     return {
       jobId: row.job_id,
       rootKey: row.root_key,
       revision: row.revision,
       active: row.active === 1,
       data: JSON.parse(row.document) as Data,
-      ...(row.closure ? { closure: JSON.parse(row.closure) as JobClosure } : {}),
+      ...(closure ? {closure} : {}),
     };
   } catch {
     throw new JobError('JOB_STORAGE_FAILED', 'Stored job state is invalid');
