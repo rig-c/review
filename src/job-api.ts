@@ -1280,7 +1280,10 @@ function publicationFormOfActSource(raw: unknown): { readonly raw: unknown; read
   if (!file || file.path !== row.optionSetFile?.path || file.sha256 !== row.optionSetFile?.sha256) {
     throw new JobError('JOB_ACT_INVALID', `act optionSetFile is not the file of set ${named}`);
   }
-  const first = rows[0] as RecordOptionSetBinding;
+  // Restoring set 0 would otherwise discard unrecognized fields on the act's own bindings.
+  exactObject(optionSet, ['id', 'sha256'], 'JOB_ACT_INVALID');
+  exactObject(file, ['path', 'sha256'], 'JOB_ACT_INVALID');
+  const first = exactObject(rows[0], ['questionId', 'setId', 'optionSet', 'optionSetFile'], 'JOB_ACT_INVALID');
   return {
     set,
     raw: { ...item, selection: { ...selection, questionId: first.questionId, setId: first.setId },
