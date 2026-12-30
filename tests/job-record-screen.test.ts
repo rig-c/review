@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {enCatalog} from '../web/catalog-en.ts';
 import {koCatalog} from '../web/catalog-ko.ts';
 import {fixturePublication} from './helpers/job-window-fixture.ts';
@@ -442,7 +443,7 @@ test('#839 record parts pictures keep ordinary inspector eligibility without com
   Object.assign(h.dom.document,{addEventListener(){},removeEventListener(){}});
   const create=h.dom.document.createElement;h.dom.document.createElement=(tag:string)=>{const node=create(tag);node.style.setProperty=()=>{};return node;};
   const ready=await h.screen.prepare(f.display,new AbortController().signal);h.screen.commit(ready!);await h.screen.painted(ready!,new AbortController().signal);
-  const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+  const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('record-screen');
   const inspectorSource=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
   const bindStart=inspectorSource.indexOf('export function bindRigInspectorBlocks('),bindEnd=inspectorSource.indexOf('export function disablePartsInspectorBlocks(',bindStart);
   expect(bindStart).toBeGreaterThanOrEqual(0);expect(bindEnd).toBeGreaterThan(bindStart);

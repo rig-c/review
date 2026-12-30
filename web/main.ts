@@ -1,8 +1,6 @@
 import {rigHost,type CheckpointPairView,type RigHost} from './rig-host.ts';
-import {cameraFromSignature,cameraSignature,clampZoom} from './camera-view.ts';
+import {cameraFromSignature,cameraSignature} from './camera-view.ts';
 import {advanceTake,applyTakeStep,bindScenePlates,loadScenePlates,takeSample,type TakeStep,paintAuthoredRig,drawPlayer as presentDrawPlayer} from './scene-plates.ts';
-import type {SceneInspection} from '../src/scene-inspection.ts';
-import type {RecordSource} from '../src/job-contract.ts';
 import type {InterviewSubjectEntry} from '../src/joined-project.ts';
 import {mountJobScreen,mediaReady,jobSubmissionRefusal} from './job-session.ts';
 import {mountOwnerWorkspace} from './owner-workspace.ts';
@@ -10,96 +8,76 @@ import type {CompareResponse} from '../src/compare.ts';
 import {bindPairTransport,type PairSide} from './pair-transport.ts';
 import {bindPairReview,mountPairReview} from './pair-review.ts';
 import {compareSeekStep} from '../src/compare-playhead.ts';
-import {partsIssueComments,parsePartsIssue,assertPartsIssueBinding,type PartsIssue} from '../src/parts-comment.ts';
+import {partsIssueComments,parsePartsIssue,type PartsIssue} from '../src/parts-comment.ts';
 import type {JobRigMeshHost,JobRigMeshScreen} from './job-rig-screen.ts';
-import {settleAnimationFrames} from './workspace-layout.ts';
 import {bindPartsSubject,type PartsSubjectEntry,type PartsSubjectSession,leaveRigDifference as presentLeaveRigDifference} from './parts-viewport-provider.ts';
 import {rigWorkspaceMarkup,rigReviewDialogMarkup as rigFeedbackMarkup} from '../src/rig-workspace-markup.ts';
 import {bindDirectionPanel} from './direction-panel.ts';
 import type {DirectionInspection} from '../src/direction-inspection.ts';
-import {parseStageComment,parsePictureCommentLabel,feedbackContextComments,feedbackItemComments,projectComments,projectCommentLabels,timeOnlyBasis,requireFeedbackFrames,isTimeOnlyFeedback,type StageComment} from '../src/stage-comment.ts';
-import {
- attachStageCommentList,bindCommentDetailFocus,bindStageComments,clearPairCommentDetails,disablePartsCommentDetails,
- hideProposalFields,renderCheckpointCommentDetail,renderCommentProposals,renderCommentProvenance,
- renderFeedbackDetails,renderPartsCommentProvenance,renderPartsCommentSource,rigStageCommentRefusal,setStageCommentCount,
- showRecordCommentPanel,stageCommentElements,stageCommentGeneral,stageCommentPicture,syncCommentCorrectionStage,
- type CommentRow,type CommentPose,
-} from './stage-comments.ts';
+import {feedbackContextComments,requireFeedbackFrames} from '../src/stage-comment.ts';
+import {attachStageCommentList,bindCommentDetailFocus,bindStageComments,clearPairCommentDetails,renderCheckpointCommentDetail,renderCommentProposals,renderCommentProvenance,renderFeedbackDetails,setStageCommentCount,syncCommentCorrectionStage,type CommentRow} from './stage-comments.ts';
 import {discoverTurnDials} from '../src/turn-pad.ts';
 import {bindTurnPad,type TurnPad} from './turn-pad.ts';
-import {PartExplorer,loadPartModel,partBounds,partCatalog,type PartEntry} from './part-selection.ts';
+import {PartExplorer,loadPartModel,partBounds,partCatalog} from './part-selection.ts';
 import {AnimationInspectionPanel} from './animation-inspection.ts';
 import {formatSeconds} from './format-seconds.ts';
 import {PartThumbnails,pageRegionTable} from './part-thumbnails.ts';
-import { CanvasRenderer, loadModel, RigPlayer, type BoneAdjust, type ModelAssets, type PoseBounds } from '@rig-c/play';
+import {CanvasRenderer,loadModel,RigPlayer,type BoneAdjust,type ModelAssets,type PoseBounds} from '@rig-c/play';
 import {bindSceneCamera,sceneCameraProjection,ComposedTakeError,SCENE_CAMERA_REPORT_MAX_BYTES,type BoundSceneCamera,type SceneCameraFrame} from '@rig-c/play/composed-take';
 import {type CameraTarget} from './viewport-controller.ts';
 import {pairedViewportId,setView as presentSetView,chooseInspectionView as presentChooseInspectionView,layoutEligibility as presentLayoutEligibility,renderLayout as presentRenderLayout,bindRigNavigation,mountRigStagePanes,bindRigStageViewport} from './viewport-pair.ts';
 import {createPreviousBuildView,leavePreviousBuild as presentLeavePreviousBuild} from './previous-build-view.ts';
 import {rendererStatus} from './renderer-status.ts';
-import {panelMake,inspectionViewSwitch,bindAppearance,syncStageLayout,bindInspectorTabs,initialIdleAnimation,automaticIdlePreview,idlePreviewOnOpen,bookmarkCameraKept,describeLayerToggles,unitScaleMessage as presentUnitScaleMessage,bindRigReferenceControls,bindRigSubjectControls,bindPartsViewControls,bindPartsNavigation,mountRigViewControls,describeNativeScale} from './view-controls.ts';
-import {RigOverlays,type OverlayCircle,type OverlayRegion,type OverlaySnapshot,redrawOverlay as presentRedrawOverlay} from './rig-overlays.ts';
+import {panelMake,inspectionViewSwitch,bindAppearance,bindInspectorTabs,initialIdleAnimation,automaticIdlePreview,idlePreviewOnOpen,describeLayerToggles,unitScaleMessage as presentUnitScaleMessage,bindRigReferenceControls,bindRigSubjectControls,mountRigViewControls,describeNativeScale} from './view-controls.ts';
+import {RigOverlays,type OverlaySnapshot,redrawOverlay as presentRedrawOverlay} from './rig-overlays.ts';
 import {type MeshPanel} from './mesh-panel.ts';
-import {bindDensityStripJobs,type DensityStripPanel,type DensityStripViewLike} from './density-strip-panel.ts';
-import {assertMeshPatch,countsText,meshApplyOutcome,meshPatchOps,triangleAgreement,type MeshEntry} from '../src/mesh-entry.ts';
-import {chestOverlayPolygons,evaluateChestForm} from './chest-regions-tool.ts';
-import {bindChestForm,createChestPartBinding,populateChestBones as fillChestBones,renderChestForm,chestPartForNotice,canvasToCrop,chestField as readChestField,chestCircles as readChestCircles,exportChest as exportChestFiles,chestMarkers as readChestMarkers,chestPoseOffset,posedChestMapping,type ChestEditor} from './chest-editor.ts';
-import {exportMesh as exportMeshFiles,meshEditSource,sha256Hex,type MeshEditor} from './mesh-editor.ts';
+import {type DensityStripPanel,type DensityStripViewLike} from './density-strip-panel.ts';
+import {bindChestForm,canvasToCrop,chestField as readChestField,chestPoseOffset,posedChestMapping,type ChestEditor} from './chest-editor.ts';
+import {sha256Hex,type MeshEditor} from './mesh-editor.ts';
 import {setupPoseMesh,type WeightsView} from './weights-view.ts';
-import {readSetupPose,modelBoneNames} from './setup-pose.ts';
-import {requestBonesCheck,type BonesPanel,type BonesCheckView} from './bones-panel.ts';
+import {type BonesPanel} from './bones-panel.ts';
 import {type CutsPanel} from './cuts-panel.ts';
 import {type ClothPanel} from './cloth-panel.ts';
-import {
-  stageChanged as updateDensityPending,type StageChange,type AppliedAnimation,type AppliedRetarget,type RetargetJobView,
-  writeRebuildDraft, stageApplyMeshDelta, stageApplyPatch, stageResetRebuild, stageUndoApply, stageApplyAnimation, stageLoadStripRow, stageResetAnimation, stageApplyRebuild, stageApplyRetarget, stageStripBack,type StageJobScreen,
-  createHandoffRefresh,createJobUiState,directJobUiSink,bindRequirementsCatalog,bindMeshFolds,bindPanelRebuilds,preparePanelPatch,appliedStatus as setAppliedStatus,inspectedCheckView as readInspectedCheck,renderApplied as renderAppliedPanel,renderAppliedBlocks as reconcileAppliedBlocks,retargetStage,type AppliedHistoryView,type UndoView,type AnyJobView,MESH_DELTA_APPLIED_SOURCE,chestStatusForPart,chestSeed,noContourReason,seedLandmarks,makePatch,runReadingsRequest,seedFields,type AppliedDelta,type AppliedPatch,type AppliedRecord,type ConfigPatch,type PatchJobView,type RebuildRefusal,type RebuildStatusView,
-} from './rebuild-client.ts';
-import {type PoseMap,type RetargetPanel} from './retarget-panel.ts';
-import type {RetargetFlags} from '../src/retarget.ts';
-import type {MeshEditDocument} from '../src/mesh-edit.ts';
-import {cropWorldMapping,type CropWorldMapping} from '../src/chest-regions.ts';
+import {type AppliedAnimation,type AppliedRetarget,stageApplyAnimation,stageLoadStripRow,stageResetAnimation,stageStripBack,createJobUiState,type AppliedHistoryView,type AppliedDelta,type AppliedPatch,type AppliedRecord,type RebuildStatusView} from './rebuild-client.ts';
+import {type RetargetPanel} from './retarget-panel.ts';
+import {type CropWorldMapping} from '../src/chest-regions.ts';
 import {mountWorkspaceShell,mountStatusBar,bindWorkspaceUI,bindHeaderModeAvailability,mountCommunicationDock,selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
 import {applyDomI18n,setSourceAttribute,setSourceText,sourceTextContent,onLanguageChange,t,tr} from './i18n.ts';
 import {holdScrubBox,releaseScrubBox} from './scrub-box.ts';
-import {mountRigInspector,mountRigActControls,bindRigAct,mountCompareInspector,bindRigInspectorBlocks,disablePartsInspectorBlocks,bindRigInspectorTools,rigTransportControls,createRigSound,renderRigTransport,renderRigFrameTransport,renderInspectorDropNotices,activeBlocksUI,restoreActiveBlocksUI,type InspectorBlocks,type RigActState} from './inspector-blocks.ts';
+import {mountRigInspector,mountRigActControls,bindRigAct,mountCompareInspector,bindRigInspectorBlocks,bindRigInspectorTools,rigTransportControls,createRigSound,renderRigTransport,renderRigFrameTransport,type InspectorBlocks,type RigActState} from './inspector-blocks.ts';
 import {connectControl} from './control.ts';
 import {connectLiveWindow} from './live-connection.ts';
 import {pageInstanceAccess,readOnlyReason,type InstanceAccess} from './instance-access.ts';
-import {controlComparison,type ControlCommand,type ControlInspection,type ControlView} from '../src/control.ts';
+import {type ControlCommand} from '../src/control.ts';
 import {type InputState,type SingleLayout} from '../src/comparison-eligibility.ts';
-import {parseBookmark,connectInspectionPersistence,restoredZoom,restoreTransaction,captureInputs,restoreInputs,type InspectionBookmark,type InspectionBinding,type PersistenceConnection} from './inspection-persistence.ts';
-import {initialPlayerAnimation,keptAnimation} from '../src/animation-selection.ts';
+import {type PersistenceConnection} from './inspection-persistence.ts';
+import {initialPlayerAnimation} from '../src/animation-selection.ts';
 import {initialReviewSelection} from '../src/open-selection.ts';
-import type {ReferenceBinding} from '../src/reference.ts';
-import type { Checkpoint, Json, Reference, ReviewedSource, ReviewManifest } from '../src/manifest.ts';
-import type { Feedback, ReviewSession } from '../src/session.ts';
-import type { ReportSeeds } from '../src/report.ts';
-import { frameAtTime, timeAtFrame, transportClock, type StageClock } from '../src/frame-clock.ts';
-import { feedbackLastFrame, feedbackTargetNames, type FeedbackCatalog } from '../src/feedback-validation.ts';
-import { createReportView } from './report-view.ts';
-import type { StripInterval, StripRequest } from '../src/strip.ts';
-import {createWindModel,environmentFor,loadModelDocument,environmentContext,environmentJson,type JoltStep,type WindSnapshot} from '../src/environment.ts';
-import {readoutRows,type InspectedCheckView} from '../src/physics-tuning.ts';
-import {createReadingSeek,createReadingTickPlacement,readingsContext as buildReadingsContext,type ReadingsJobView,type ReadingsPanel,type ReadingsRefusal} from './readings-panel.ts';
-import {type ReadingsContext} from '../src/readings.ts';
-import {bindEnvironmentInputs,createEnvironmentPanel,checkAnimation as selectCheckAnimation,windClockOnMove,resetWindClock,type ClipMove,bindEnvironmentCheck,scheduleContext,worldExport,type StageWorld,type WorldExport} from './environment-world.ts';
-import {runRequirementsRequest,type RequirementsJobView,type RequirementsPanel,type RequirementsRefusal} from './requirements-panel.ts';
-import type {RequirementsRequest} from '../src/requirements.ts';
-import {patchRoute} from '../src/retune-route.ts';
+import type {Checkpoint,Json,Reference} from '../src/manifest.ts';
+import type {Feedback,ReviewSession} from '../src/session.ts';
+import {timeAtFrame,transportClock,type StageClock} from '../src/frame-clock.ts';
+import {createReportView} from './report-view.ts';
+import type {StripInterval,StripRequest} from '../src/strip.ts';
+import {createWindModel,type JoltStep} from '../src/environment.ts';
+import {createReadingSeek,createReadingTickPlacement,type ReadingsJobView,type ReadingsPanel} from './readings-panel.ts';
+import {bindEnvironmentInputs,type ClipMove} from './environment-world.ts';
+import {type RequirementsPanel} from './requirements-panel.ts';
 import type {CheckSummary} from '../src/applied-context.ts';
-import {refreshPhysicsRows,type PhysicsPanel} from './physics-panel.ts';
-import {refreshIdleRows,type BoneSetup,type IdlePanel} from './idle-panel.ts';
+import {type PhysicsPanel} from './physics-panel.ts';
+import {type IdlePanel} from './idle-panel.ts';
 import {composeStageAdjust,PhysicsPreview} from './preview.ts';
-import {advancePlayback,cueDue,requestDecodedReferenceTime} from './playback-clock.ts';
+import {advancePlayback,cueDue} from './playback-clock.ts';
 import {type RigFieldsPanel} from './rig-fields-panel.ts';
 import {TURN_BONE} from '../src/rig-fields.ts';
-import {type LocalChannel} from '../src/idle-tracks.ts';
-import type {PatchOp} from '../src/config-patch.ts';
-import {setReferenceInput as presentSetReferenceInput,holdVideoReference as presentHoldVideoReference,readPose,readSequence,renderSequenceFrame as presentRenderSequenceFrame,showReference as presentShowReference,showCheckpointPair as presentShowCheckpointPair,syncCheckpointPair as presentSyncCheckpointPair,mountCheckpointPair as presentMountCheckpointPair,syncQuestionImage as presentSyncQuestionImage,checkpointPairLabels,type CheckpointPairMode,type CheckpointPairState,type PoseSequence,type RecordPicture} from './reference-pane.ts';
+import {setReferenceInput as presentSetReferenceInput,holdVideoReference as presentHoldVideoReference,renderSequenceFrame as presentRenderSequenceFrame,showReference as presentShowReference,showCheckpointPair as presentShowCheckpointPair,syncCheckpointPair as presentSyncCheckpointPair,mountCheckpointPair as presentMountCheckpointPair,syncQuestionImage as presentSyncQuestionImage,type CheckpointPairMode,type CheckpointPairState,type PoseSequence,type RecordPicture} from './reference-pane.ts';
 import {currentAuthoredProjection as presentCurrentAuthoredProjection,rigProject as presentRigProject} from './rig-viewport-provider.ts';
 import {type RigStageContext,type AuthoredRigFrame,type RigDifferenceView} from './rig-stage-context.ts';
 import {bindPairScreen} from './pair-screen.ts';
+import type {RigScreenPorts,ReviewResponse} from './rig-screen-ports.ts';
+import {bindStageDraft} from './stage-draft.ts';
+import {bindStageJobsScreen} from './stage-jobs-screen.ts';
+import {bindInspectionScreen} from './inspection-screen.ts';
+import {bindRecordScreen} from './record-screen.ts';
 
 /** Mount the existing composition again for a live publication; each instance owns its source-bound state. */
 export function mountRigScreen(options?:{root:HTMLElement;url:URL;access:InstanceAccess}):{dispose():void;suspend():void;resume():Promise<void>;ready:Promise<void>} {
@@ -153,7 +131,6 @@ const shortcutDom={
  getElementById:(id:string)=>isActive()?screenDom.getElementById(id):null,
  addEventListener:document.addEventListener.bind(document),removeEventListener:document.removeEventListener.bind(document),
 };
-interface ReviewResponse { scene?:SceneInspection; direction?:DirectionInspection; recordSource?:RecordSource; setsHash?:string; referenceHashes?:Record<string,string>; initialAnimation?:string|null; manifest: ReviewManifest; referenceBinding?:ReferenceBinding; explicitReference?:{id:string;name:string;sha256:string;url:string}; sourcePainting?:{id:string;path:string;sha256:string;url:string}; sourceHash: string; reviewedSource: ReviewedSource; report: ReportSeeds | null; feedbackCatalog: FeedbackCatalog; assetsBase: string; capabilities: { interview?:true; preRig?:true; playback: boolean; modeling: false; motion: false; feedback: boolean; audio: boolean } }
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
   if(paired)id=pairedViewportId(id,editSide);
   const node=lookup(id);
@@ -229,7 +206,6 @@ let previousBuildView:ReturnType<typeof createPreviousBuildView>|null=null;
 let partsSubject:ReturnType<typeof bindPartsSubject>|null=null;
 let setupPartsPersistence:(()=>Promise<void>)|null=null;
 let rigDifference:RigDifferenceView|null=null;
-type CheckpointPairTile={pair:CheckpointPairView;side:'before'|'after'};
 let checkpointPair:CheckpointPairState|null=null;
 let sceneComposite:ReturnType<typeof bindScenePlates>|undefined;
 let sceneCameraBinding:{bound:BoundSceneCamera;assets:ModelAssets}|null=null;
@@ -248,10 +224,10 @@ const stage:RigStageContext={
  screenDom,screenRoot,shortcutDom,lifecycle,managed,paired,isActive,waitForActive,onScreenLanguage,
  applyAxis,chooseAxis,showInspector,
  drawPlayer,drawRig,heldSceneCamera,selectedSceneCamera,currentAuthoredProjection,rigProject,redrawOverlay,
- chestCircles,chestMarkers,chestRegions,activeSetupBones,
+ chestCircles:()=>chestCircles(),chestMarkers:()=>chestMarkers(),chestRegions:()=>chestRegions(),activeSetupBones,
  chooseInspectionView,setView,renderLayout,layoutEligibility,unitScaleMessage,
  showReference,referenceUrl,holdVideoReference,renderSequenceFrame,
- showCheckpointPair,syncCheckpointPair,inspectionBookmark,
+ showCheckpointPair,syncCheckpointPair,inspectionBookmark:()=>inspectionBookmark(),
  leavePreviousBuild,leaveRigDifference,pause,renderTransport,
  pairAssets,pairOverlays,pairPlayers,pairScales,setEditSide:side=>setEditSide(side),toolSide,
  controls,partsCanvas,
@@ -446,7 +422,7 @@ const reportView=createReportView({el,select,button,option,text,reportSource:()=
 // Animate's Environment block: the wind clock advances only with the steps the player takes.
 const wind=createWindModel();
 let joltQueue:JoltStep[]=[],environmentNote='';
-const {environmentApplied,gravityValue,useWorld,stageWorld,syncEnvironmentInputs,stepEnvironment:stepWorldEnvironment}=bindEnvironmentInputs(input,wind,()=>joltQueue,renderEnvironment);
+const {environmentApplied,gravityValue,useWorld,stageWorld,syncEnvironmentInputs,stepEnvironment:stepWorldEnvironment}=bindEnvironmentInputs(input,wind,()=>joltQueue,()=>renderEnvironment());
 /** Animate · Physics tuning (#103): the panel, the inspected model document it maps against, and the check lines of the build on the stage (null: the inspected build, which review has not checked). */
 /** Animate · Idle tracks (#104): the panel; its preview drives `player.adjust`. */
 let idlePanel:IdlePanel|null=null;
@@ -904,7 +880,7 @@ function seekMarker(clip: string | undefined, exact: number, what: string): bool
   seek(exact);
   return true;
 }
-const seekReading=createReadingSeek({pair:()=>pairTransport,duration:()=>duration,clipDuration,seekMarker,message,
+const seekReading=createReadingSeek({pair:()=>pairTransport,duration:()=>duration,clipDuration:name=>clipDuration(name),seekMarker,message,
  hasMessageError:()=>!!screenDom.getElementById('message')?.classList.contains('error')});
 
 
@@ -1477,333 +1453,6 @@ async function start(): Promise<void> {
     }
   } catch (error) { if(disposed)return;message(`Could not open review package: ${errorText(error)}`, true); text('dirty', 'Load failed'); host?.failed(error); }
 }
-/** Parts have a verdict and image-space pixels, never fabricated model/session fields. */
-async function startParts(opened:PartsSubjectEntry,saved:PartsSubjectSession,writes:{capabilityRequired:boolean}):Promise<void>{
- const subject=opened.parts,issues=saved.issues;const partsBaseline=structuredClone(saved);const submittedIssues=new Set(host? saved.issues.map(issue=>issue.id):[]);
- if(!host){
-  localCommentSource={publicationId:'local-parts:'+access.key,sourceHash:subject.sourceHash};
-  for(const issue of saved.issues)submittedIssues.add(issue.id);
- }
- const notes=host?.verdictComments??(localCommentSource?localCommentNotes:null);
- const generalRows=notes?.rows;partsSubmittedIssues=submittedIssues;
- if(!partsOnly)throw new Error('PARTS_SUBJECT_ENTRY_REQUIRED');
- readOnly=host?.record?tr('JOB_REVIEW_READ_ONLY'):readOnlyReason(access,writes.capabilityRequired);
- actReadOnly=readOnlyReason(access,writes.capabilityRequired,host?.ownerActAccess);
- text('package-title',subject.title);text('revision','Parts package, before rigging');text('source-hash',`source ${subject.sourceHash.slice(0,12)}`);setScreenTitle(subject.title);
- bindWorkspace();bindInspector(true);
- const base=host?'/api/stage-parts':'/api/parts';
- const request=async(path:string,init?:RequestInit)=>{
-  const signal=managed?(init?.signal?AbortSignal.any([init.signal,lifecycle.signal]):lifecycle.signal):init?.signal;
-  const response=await fetch(access.route(path),{...init,headers:access.headers(init?.headers),signal});
-  if(managed)await waitForActive();
-  if(!response.ok){const body=await response.json();throw new Error(typeof body.error==='string'?body.error:body.error?.code??'PARTS_PAINT_FAILED');}return response;
- };
- const showCommentCount=()=>setSourceText(rigInspector.comments.button,`Comments (${issues.length+(generalRows?.length??0)})`);
- const changed=()=>{if(/^The source changed, so /.test(draftStatus??''))draftStatus=null;dirty=true;text('dirty','Unsubmitted changes');el('dirty').classList.add('dirty');parts?.refreshImages();rigInspector.actBar.setSaveState({kind:'unsaved',text:'Unsubmitted changes'});renderDraftState();showCommentCount();return persistence?.save();};
- text('rig-empty','Loading package…');
- if(generalRows||host?.record)restoreRecordComments();
- partsSubject=bindPartsSubject({root:inputRoot,active:isActive,data:subject,canvas:partsCanvas,referenceCanvas:partsReference,viewport,el,toolbar:primaryToolbar,commentsHost:el('comments-list-host'),openComments:openReview,hasPicture:()=>!activeInterviewImages,issues,
-  ...(host?.record?{recordComments}:notes?{generalComments:notes,submitting:()=>saving}:{}),
-  request,base,paintingPath:host?'/review-painting':'/api/parts/painting',mesh:()=>layers.mesh,restoreMesh:on=>{layers.mesh=on;input('layer-mesh').checked=on;},images:()=>layers.images,
-  changed:()=>{clearCommentRefusal();if(host?.record){recordCommentsChanged();return;}if(generalRows)persistRecordComments();return changed();},
-  selectionChanged:()=>{parts?.refreshImages();renderAnswerControls();},locked:id=>submittedIssues.has(id)||[...issues,...generalRows??[],...host?.record?recordComments:[]].some(row=>row.id===id&&isSentAlone(row)),refusal:()=>readOnly,drawn:state=>{rigInput=state;renderAnswerControls();if(state.state==='failed')text('rig-empty',state.reason);text('renderer-state',state.state==='loaded'?'Parts raster drawn · Canvas2D':'Rendering failed');text('player-state',state.state==='loaded'?'Parts images · no compiled rig loaded':'Rig load failed');renderLayout();},message,commentError:reportCommentRefusal});
- parts=new PartExplorer(el('workspace-left'),el('selected-part'),()=>{});
- const thumbnails=new PartThumbnails();viewDisposers.push(()=>thumbnails.dispose());
- parts.registerImages({thumbnail:(icon,item,glyph)=>thumbnails.showOriginal(icon,item,()=>partsSubject!.image(item.index),glyph),items:subject.items,selected:partsSubject.selected,solo:partsSubject.solo,visible:partsSubject.visible,select:partsSubject.select,isolate:partsSubject.isolate,show:partsSubject.show});
- const unavailable='PARTS_RIG_UNAVAILABLE: this parts subject has no compiled rig.';
- disablePartsCommentDetails(screenDom,el,unavailable);
- el('strip-panel').hidden=true;
- const renderPartsProvenance=()=>renderPartsCommentProvenance({el,text});
- renderPartsProvenance();viewDisposers.push(onScreenLanguage(renderPartsProvenance));
- renderPartsCommentSource(screenDom,text,subject);
- disablePartsInspectorBlocks(screenDom,unavailable);
- const {overlay,opacity}=bindPartsViewControls(stage,subject,unavailable,secondaryToolbar);
- const state=rigInspector.actBar;state.setSaveState({kind:actReadOnly?'read-only':'unsaved',text:actReadOnly??'Not submitted'});
- bindPartsNavigation(stage);
- if(!host)renderPendingSubjects([]);
- viewport.requestFit();await partsSubject.ready();await waitForActive();text('dirty','Not submitted');message(actReadOnly??(host?.ownerActAccess?'Not submitted':'Parts ready. Source files remain unchanged.'),false,!!host?.ownerActAccess&&!actReadOnly);referenceInput=subject.painting?{state:'loaded'}:{state:'absent'};renderLayout();
- setupPartsPersistence=async()=>{
-  if(host?.record)return;
-  const binding:InspectionBinding={mode:'single',sourceHash:subject.sourceHash,rigs:[null]};
-  const legacyPartsScope='parts:'+access.key+':'+access.base+':'+subject.sourceHash;
-  const partsDraftScope=host?.verdictComments?.jobId&&host?.verdictComments?.draftId?host.verdictComments.jobId+':'+host.verdictComments.draftId:access.key+':'+access.base;
-  const partsScope='parts:'+partsDraftScope+':'+subject.sourceHash;
-  const connection=await connectInspectionPersistence({...persistenceOptions,scope:partsScope,legacyScopes:partsScope!==legacyPartsScope?[legacyPartsScope]:[],binding,baseline:partsBaseline,session:()=>({subject:'parts' as const,issues}),reviewDirty:()=>dirty,
-   recover:value=>{try{if(!value||typeof value!=='object')return null;const row=value as PartsSubjectSession;if(row.subject!=='parts'||!Array.isArray(row.issues)||row.issues.length>1000||Object.keys(row).some(key=>!['subject','issues'].includes(key)))return null;const items=new Map(subject.items.map(item=>[item.name,{...item,imageHash:item.imageHash!}]));const restored=row.issues.map(issue=>{const parsed=parsePartsIssue(issue,false,true,false);assertPartsIssueBinding(parsed,items,subject.sourceHash);return parsed;});if(new Set(restored.map(issue=>issue.id)).size!==restored.length)return null;return {subject:'parts' as const,issues:restored};}catch{return null;}},
-   restoreSession:(value,isDirty)=>{issues.splice(0,issues.length,...value.issues);dirty=isDirty;partsSubject?.refreshComments();showCommentCount();text('dirty',isDirty?'Unsubmitted changes':'Submitted');el('dirty').classList.toggle('dirty',isDirty);state.setSaveState({kind:isDirty?'unsaved':'saved',text:isDirty?'Unsubmitted changes':'Submitted'});},
-   bookmark:()=>({schema:'rig-review-inspection/1',binding,animation:null,time:null,theme:appearance?.get()??'system',layers:{images:layers.images,meshes:layers.mesh,bones:false},view:{schema:'rig-review-view/1',cameras:{rig:null,a:null,b:null,reference:null}},selection:{}}),
-   // Parts comments carry their own explicit view restore. Opening never replays a selection or camera.
-   restoreBookmark:async()=>{},
-   ui:()=>({}),restoreUI:()=>{},afterInputs:()=>{if(!dirty||issues.length===0){const current=partsSubject!.comparison();overlay.checked=current.mode==='overlay';opacity.value=String(current.opacity);return;}partsSubject!.setComparison(overlay.checked?'overlay':'part');partsSubject!.opacity(Number(opacity.value));},onConflict:value=>{draftConflict=value;renderAnswerControls();},onStatus:value=>{draftStatus=value;renderDraftState();}});
-  if(disposed){connection.dispose();return;}persistence=connection;
- };
- await setupPartsPersistence();if(disposed)return;
- if(localCommentSource){restoreLocalSentRows(issues,'schema');partsSubject.refreshComments();showCommentCount();}
- if(generalRows?.length)changed();
- renderPendingSubjects(host?.pendingSubjects?.()??[]);
- if(host){await restorePublicationNavigation();hostAttached=true;host.attach({recordForms:renderRecordForms,message:(value,error,diagnostic)=>message(value,error,false,diagnostic),syncActRow:syncJobActRow,pendingSubjects:renderPendingSubjects,progress:setJobProgress,...host.record?{}:{incompatible:()=>navigationMissing,navigation:()=>({subject:'parts' as const,part:partsSubject!.selected(),solo:partsSubject!.solo(),view,camera:numericView()})},suspend:suspendScreen,resume:resumeScreen,dispose:disposeScreen});host.displayed();}
-
- markScreenReady();
-}
-function showRecordComments(preserveInspector=false):void {
- showRecordCommentPanel(el,rigInspector.comments.panel,rigInspector.collapse,preserveInspector);
-}
-/** Publications without a picture reuse the empty main view; no model is manufactured. */
-async function startRecord(interview?:InterviewSubjectEntry):Promise<void> {
- if(!host?.record&&!interview)throw new Error('JOB_DISPLAY_MISMATCH');
- const missingPicture=host?.record?.missingPicture;
- const unavailable=interview?'MODEL_UNAVAILABLE: no compiled model is supplied in this inspection.':
-  missingPicture==='rig'?'This question refers to a rig version that this publication does not include.':
-  missingPicture==='scene'?'This question refers to a scene that this publication does not include.':
-  'This request has no picture.';
- readOnly=tr(interview?'MODEL_UNAVAILABLE':'JOB_REVIEW_READ_ONLY');
- if(!interview)actReadOnly=readOnlyReason(access,true,host?.ownerActAccess);
- // Image and pair mounts temporarily replace this baseline and release it before viewDisposers run.
- for(const control of controls.zoomButtons.concat(controls.nativeOne!))control.disabled=true;
- viewDisposers.push(controls.replaceViewSwitch({...inspectionViewSwitch(chooseInspectionView,true),disabled:true}));
- bindWorkspace();bindInspector(true);rigInput={state:'absent'};referenceInput={state:'absent'};renderLayout();
- parts=new PartExplorer(el('workspace-left'),el('selected-part'),()=>{},()=>{});text('checkpoints','No checkpoints supplied.');text('dirty','Not submitted');if(interview)message(unavailable);else message(actReadOnly??(host?.record?.questionPicture||host?.record?.planPicture?'':unavailable));
- text('package-title',interview?.label??host!.record!.label);text('revision','');text('source-hash',`source ${(interview?.sourceHash??host!.record!.sourceHash).slice(0,12)}`);
- el('rig-pane').hidden=false;el('rig-empty').hidden=false;text('rig-empty',unavailable);
- for(const region of screenDom.querySelectorAll('.inspector,.workspace-secondary-toolbar'))for(const control of region.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|HTMLButtonElement>('input,select,textarea,button')){
-  if(control===rigInspector.collapse||(!interview&&control===rigInspector.comments.button))continue;
-  control.disabled=true;control.removeAttribute('title');
-  const toggleLabel=control.closest('label.layer-toggle');if(toggleLabel)toggleLabel.removeAttribute('title');
-  if(!control.hasAttribute('aria-label')&&!control.hasAttribute('aria-labelledby')&&control.getAttribute('aria-hidden')!=='true'){
-   const wrappingLabel=control.closest('label'),explicitLabel=control.id?screenDom.querySelector<HTMLLabelElement>(`label[for="${control.id}"]`):null;
-   const labelNode=control instanceof HTMLButtonElement?(control.childElementCount?control.childNodes[0]??null:control):wrappingLabel?(wrappingLabel.querySelector('span')??[...wrappingLabel.childNodes].find(node=>node.nodeType===3&&node.nodeValue?.trim())??null):explicitLabel;
-   const labelText=sourceTextContent(labelNode).trim();
-   if(labelText)setSourceAttribute(control,'aria-label',labelText);
-  }
-  setSourceAttribute(control,'aria-description',unavailable);
- }
- if(interview){
-  const interviewRefusal='INTERVIEW_PICKS_DISABLED: the interview answer form has been removed; discuss options through live job comments.';
-  button('stage-comment').hidden=true;
-  text('provenance-rig',unavailable);text('provenance-motion',unavailable);text('source-files','project.json');
-  text('rig-empty',interviewRefusal);message(interviewRefusal);message(interviewRefusal,true,false,'INTERVIEW_PICKS_DISABLED');
- }else{restoreRecordComments();setupComments();showRecordComments();rigInspector.comments.button.disabled=false;button('stage-comment').disabled=false;}
- const resize=viewport.observeResize();viewDisposers.push(()=>resize.disconnect());
- await workspace?.settle();if(disposed)return;
- if(host?.unavailable){message(t('job.refusal.'+host.unavailable),true,false,host.unavailable);}
- markScreenReady();
- if(!interview){host!.attach({recordForms:renderRecordForms,pendingSubjects:renderPendingSubjects,progress:setJobProgress,message:(value,error,diagnostic)=>message(value,error,false,diagnostic),syncActRow:syncJobActRow,suspend:suspendScreen,resume:resumeScreen,dispose:disposeScreen});host!.displayed();}
-}
-/** #1041 B: checkpoint, signoff and plan-approval forms are retired (#1227, #1229, #1230); record comments stay in Comments. */
-let hostAttached=false;
-let activeInterviewImages:readonly RecordPicture[]|null=null;
-let activeInterviewImage:RecordPicture|null=null;
-let releaseInterview:(()=>void)|null=null;
-
-/** Publication and source bind native comment drafts independently of inspection navigation. */
-function restoreRecordComments(form?:HTMLFormElement):void {
- const local=typeof localCommentSource!=='undefined'?localCommentSource:null;
- const notes=host?.verdictComments??(local?localCommentNotes:null);
- const binding=host?.direction??host?.verdictComments??host?.record??local;
- if(!binding||recordCommentKey)return;
- const route=typeof access!=='undefined'?/^\/jobs\/([^/]+)\/publications\/([^/]+)\//.exec(access?.base??''):null;
- const publicationId=binding.publicationId??form?.dataset.jobPublication??route?.[2],sourceHash=binding.sourceHash;
- const jobId=binding.jobId??route?.[1],draftId=binding.draftId;
- if(!publicationId&&(!jobId||!draftId))throw new Error('JOB_DISPLAY_MISMATCH');
- const prefix=notes?'rig-review-verdict-comments/1:':'rig-review-record-comments/1:';
- const scopePrefix=jobId&&draftId?`${prefix}${jobId}:${draftId}:`:null;
- recordCommentKey=(scopePrefix??`${prefix}${publicationId}:`)+sourceHash;
- const fallbackKey=publicationId?`${prefix}${publicationId}:${sourceHash}`:'';
- const previousKey=binding.previousPublicationId?`${prefix}${binding.previousPublicationId}:${sourceHash}`:'';
- const target=(notes?.rows??recordComments) as CommentRow[]&{knownIds?:Set<string>;storageBound?:boolean};
- const knownIds=(target.knownIds??=new Set<string>());
- const parseRows=(raw:string|null,expectedPub?:string):CommentRow[]|null=>{
-  const saved=JSON.parse(raw??'null');
-  if(!saved||saved.sourceHash!==sourceHash||!Array.isArray(saved.comments)||saved.comments.length>1000)return null;
-  if(expectedPub!==undefined?saved.publicationId!==expectedPub:(typeof saved.publicationId!=='string'||!saved.publicationId))return null;
-  const ids=new Set<string>(),rows=saved.comments as CommentRow[];
-  for(const row of rows){
-   if(!row||typeof row.id!=='string'||!row.id||ids.has(row.id)||typeof row.summary!=='string'||!row.summary.trim()||row.summary.length>1000)throw new Error('JOB_ACT_INVALID');
-   ids.add(row.id);
-   if(notes&&('schema' in row||'target' in row))throw new Error('JOB_ACT_INVALID');
-   if('schema' in row){const issue=parsePartsIssue(row,false,true,false),items=new Map((partsSubject?.items()??[]).map(item=>[item.name,{...item,imageHash:item.imageHash!}]));assertPartsIssueBinding(issue,items,partsSubject!.sourceHash());}
-   else if('target' in row){const mark=parseStageComment((row.context as {comment?:unknown})?.comment),pictures=!host?.direction?recordPictures():undefined;
-    const pairs=host?.checkpointPairs,reference=(mark.bookmark as InspectionBookmark).selection.reference;
-    // A record-source reference pin stays on the sealed-picture path over a retained backdrop.
-    if(pictures&&(!host!.record!.hasPicture||mark.viewport==='reference'&&
-     !manifestReferenceMatches(mark,reference)&&
-     (pairs&&mark.sourceHash===sourceHash||pictures.some(picture=>picture.path===mark.referenceId)))){
-     // #1048: a plan- or question-picture pin restores only through its A1 label, parsed back against a sealed entry.
-     if(mark.viewport!=='reference'||mark.sourceHash!==sourceHash)throw new Error('JOB_DISPLAY_MISMATCH');
-     validateSealedPictureMark(row as Feedback,mark,pictures,pairs?'COMMENT_REFERENCE_MISMATCH':undefined);
-    }else if((!host?.direction&&!host!.record!.hasPicture)||mark.sourceHash!==data.sourceHash)throw new Error('JOB_DISPLAY_MISMATCH');}
-   else if(Object.keys(row).some(key=>key!=='id'&&key!=='summary'))throw new Error('JOB_ACT_INVALID');
-  }
-  if(!notes)projectRecordComments(rows);
-  return rows;
- };
- if(!target.storageBound&&typeof window!=='undefined'&&typeof window.addEventListener==='function'){
-  target.storageBound=true;
-  const onStorage=(event:Pick<StorageEvent,'key'|'newValue'>)=>{
-   if(!recordCommentKey||event.key!==recordCommentKey)return;
-   try{
-    const currentRaw=typeof localStorage.getItem==='function'?localStorage.getItem(recordCommentKey):event.newValue;
-    const incoming=currentRaw===null?[]:parseRows(currentRaw,scopePrefix?undefined:publicationId);
-    if(!incoming)return;
-    const incomingIds=new Set(incoming.map(row=>row.id));
-    const localUnsaved=target.filter(row=>!knownIds.has(row.id)&&!incomingIds.has(row.id));
-    target.splice(0,target.length,...incoming,...localUnsaved);
-    knownIds.clear();for(const row of incoming)knownIds.add(row.id);
-    if(typeof rigInspector!=='undefined'&&typeof setSourceText==='function'){
-     const count=notes?(typeof partsOnly!=='undefined'&&partsOnly?(partsSubject?.issues().length??0)+target.length:target.length):recordComments.length;
-     setSourceText(rigInspector.comments.button,`Comments (${count})`);
-    }
-    if(typeof comments!=='undefined')comments?.refresh();
-    if(typeof partsSubject!=='undefined')partsSubject?.refreshComments();
-    if(typeof renderProposals==='function'&&notes&&!(typeof partsOnly!=='undefined'&&partsOnly))renderProposals();
-    if(typeof renderAnswerControls==='function')renderAnswerControls();
-   }catch{/* Ignore malformed cross-tab storage payloads. */}
-  };
-  window.addEventListener('storage',onStorage,typeof lifecycle!=='undefined'?{signal:lifecycle.signal}:undefined);
- }
- try {
-  const primaryRaw=localStorage.getItem(recordCommentKey);
-  const fallbackRaw=primaryRaw===null&&fallbackKey&&fallbackKey!==recordCommentKey?localStorage.getItem(fallbackKey):null;
-  const previousRaw=primaryRaw===null&&fallbackRaw===null&&previousKey&&previousKey!==recordCommentKey?localStorage.getItem(previousKey):null;
-  const rows=primaryRaw!==null?parseRows(primaryRaw,scopePrefix?undefined:publicationId):
-   fallbackRaw!==null?parseRows(fallbackRaw,publicationId):
-   previousRaw!==null?parseRows(previousRaw,binding.previousPublicationId??undefined):null;
-  if(rows){
-   for(const row of rows){knownIds.add(row.id);if(!target.some(existing=>existing.id===row.id))target.push(row);}
-   if(primaryRaw===null&&typeof localStorage.removeItem==='function'){
-    persistRecordComments();
-    if(fallbackKey&&fallbackKey!==recordCommentKey)localStorage.removeItem(fallbackKey);
-    if(previousKey&&previousKey!==recordCommentKey)localStorage.removeItem(previousKey);
-   }
-   return;
-  }
-  if((scopePrefix||binding.previousPublicationId)&&typeof localStorage.length==='number'&&typeof localStorage.key==='function'){
-   const partsScopePrefix=jobId&&draftId?`rig-review-draft/1:parts:${jobId}:${draftId}:`:null;
-   let unsentCount=0;
-   for(let i=0;i<localStorage.length;i++){
-    const key=localStorage.key(i);
-    if(!key||key===recordCommentKey)continue;
-    if((scopePrefix&&key.startsWith(scopePrefix))||(binding.previousPublicationId&&key.startsWith(`${prefix}${binding.previousPublicationId}:`))){
-     const prior=JSON.parse(localStorage.getItem(key)??'null');
-     if(prior&&typeof prior.sourceHash==='string'&&prior.sourceHash!==sourceHash&&Array.isArray(prior.comments)&&prior.comments.length>0){
-      unsentCount+=prior.comments.length;
-     }
-    }else if(partsScopePrefix&&key.startsWith(partsScopePrefix)&&!key.endsWith(':'+sourceHash)){
-     const prior=JSON.parse(localStorage.getItem(key)??'null');
-     if(prior&&typeof prior.sourceHash==='string'&&prior.sourceHash!==sourceHash&&prior.reviewDirty&&Array.isArray(prior.session?.issues)&&prior.session.issues.length>0){
-      unsentCount+=prior.session.issues.length;
-     }
-    }
-   }
-   if(unsentCount>0){
-    const notice=`The source changed, so ${unsentCount} unsent comment(s) could not be carried over. Please add them again.`;
-    if(typeof draftStatus!=='undefined')draftStatus=notice;
-    if(typeof renderDraftState==='function')renderDraftState();
-   }
-  }
- }catch(error){
-  /* A mismatched or invalid local draft has no authority. A plan-picture pin that cannot be parsed back says so by name (#1048). */
-  const reason=error instanceof Error?error.message:'';
-  if(/^(COMMENT_PICTURE_LABEL_INVALID|COMMENT_REFERENCE_MISMATCH)/.test(reason)&&typeof message==='function')message(reason,true);
- }
-}
-function validateSealedPictureMark(row:Feedback,mark:StageComment,pictures:readonly {path:string;sha256:string}[],mismatch?:string):void {
- const exact=pictures.find(picture=>picture.path===mark.referenceId&&picture.sha256===mark.referenceHash);
- if(mismatch&&(!exact||mark.viewport!=='reference'||(mark.bookmark as InspectionBookmark).selection.reference!==mark.referenceId))
-  throw new Error(mismatch);
- const label=projectComments(feedbackItemComments([row]),exact?[exact]:pictures).split('\n')[0]!.slice(1,-1),parsed=parsePictureCommentLabel(label);
- if(!pictures.some(picture=>parsed.referenceId===picture.path&&parsed.referenceHash===picture.sha256))
-  throw new Error(mismatch??'COMMENT_PICTURE_LABEL_INVALID: the pin does not name a sealed picture of this record');
-}
-function manifestReferenceMatches(mark:StageComment,reference:string|null|undefined):boolean {
- const id=mark.referenceId;
- if(!id||reference!==id||!data?.manifest.references.some(item=>item.id===id))return false;
- const hash=data.explicitReference?.id===id?data.explicitReference.sha256:data.referenceHashes?.[id];
- return !!hash&&hash===mark.referenceHash;
-}
-/** The record draft keeps the sealed picture identities for the life of the publication. */
-function recordPictures():{path:string;sha256:string}[]|undefined {
- const picture=host?.record?.planPicture,rows=[...picture?[{path:picture.path,sha256:picture.sha256}]:[],...host?.record?.questionPictures??[]];
- for(const pair of host?.checkpointPairs?.values()??[])for(const {path,sha256}of [pair.before,pair.after])rows.push({path,sha256});
- return rows.length?rows:undefined;
-}
-function recordJobComments(rows:readonly CommentRow[]=recordComments) {
- return rows.map(row=>'schema' in row?partsIssueComments([row as import('../src/parts-comment.ts').PartsIssue])[0]!:'target' in row?feedbackItemComments([row as Feedback])[0]!:{text:row.summary});
-}
-function projectRecordComments(rows:readonly CommentRow[]):string {
- const entries=recordJobComments(rows);
- const pictures=recordPictures();
- if(!pictures||(!host?.record?.hasPicture&&!host?.checkpointPairs))return projectComments(entries,pictures);
- return projectCommentLabels(entries,mark=>{
-  if(manifestReferenceMatches(mark,(mark.bookmark as InspectionBookmark).selection.reference))return undefined;
-  return pictures.find(picture=>picture.path===mark.referenceId&&picture.sha256===mark.referenceHash)??
-   pictures.find(picture=>picture.path===mark.referenceId);
- });
-}
-/** Comments remain native rows in the draft and feed both act encodings. */
-// @ts-expect-error Extracted from source text by tests/record-answer-comments.test.ts:23,52
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Extracted from source text by tests/record-answer-comments.test.ts:23,52
-function recordCommentWords():string {
- // #1242: a row already sent on its own is not sent again inside a record answer (CONTRACT §1).
- return projectRecordComments(carryRecordRows(recordComments.filter(row=>!isSentAlone(row))));
-}
-function checkpointPairTile(path:string|null,sha256:string|null):CheckpointPairTile|undefined {
- for(const pair of host?.checkpointPairs?.values()??[]){
-  const side=(['after','before'] as const).find(side=>pair[side].path===path&&pair[side].sha256===sha256);
-  if(side)return {pair,side};
- }
-}
-/** The sealed plan picture or question image while it is the reference view's shown image, with or without a retained
- * backdrop (#1068); null otherwise (#1048). */
-function shownPlanPicture():{name:string;path:string;sha256:string}|null {
- if(host?.checkpointPairs&&checkpointPair){
-  const before=checkpointPair.mode==='before'||checkpointPair.mode==='compare';
-  return {...(before?checkpointPair.pair.before:checkpointPair.pair.after),name:before?'Before':'After'};
- }
- const image=host?.record?activeInterviewImage:null,path=image?.path,sha256=image?.sha256;
- return image&&path&&sha256&&recordPictures()?.some(picture=>picture.path===path&&picture.sha256===sha256)?{name:image.name,path,sha256}:null;
-}
-function persistRecordComments():void {
- const local=typeof localCommentSource!=='undefined'?localCommentSource:null;
- const notes=host?.verdictComments??(local?localCommentNotes:null);
- const binding=host?.direction??host?.verdictComments??host?.record??local;
- if(!binding||!recordCommentKey)return;
- const comments=(notes?.rows??recordComments) as CommentRow[]&{knownIds?:Set<string>};
- const knownIds=(comments.knownIds??=new Set<string>());
- try{
-  const raw=typeof localStorage.getItem==='function'?localStorage.getItem(recordCommentKey):null;
-  if(raw!==null){
-   const existing=JSON.parse(raw);
-   const storedRows:CommentRow[]=existing?.sourceHash===binding.sourceHash&&Array.isArray(existing.comments)
-    ?existing.comments.filter((row:CommentRow)=>row&&typeof row.id==='string'&&row.id&&typeof row.summary==='string'&&row.summary.trim()&&row.summary.length<=1000):[];
-   const storedIds=new Set(storedRows.map(row=>row.id));
-   const survivingLocal=comments.filter(row=>!knownIds.has(row.id)||storedIds.has(row.id));
-   const survivingIds=new Set(survivingLocal.map(row=>row.id));
-   const addedFromOther=storedRows.filter(row=>!knownIds.has(row.id)&&!survivingIds.has(row.id));
-   const kept=survivingLocal.filter(row=>knownIds.has(row.id));
-   const localNew=survivingLocal.filter(row=>!knownIds.has(row.id));
-   comments.splice(0,comments.length,...kept,...addedFromOther,...localNew);
-  }
-  knownIds.clear();for(const row of comments)knownIds.add(row.id);
-  const activePub=binding.publicationId;
-  const prefix=notes?'rig-review-verdict-comments/1:':'rig-review-record-comments/1:';
-  if(typeof localStorage.removeItem==='function'){
-   if(activePub&&`${prefix}${activePub}:${binding.sourceHash}`!==recordCommentKey)localStorage.removeItem(`${prefix}${activePub}:${binding.sourceHash}`);
-   if(binding.previousPublicationId&&`${prefix}${binding.previousPublicationId}:${binding.sourceHash}`!==recordCommentKey)localStorage.removeItem(`${prefix}${binding.previousPublicationId}:${binding.sourceHash}`);
-  }
-  if(notes&&!comments.length)localStorage.removeItem(recordCommentKey);
-  else localStorage.setItem(recordCommentKey,JSON.stringify({publicationId:activePub,sourceHash:binding.sourceHash,comments}));
- }catch{/* In-memory comments remain bound to this host. */}
-}
-function recordCommentsChanged():void {
- if(!host?.record&&!host?.direction)return;
- if(/^The source changed, so /.test(draftStatus??''))draftStatus=null;
- persistRecordComments();
- setSourceText(rigInspector.comments.button,`Comments (${recordComments.length})`);
- renderDraftState();
-}
-/** Comments remain native rows (#992); checkpoint pairs take the reference viewport (#1229). */
-
 function showCheckpointPair(mode:CheckpointPairMode):Promise<void> {return presentShowCheckpointPair(stage, mode);}
 
 function syncCheckpointPair(keepReplay?:boolean,mode?:CheckpointPairMode):Promise<void> {return presentSyncCheckpointPair(stage, keepReplay, mode);}
@@ -1812,51 +1461,6 @@ function mountCheckpointPair(pair:CheckpointPairView|undefined,mode?:CheckpointP
 
 function syncQuestionImage():void {return presentSyncQuestionImage(stage);}
 /** Record forms take the record section in the right panel (#1041). */
-function renderRecordForms(_forms:readonly HTMLElement[]):void {
- if((typeof checkpointPair==='undefined'||!checkpointPair)&&typeof syncQuestionImage==='function')syncQuestionImage();
- if(host?.record){
-  hideProposalFields(el('proposal-panel'));
-  setStageCommentCount(rigInspector.comments.button,recordComments.length);comments?.refresh();partsSubject?.refreshComments();
- }
- rigAsk.onclick=null;
- renderDraftState();
-}
-/** Navigation alone crosses publication identity. The source's draft and submitted baseline were loaded normally above. */
-async function restorePublicationNavigation():Promise<void> {
- const navigation=host?.navigation;if(!navigation)return;
- if(navigation.subject==='parts'){
-  if(!partsSubject)return;
-  const opened=await api<PartsSubjectEntry>('/api/review');
-  const exists=navigation.part===null||opened.parts.items.some(item=>item.name===navigation.part);
-  partsSubject.select(exists?navigation.part:null);partsSubject.isolate(exists&&navigation.solo);parts?.refreshImages();
-  await partsSubject.paint();
-  view=navigation.view==='reference'?'reference':navigation.view==='compare'?'compare':'rig';renderLayout();
-  viewport.cancelFit();
-  for(const target of ['rig','reference']as const){const camera=navigation.camera.cameras[target];if(camera)viewport.writeCamera(target,camera);}
-  viewport.state.cameraSync=navigation.camera.cameraSync??false;fitCamera();
-  navigationMissing=!exists;if(!exists)message(tr('job.incompatible'));return;
- }
- if(partsOnly)return;
- const bookmark=structuredClone(navigation.bookmark);bookmark.binding=inspectionBinding();
- let missing=false;
- if(bookmark.selection.part){
-  const {side,slot,mode}=bookmark.selection.part;bookmark.selection.part={side,slot,mode};
-  try{parts?.validate(bookmark.selection.part);}catch{bookmark.selection.part=null;missing=true;}
- }
- if(bookmark.selection.checkpoint&&!data.manifest.checkpoints.some(item=>item.id===bookmark.selection.checkpoint))bookmark.selection.checkpoint=null;
- if(bookmark.selection.reference&&!data.manifest.references.some(item=>item.id===bookmark.selection.reference)){bookmark.selection.reference=null;bookmark.view.cameras.reference=null;missing=true;}
- if(bookmark.animation&&!assets?.animations.some(item=>item.name===bookmark.animation)){bookmark.animation=null;bookmark.time=0;bookmark.selection.axis=null;missing=true;}
- if(bookmark.selection.turn){try{if(!turnPad)throw new Error('TURN_UNAVAILABLE');turnPad.state.validate(bookmark.selection.turn);}catch{delete bookmark.selection.turn;missing=true;}}
- if(bookmark.selection.partSet&&!player?.sets().some(item=>item.name===bookmark.selection.partSet)){bookmark.selection.partSet=null;missing=true;}
- if(bookmark.selection.axis){const saved=bookmark.selection.axis,axis=data.manifest.axes.find(item=>item.id===saved.id);if(!axis||axis.animation!==bookmark.animation||saved.value<axis.min||saved.value>axis.max){bookmark.selection.axis=null;missing=true;}}
- const info=await inspectionReferenceInfo(bookmark.selection.reference===undefined?select('reference-select').value:bookmark.selection.reference,new AbortController().signal);
- const limit=inspectionTimeLimit(bookmark,info);
- if(bookmark.time!==null&&(bookmark.time<0||bookmark.time>limit&&limit>=0)){bookmark.time=0;missing=true;}
- if(bookmark.selection.person&&!info.people.includes(bookmark.selection.person)){bookmark.selection.person=null;missing=true;}
- await restoreInspection(bookmark,new AbortController().signal,true,'fit-on-range');
- persistence?.save();
- navigationMissing=missing;if(missing)message(tr('job.incompatible'));
-}
 function suspendScreen():void {
  if(suspended||disposed)return;
  stopProgressTimer();
@@ -1957,1376 +1561,228 @@ async function playPreview():Promise<void> {
  if(video&&referenceInput.state==='loaded'&&!previousBuildView?.active()){try{await video.play();}catch(error){pause();message(`Playback is paused: ${errorText(error)}. Use Play to retry.`,true);return;}}
  if(!mayRender()||intent!==playbackIntent||!desiredPlay){if(!desiredPlay)video?.pause();return;}playing=true;lastFrame=0;player?.hold(false);player?.resume();button('play').textContent='Ⅱ';button('play').setAttribute('aria-label','Pause');
 }
-function localDraft():boolean{return !!comments?.draft()||dirty;}
-function controlState():ControlInspection {
- const rigFrame=viewport.paneFrame('rig'),referenceFrame=viewport.paneFrame('reference');
- const rigScale=managed&&suspended&&rigFrame?rigFrame.baseScale*viewport.state.zoom:viewport.state.rigScale;
- const referenceScale=managed&&suspended&&referenceFrame?referenceFrame.baseScale*viewport.state.referenceZoom:viewport.state.referenceScale;
- const box=assets?.stage??player?.bounds(),center=rigFrame?.center??(box?{x:box.x+box.width/2,y:box.y+box.height/2}:null);
- return {part:parts?.value()??null,partGeneration:parts?.observation()?.generation??null,view:numericView(),theme:appearance?.get()??'system',layout:'auto',effectiveLayout:el('stage-layout').dataset.orientation==='vertical'?'column':'row',cameras:{rig:{zoom:player?viewport.state.zoom:1,pan:{x:center&&viewport.state.cameraCenter?(center.x-viewport.state.cameraCenter.x)*rigScale:0,y:center&&viewport.state.cameraCenter?(viewport.state.cameraCenter.y-center.y)*rigScale:0}},reference:{zoom:referenceSize?viewport.state.referenceZoom:1,pan:{x:referenceSize&&viewport.state.referenceCenter?(referenceSize.width/2-viewport.state.referenceCenter.x)*referenceScale:0,y:referenceSize&&viewport.state.referenceCenter?(referenceSize.height/2-viewport.state.referenceCenter.y)*referenceScale:0}}},animation:animation||null,time,playing,loop:canRepeatIdle()?'idle':'off',layers:{images:!!player&&layers.images,meshes:!!player&&layers.mesh,bones:!!player&&layers.bones},ready:!!data,seeking:seekingControl||!!video?.seeking||!!persistence?.restoring(),dirty:localDraft(),busy:saving||stripBusy||!!persistence?.restoring(),feedbackEligible:!persistence?.restoring(),comparison:controlComparison(layoutEligibility()),capabilities:{camera:!!player,referenceCamera:!!referenceSize,animation:!!player,time:duration>0,playback:duration>0,layers:{images:!!player,meshes:!!player,bones:!!player}}};
-}
-async function applyControl(command:ControlCommand,signal:AbortSignal):Promise<void> {
- if(dispatchSharedControl(command,signal,()=>localDraft()||saving||stripBusy,!!player))return;
- if(command.type==='camera'||command.type==='fit'){
-  const target=command.target;if(target!=='rig'&&target!=='reference')throw new Error('CONTROL_CAMERA_MODE: single review has no A/B panes');
-  const frame=paneFrame(target);if(!frame)throw new Error('CONTROL_CAMERA_UNAVAILABLE');
-  if(command.type==='fit')fitActiveCamera(target);else updateCamera(target,{zoom:command.zoom,pan:{x:command.pan.x/frame.width,y:command.pan.y/frame.height}});return;
- }
- if(command.type==='animation'){if(!assets?.animations.some(a=>a.name===command.name))throw new Error('CONTROL_ANIMATION_UNAVAILABLE');chooseAnimation(command.name);return;}
- if(command.type==='playback'){
-  if(command.value==='pause'){hiddenControlPlayback=false;pause();}
-  else{
-   await playPreview();if(!playing)throw new Error('CONTROL_PLAYBACK_REFUSED');
-   if(!isActive()&&managed){hiddenControlPlayback=true;cancelAnimationFrame(frameHandle);frameHandle=requestAnimationFrame(tick);}
-  }
-  return;
- }
- if(command.type==='time'){
-  if(!Number.isFinite(command.seconds)||command.seconds<0||command.seconds>duration)throw new Error('CONTROL_TIME_OUTSIDE_DOMAIN');
-  pause();seekingControl=true;try{await inspectControlTime(command.seconds,signal,false,!previousBuildView?.active(),authoredControlSeek());}finally{seekingControl=false;}
- }
-}
-async function inspectControlTime(target:number,signal:AbortSignal,preserveSeconds=false,useReference=true,authoredSeek?:(seconds:number)=>void):Promise<void> {
- if(signal.aborted)throw new Error('CONTROL_SUPERSEDED');
- // #191: a control seek is a clip move like the transport's: a seek to 0 restarts the wind clock while the exported world is in use.
- clipMoved({kind:'seek',to:target});
- const media=!useReference||activeScene()||authoredSeek?null:video;
- if(!media){time=target;if(authoredSeek)authoredSeek(target);else if(player?.current){player.seek(activeScene()?takeSample(activeScene()!,target).sourceTime:target);drawRig(()=>player!.draw(),'seek');}renderSequenceFrame();renderTransport();return;}
- if(media.readyState<1||target>media.duration)throw new Error('CONTROL_REFERENCE_UNAVAILABLE');
- const previousPosition=media.currentTime;
- const commit=(actual:number)=>{
-  if(signal.aborted||media!==video)throw new Error('CONTROL_SUPERSEDED');
-  if(!Number.isFinite(actual)||actual<0||actual>duration)throw new Error('CONTROL_TIME_OUTSIDE_DOMAIN');
-  const seconds=preserveSeconds?target:actual;
-  if(player?.current){player.seek(seconds);drawRig(()=>player!.draw(),'seek');}time=seconds;
-  controlledVideoSample={media,position:media.currentTime,time:actual};if(axisInspection&&duration>0){const axis=data.manifest.axes.find(item=>item.id===select('axis-select').value&&item.animation===animation);if(axis){const value=axis.min+actual/duration*(axis.max-axis.min);input('axis-value').value=String(value);text('axis-value-label',value.toFixed(3));}}renderSequenceFrame();renderTransport();
- };
- try{const actual=await decodedControlTime(media,target,signal);if(signal.aborted||media!==video)throw new Error('CONTROL_SUPERSEDED');commit(actual);if(Math.abs(actual-target)>1e-6)message(`Reference decoded ${actual.toFixed(4)} s · requested ${target.toFixed(4)} s. The rig and saved view use the decoded timestamp.`);}
- catch(error){
-  // Superseding local/remote input owns its position; never undo it. Other
-  // refusals recover the prior reference through the same decoded-frame path.
-  if(signal.aborted||media!==video)throw error;
-  try{commit(await decodedControlTime(media,previousPosition,signal));}catch(recovery){throw new Error(`Reference inspection failed (${errorText(error)}); prior inspection recovery failed (${errorText(recovery)})`);}
-  throw error;
- }
-}
-async function decodedControlTime(media:HTMLVideoElement,target:number,signal:AbortSignal):Promise<number> {
- if(signal.aborted)throw new Error('CONTROL_SUPERSEDED');
- if(!media.seeking&&media.currentTime===target&&controlledVideoSample?.media===media&&controlledVideoSample.position===target)return controlledVideoSample.time;
- return await new Promise<number>((resolve,reject)=>{
-  let actual:number|null=null,done=false,cancelFrame:(()=>void)|undefined;
-  const cleanup=()=>{clearTimeout(timer);media.removeEventListener('seeked',onSeek);signal.removeEventListener('abort',abort);cancelFrame?.();};
-  const finish=()=>{if(!done||actual===null)return;cleanup();if(signal.aborted){reject(new Error('CONTROL_SUPERSEDED'));return;}resolve(actual);};
-  const onSeek=()=>{done=true;if(typeof media.requestVideoFrameCallback!=='function')actual=media.currentTime;finish();};
-  const abort=()=>{cleanup();reject(new Error('CONTROL_SUPERSEDED'));};
-  const timer=setTimeout(()=>{cleanup();reject(new Error('CONTROL_REFERENCE_TIMEOUT'));},10000);
-  media.addEventListener('seeked',onSeek);signal.addEventListener('abort',abort,{once:true});
-  if(typeof media.requestVideoFrameCallback==='function')cancelFrame=requestDecodedReferenceTime(media,time=>{actual=time;finish();});
-  media.currentTime=target;
- });
-}
-function numericView():ControlView {
- const value=viewport.numericView();
- if(previousBuildView?.active()){
-  // The two world cameras are shown in the viewport readout. Source-bound evidence
-  // still has one rig and never treats the previous build as a reference asset.
-  value.cameras.reference=null;value.cameraSync=viewport.state.cameraSync;
- }
- return value;
-}
-function inspectionBinding():InspectionBinding{return {mode:'single',sourceHash:data?.sourceHash??host!.record!.sourceHash,rigs:[data?.reviewedSource.rig?.sha256??null]};}
-// Persist the displayed inspection clock; the runtime clock accumulates across idle loops for physics.
-function inspectionBookmark():InspectionBookmark {if(rigDifference)return structuredClone(rigDifference.bookmark);const turn=turnPad?.snapshot(),turnSelection=turn?{turn}:{};return {schema:'rig-review-inspection/1',binding:inspectionBinding(),animation:animation||null,time:heldSceneCamera()?.frame.authoredSeconds??time,theme:appearance?.get()??'system',layers:{images:layers.images,meshes:layers.mesh,bones:layers.bones},view:numericView(),selection:{...turnSelection,part:parts?.value()??null,view:view==='reference'&&previousBuildView?.active()?'rig':view,checkpoint:checkpoint?.id??null,reference:select('reference-select').value||null,person:selectedPerson||null,inspector:screenDom.querySelector<HTMLElement>('[data-mode][aria-pressed="true"]')?.dataset.mode??selectedInspector(screenDom)??'rig',partSet:select('part-set').disabled?null:select('part-set').value,axis:axisInspection?{id:select('axis-select').value,value:Number(input('axis-value').value)}:null}};}
-async function restoreInspection(bookmark:InspectionBookmark,signal:AbortSignal,preserveSeconds=false,keepCamera:boolean|'fit-on-range'=true,feedback?:Feedback):Promise<void> {
- const pictureHost=feedback&&(host?.checkpointPairs||host?.record);
- if(pictureHost){
-  const picture=await prepareInspection(bookmark,signal,feedback);
-  if(picture){await restoreSealedPicture(bookmark,picture,signal);return;}
- }
- await restoreTransaction(async()=>{
-  if(!pictureHost)await prepareInspection(bookmark,signal);
-  if(pictureHost||checkpointPair?.replayFor!==undefined)checkpointPair?.release();
- },()=>({bookmark:inspectionBookmark(),inputs:captureInputs(inputRoot)}),()=>applyInspection(bookmark,signal,preserveSeconds,keepCamera),async previous=>{await applyInspection(previous.bookmark,new AbortController().signal);restoreInputs(previous.inputs,undefined,inputRoot);});
-}
-const navigationBookmark=()=>checkpointPair?structuredClone(checkpointPair.bookmark):inspectionBookmark();
-/** Read the SELECTED reference without replacing the currently inspected DOM/player. */
-async function inspectionReferenceInfo(id:string|null,signal:AbortSignal):Promise<{width:number;height:number;duration:number|null;people:string[]}> {
- if(!id)return {width:0,height:0,duration:null,people:[]};
- const reference=data.manifest.references.find(r=>r.id===id);if(!reference)throw new Error('Saved reference is not declared');
- if(id===select('reference-select').value&&referenceSize)return {...referenceSize,duration:reference.type==='video'&&video?video.duration:sequence?sequence.frames[sequence.frames.length-1]!.t-sequence.frames[0]!.t:null,people:sequence?[...new Set(sequence.frames.flatMap(f=>f.people.map(p=>p.id)))]:[]};
- if(reference.type==='pose'){const response=await fetch(referenceUrl(reference),{signal});if(!response.ok)throw new Error('Saved pose reference is unavailable');const value:unknown=await response.json(),canonical=readSequence(value);if(canonical)return {width:canonical.width,height:canonical.height,duration:canonical.frames[canonical.frames.length-1]!.t-canonical.frames[0]!.t,people:[...new Set(canonical.frames.flatMap(f=>f.people.map(p=>p.id)))]};const pose=readPose(value);return {width:pose.width,height:pose.height,duration:null,people:[]};}
- if(reference.type==='image')return await new Promise((resolve,reject)=>{const image=new Image(),clean=()=>{clearTimeout(timer);signal.removeEventListener('abort',fail);image.onload=null;image.onerror=null;},fail=()=>{clean();reject(new Error('Saved reference image unavailable'));},timer=setTimeout(fail,10000);image.onload=()=>{clean();resolve({width:image.naturalWidth,height:image.naturalHeight,duration:null,people:[]});};image.onerror=fail;signal.addEventListener('abort',fail,{once:true});image.src=referenceUrl(reference);});
- const media=document.createElement('video');media.preload='metadata';media.muted=true;
- try{media.src=referenceUrl(reference);await waitReferenceMetadata(media,signal);return {width:media.videoWidth,height:media.videoHeight,duration:media.duration,people:[]};}finally{media.pause();media.removeAttribute('src');media.load();}
-}
-/** One duration bound for validation and carried publication navigation. */
-function inspectionTimeLimit(bookmark:InspectionBookmark,info:{duration:number|null}):number {
- const selection=bookmark.selection;
- const track=data.manifest.sceneReport&&bookmark.animation&&boundSceneCamera()?.sample(bookmark.animation,{endpoint:'terminal'});
- if(track)return track.authoredSeconds;
- if(bookmark.animation&&data.direction?.candidateClip===bookmark.animation)return data.direction.take.duration;
- if(activeScene()&&bookmark.animation===data.scene?.animation)return activeScene()!.take.duration;
- const clipDuration=bookmark.animation?assets?.animations.find(a=>a.name===bookmark.animation)?.duration:undefined,referenceId=selection.reference===undefined?select('reference-select').value:selection.reference,isVideo=data.manifest.references.find(r=>r.id===referenceId)?.type==='video';
- return clipDuration===undefined?info.duration??0:isVideo&&info.duration!==null?Math.min(clipDuration,info.duration):clipDuration;
-}
-async function prepareInspection(bookmark:InspectionBookmark,signal:AbortSignal,feedback?:Feedback):Promise<{path:string;sha256:string}|void> {
- const selection=bookmark.selection;
- if(feedback){
-  const mark=parseStageComment((feedback.context as {comment?:unknown}|undefined)?.comment),pairs=host?.checkpointPairs;
-  const pictures=recordPictures(),picture=pictures?.find(item=>item.path===mark.referenceId&&item.sha256===mark.referenceHash);
-  if(mark.viewport==='reference'&&(pairs||host?.record&&(!host.record.hasPicture||picture))&&!manifestReferenceMatches(mark,selection.reference)){
-   if(signal.aborted)throw new Error('Inspection restore superseded');
-   if(pairs&&mark.sourceHash!==(host?.record?.sourceHash??data.sourceHash))
-    throw new Error('COMMENT_REFERENCE_MISMATCH');
-   validateSealedPictureMark(feedback,mark,pictures??[],pairs?'COMMENT_REFERENCE_MISMATCH':undefined);
-   return picture;
-  }
- }
-
- if(selection.turn){if(!turnPad)throw new Error('TURN_UNAVAILABLE');turnPad.state.validate(selection.turn);}
- parts?.validate(selection.part);
- if(bookmark.animation&&!assets?.animations.some(a=>a.name===bookmark.animation))throw new Error('Saved animation is absent from this rig');
- if(selection.reference&&!data.manifest.references.some(r=>r.id===selection.reference))throw new Error('Saved reference is not declared');
- if(selection.checkpoint&&!data.manifest.checkpoints.some(c=>c.id===selection.checkpoint))throw new Error('Saved checkpoint is absent');
- const axis=selection.axis?data.manifest.axes.find(a=>a.id===selection.axis!.id):null;
- if(selection.axis&&(!axis||selection.axis.value<axis.min||selection.axis.value>axis.max||axis.animation!==bookmark.animation))throw new Error('Saved inspection axis is unavailable or outside its range');
- if(selection.partSet&&!player?.sets().some(set=>set.name===selection.partSet))throw new Error('Saved part preset is absent');
- if(bookmark.view.cameras.a||bookmark.view.cameras.b||bookmark.view.cameras.rig&&!player)throw new Error('Saved camera is unavailable in this single review');
- const info=await inspectionReferenceInfo(selection.reference===undefined?select('reference-select').value:selection.reference,signal);
- if(selection.person&&!info.people.includes(selection.person))throw new Error('Saved pose person is absent');
- const limit=inspectionTimeLimit(bookmark,info);
- if(bookmark.time!==null&&(bookmark.time<0||bookmark.time>limit&&limit>=0))throw new Error('Saved inspection time is outside the selected clip/reference');
- const rig=bookmark.view.cameras.rig,ref=bookmark.view.cameras.reference;
- if(rig&&!player)throw new Error('Saved rig camera is unavailable');
- if(ref&&(info.width<=0||info.height<=0))throw new Error('Saved reference camera has no selected image/video/pose');
- // Viewport aspect, Inspector and pose bounds may differ from the current view.
- // Range fitting belongs to the transactional apply after that layout is measured.
- if(signal.aborted)throw new Error('Inspection restore superseded');
-}
-async function restoreSealedPicture(bookmark:InspectionBookmark,picture:{path:string;sha256:string},signal:AbortSignal):Promise<void> {
- if(signal.aborted)throw new Error('Inspection restore superseded');
- const tile=checkpointPairTile(picture.path,picture.sha256);
- let shown:typeof checkpointPair=null,generation:number|undefined;
- if(tile){
-  if(checkpointPair?.pair!==tile.pair)mountCheckpointPair(tile.pair);
-  shown=checkpointPair!;
-  const pending=host?.checkpointPair?.();
-  shown.replayFor=tile.pair===pending?undefined:pending??null;
-  const showing=showCheckpointPair(tile.side);
-  generation=shown.generation;
-  await showing;
- }else{
-  if(checkpointPair){checkpointPair.release();syncQuestionImage();}
-  const image=activeInterviewImages?.find(image=>image.path===picture.path&&image.sha256===picture.sha256);
-  if(!image)return;
-  if(image!==activeInterviewImage){activeInterviewImage=image;await showReference('',image);}
- }
- await settleAnimationFrames();
- if(signal.aborted||checkpointPair!==shown||shown&&generation!==shown.generation)throw new Error('Inspection restore superseded');
- const camera=bookmark.view.cameras.reference;
- if(camera){
-  const zoom=tile?camera.viewport.width/camera.visible.width:camera.zoom;
-  viewport.writeCamera('reference',{center:camera.center,zoom});viewport.activateCamera('reference');fitCamera();
- }
-}
-async function applyInspection(bookmark:InspectionBookmark,signal:AbortSignal,preserveSeconds=false,keepCamera:boolean|'fit-on-range'=true):Promise<void> {
- viewport.state.cameraRestoring=true;try{
- const selection=bookmark.selection;
- turnPad?.restore(selection.turn);
- parts?.select(selection.part??null);
- pause();
- if(selection.checkpoint!==undefined){checkpoint=data.manifest.checkpoints.find(c=>c.id===selection.checkpoint);renderCheckpoint();renderCheckpoints();}
- if(selection.reference!==undefined&&select('reference-select').value!==(selection.reference??'')){select('reference-select').value=selection.reference??'';await showReference(selection.reference??'');if(selection.reference&&!referenceSize&& !video)throw new Error('Saved reference did not load');}
- if(bookmark.animation&&player)chooseAnimation(bookmark.animation);
- else if(player){sceneCameraTrack=null;restartSetupPlayer(true);player!.clear();animation='';duration=0;time=0;select('animation-select').value='';}
- if(selection.axis){select('axis-select').value=selection.axis.id;chooseAxis();input('axis-value').value=String(selection.axis.value);applyAxis();}
- if(selection.partSet!==undefined&&player){if(selection.partSet||player.sets().length)player.setSet(selection.partSet||null);select('part-set').value=selection.partSet??'';}
- if(bookmark.time!==null){const authoredSeek=authoredControlSeek();if(!authoredSeek&&video&&video.readyState<1)await waitReferenceMetadata(video,signal);await inspectControlTime(bookmark.time,signal,preserveSeconds,true,authoredSeek);}
- if(selection.person!==undefined){selectedPerson=selection.person??'';select('person-select').value=selectedPerson;lastPoseFrame=-1;renderSequenceFrame();}
- if(selection.view)setView(selection.view);
- appearance?.set(bookmark.theme);
- Object.assign(layers,{images:bookmark.layers.images,mesh:bookmark.layers.meshes,bones:bookmark.layers.bones});input('layer-images').checked=layers.images;input('layer-mesh').checked=layers.mesh;input('layer-bones').checked=layers.bones;
- if(selection.inspector)showInspector(selection.inspector,false);syncStageLayout(el('stage-layout'));
- // Mode changes schedule workspace layout and resize observers. Settle them
- // while restoration is held, before measuring/applying the saved pane camera.
- await settleAnimationFrames();if(signal.aborted)throw new Error('Inspection restore superseded');fitCamera();
- const camera=bookmark.view.cameras.rig,ref=bookmark.view.cameras.reference,rigViewport=el('rig-viewport'),referenceViewport=el('reference-viewport');
- let nextZoom:number|null=null,nextReferenceZoom:number|null=null;
- try{
-  nextZoom=camera&&player&&rigViewport.clientWidth&&rigViewport.clientHeight?restoredZoom(camera,viewport.state.rigScale/viewport.state.zoom,rigViewport.clientWidth,rigViewport.clientHeight):camera?.zoom??null;
-  nextReferenceZoom=ref&&referenceSize&&referenceViewport.clientWidth&&referenceViewport.clientHeight?restoredZoom(ref,viewport.state.referenceScale/viewport.state.referenceZoom,referenceViewport.clientWidth,referenceViewport.clientHeight):ref?.zoom??null;
- }catch(error){
-  if(keepCamera!=='fit-on-range'||!(error instanceof Error)||!error.message.startsWith('VIEW_CAMERA_RANGE:'))throw error;
-  keepCamera=false;
- }
- // A job rig subject opens at Fit (#709): the bookmark camera was saved at another window size, so opening requests the Fit instead.
- if(keepCamera){viewport.cancelFit();
- if(nextZoom!==null&&camera){viewport.state.zoom=nextZoom;viewport.state.cameraCenter={...camera.center};}
- if(nextReferenceZoom!==null&&ref){viewport.state.referenceZoom=nextReferenceZoom;viewport.state.referenceCenter={...ref.center};}}
- viewport.state.cameraSync=bookmark.view.cameraSync??false;viewport.state.activeCamera=bookmark.view.activeCamera==='reference'?'reference':'rig';
- if(player)drawRig(()=>drawPlayer(player!));if(selection.part)parts?.assertIdentity(selection.part);fitCamera();redrawOverlay(false);pause();renderTransport();renderCameraControls();
- }finally{viewport.state.cameraRestoring=false;}
- if(!keepCamera){viewport.requestFit();fitCamera();}
-}
-async function waitReferenceMetadata(media:HTMLVideoElement,signal:AbortSignal):Promise<void> {if(media.readyState>=1)return;await new Promise<void>((resolve,reject)=>{const clean=()=>{clearTimeout(timer);media.removeEventListener('loadedmetadata',ready);media.removeEventListener('error',fail);signal.removeEventListener('abort',fail);};const ready=()=>{clean();resolve();},fail=()=>{clean();reject(new Error('Saved reference metadata unavailable'));};const timer=setTimeout(fail,10000);media.addEventListener('loadedmetadata',ready,{once:true});media.addEventListener('error',fail,{once:true});signal.addEventListener('abort',fail,{once:true});});}
-let inspectionOpening=false;
-async function setupPersistence(keepCameraOnResume=false):Promise<boolean> {
- let restoredChestFormPart:string|null=null;
- inspectionOpening=true;try{
- persistence=await connectInspectionPersistence({...persistenceOptions,scope:'single:'+data.manifest.id+':'+data.sourceHash,binding:inspectionBinding(),baseline:submittedBaseline!,session:()=>session,reviewDirty:()=>dirty,restoreSession:(value,isDirty)=>{session=value;dirty=isDirty;renderProposals();renderCheckpoint();renderCheckpoints();renderProvenance();updateSavedState();},bookmark:navigationBookmark,restoreBookmark:(b,s)=>restoreInspection(b,s,session.feedback.some(f=>isTimeOnlyFeedback(f)&&JSON.stringify((f.context as any).comment.bookmark)===JSON.stringify(b)),keepCameraOnResume||bookmarkCameraKept(inspectionOpening,!!host)),
- ui:()=>({chestFormPart,...(host?{chestLandmarkDraft:chestEditor?.jobDraftText()??null}:{}),inspectorScroll:workspace?.scroll()??'{}',...(inspectorBlocks?activeBlocksUI(inspectorBlocks.state()):{}),...reportView.state()}),restoreUI:value=>{restoredChestFormPart=typeof value.chestFormPart==='string'?value.chestFormPart:null;reportView.restore(value);inspectorBlocks?.restore(restoreActiveBlocksUI(value));workspace?.restoreScroll(value.inspectorScroll);},afterInputs:draft=>{
-  if(host){
-   const saved=draft?.ui.chestLandmarkDraft;
-   chestEditor?.restoreJobDraft(typeof saved==='string'?saved:null);
-  }
-  chestFormPart=restoredChestFormPart??parts?.value()?.slot??null;const selected=parts?.value()?.slot;if(rebuildStatus&&selected)void openStageCorrection({part:selected,instrument:'selection'});text('audio-volume-label',`${Math.round(Number(input('audio-volume').value)*100)}%`);},onConflict:value=>{draftConflict=value;updateSavedState();},onStatus:value=>{draftStatus=value;renderDraftState();}});
- }finally{inspectionOpening=false;}
- return persistence.restored;
-}
-/** Setup's Chest regions tool: designation values, an overlay and a two-file client download. Nothing reaches the session's feedback or the package. */
-function chestEvaluation(){return evaluateChestForm(chestField,chestMapping,activeSetupBones());}
-function chestRegions():OverlayRegion[]{
- // #345: the chest overlay is drawn only while the Chest regions toggle is on.
- // Jobs draw the landmark derivation through chestCircles, separately from manual region rows.
- if(host||!chestEditor?.active())return [];
- const style=getComputedStyle(document.documentElement),token=(name:string)=>style.getPropertyValue(name).trim();
- return chestOverlayPolygons(chestEvaluation(),activeChestMapping()).map((region,i)=>({...region,stroke:token(i?'--rv-region-b':'--rv-region-a'),fill:token(i?'--rv-region-b-fill':'--rv-region-a-fill')}));
-}
-function chestCircles():OverlayCircle[]{return readChestCircles(activeChestMapping(),chestEditor,chestField);}
-function chestMarkers(){return readChestMarkers(activeChestMapping(),chestEditor,input);}
-function populateChestBones():void {
- fillChestBones({root:screenDom,select,input,option,bones:activeSetupBones(),status:rebuildStatus,part:stageCorrectionPart??chestFormPart});
-}
-function updateChestMapping():void {
- const root=activeSetupBones()?.[0];let at:{x:number;y:number}|null=null;
- if(player&&root){try{const bone=player.bone(root);at={x:bone.x,y:bone.y};}catch{at=null;}}
- chestMapping=player?cropWorldMapping(assets?.stage,at):{available:false,reason:'CHEST_REGION_MAPPING_UNAVAILABLE: no compiled model drawn'};
- renderChest();
-}
-function renderChest():void {
- renderChestForm({input,el,text,chestMapping,evaluate:chestEvaluation});
- chestEditor?.sync();meshEditor?.sync();weightsView?.sync();bonesPanel?.sync();cutsPanel?.sync();clothPanel?.sync();renderDropNotices();redrawOverlay(false);
-}
-function editExportSource(){return {sourceHash:data.sourceHash,reviewedSource:data.reviewedSource,mapping:chestMapping};}
-async function exportChest():Promise<void>{
- const source=editExportSource();
- return exportChestFiles(chestEvaluation(),{
-  source:()=>source,download,
-  refused:error=>message(`Chest regions not exported: ${error}`,true),
-  complete:()=>message('Downloaded chest-regions.json and chest-regions.binding.json. The regions are review evidence, not an approval; the package is unchanged.'),
- });
-}
-/** Animate · Environment. Inspection only: the player is the solver, nothing is written to the model or motion. */
-const environmentInputs=['wind-base','wind-breeze','wind-gust','wind-repeat','wind-gust-peak','wind-gust-duration','gravity','jolt','physics-reset','environment-use','environment-export','environment-check'];
-function stepEnvironment(dt:number):void {
- stepWorldEnvironment(dt,()=>player,pending=>{joltQueue=pending;});
-}
-/** A standing world already in force is not set again: `environment` clears the player's seek replay cache (#935: a paused seek applies it). */
-function applyEnvironment():void {if(paired&&pairMode()==='compare')return;if(player&&environmentApplied()){const next=environmentFor(wind.read(),gravityValue()),now=player.environment();if(String(next.wind)!==String(now.wind)||String(next.gravity)!==String(now.gravity))player.environment(next);}renderEnvironment();}
-const environmentPanel=createEnvironmentPanel({input,button,text,wind,hasPlayer:()=>!!player,playing:()=>playing,note:()=>environmentNote,
- environmentApplied,gravityValue,useWorld,animation:()=>animation,checkAnimation,worldFor,clearNote:()=>{environmentNote='';},save:()=>persistence?.save(),syncEnvironmentInputs,errorText,queueJolts:steps=>joltQueue.push(...steps),
- resetPhysics,undoApply,restartWindClock,seek,applyEnvironment,download,runEnvironmentCheck,message});
-function renderEnvironment():void {environmentPanel.render();}
-function clipDuration(name:string):number{return assets?.animations.find(item=>item.name===name)?.duration??data.manifest.animations.find(item=>item.id===name)?.duration??0;}
-function checkAnimation():string{return selectCheckAnimation(assets?.animations,()=>animation);}
-let worldCache:{key:string;value:WorldExport|{error:string}}|null=null;
-function worldFor(name:string):WorldExport|{error:string} {
- const key=JSON.stringify([wind.snapshot(),gravityValue(),environmentApplied(),name,clipDuration(name)]);
- if(worldCache?.key!==key)worldCache={key,value:worldExport(wind.snapshot(),gravityValue(),environmentApplied(),name,clipDuration(name))};
- return worldCache.value;
-}
-/** A fresh wind clock at the same settings (a repeating gust restarts at 0), advanced to `at`; pending jolts keep their distance in time. */
-function restartWindClock(at=0):void {joltQueue=resetWindClock(wind,joltQueue,at);}
-/** #183: every clip restart restarts the wind clock while the schedule is watched. #935: a paused seek sets it to the seek's time. */
-function clipMoved(move:ClipMove):void {const at=player?windClockOnMove(move,useWorld(),playing):null;if(at!==null){restartWindClock(at);applyEnvironment();}}
-function feedbackSchedule(){if(!player||!environmentApplied())return null;const world=worldFor(animation);return 'error' in world?null:scheduleContext(world,useWorld());}
-let environmentCheckBusy=false;
-/** Check under this world: `rig-parts check --environment` on the build on the stage, beside that build's default-world check. */
-function bindStageEnvironmentCheck(side?:PairSide){
- const state=()=>side?readSideJobState(side):rigStageJobState;
- return bindEnvironmentCheck({
- api,path:side?pairSidePrefix(side)+'/environment-check':'/api/environment-check',ui:side?pairSinks[side]:directJobUiSink,out:()=>el('environment-check-lines'),
- busy:()=>environmentCheckBusy,setBusy:value=>{environmentCheckBusy=value;},
- paintBusy:value=>{button('environment-check').disabled=value||!player;},
- animation:checkAnimation,worldFor,applied:()=>!!state().appliedOnStage,before:()=>state().stageCheck,
- baseline:()=>state().rebuildStatus?.baseline,inspected:()=>readInspectedCheck(state().rebuildStatus),follow:show=>followInspectedCheck(show,side),
- scratchLabel:()=>{
-  const applied=state().appliedOnStage,environment=applied&&'environment'in applied?applied.environment:null;
-  return `the scratch build's Apply check${environment?` (under schedule sha256 ${environment.sha256.slice(0,16)})`:' (default world)'}`;
- },
- missingDefault:(name,line)=>`${name}: no default-world check — ${line} (check a schedule of wind 1, gravity 1 for the runtime's world)`,
- initial:(name,build,scheduled)=>`Checking the ${build} build under ${name}'s schedule (${scheduled.schedule.steps.length} step(s), sha256 ${scheduled.sha256.slice(0,16)}) with rig-parts check --environment…`,
- progress:(build,job,started)=>`check --environment running on the ${build} build · ${((performance.now()-started)/1000).toFixed(0)} s · ${job.lines.at(-1)?.trim()??''}`,
- });
-}
-function runEnvironmentCheck(){return (paired?pairEnvironmentChecks[editSide]:rigEnvironmentCheck)();}
-/** Reset: the runtime's start values, then the player's reopen-then-step to the current time, so the physics history is cleared. */
-function resetPhysics():void {
- if(!player)return;
- joltQueue=[];wind.restore(null);input('environment-applied').checked=false;input('gravity').value='1';syncEnvironmentInputs();
- try{player.environment(null);if(player.current){seekSceneCameraPose(player,time);drawRig(()=>drawPlayer(player!));}environmentNote=` · physics history cleared; re-posed from ${time.toFixed(3)} s`;}
- catch(error){environmentNote='';message(`Physics reset refused: ${errorText(error)}`,true);}
- renderEnvironment();persistence?.save();
-}
-/** Draft restore: the inputs are already back; rebuild the wind model from them (a fresh gust clock). */
-function restoreEnvironment():void {
- const snapshot:WindSnapshot={version:1,base:Number(input('wind-base').value),breeze:input('wind-breeze').checked,repeat:input('wind-repeat').checked,gustPeak:Number(input('wind-gust-peak').value),gustDuration:Number(input('wind-gust-duration').value)};
- try{wind.restore(snapshot);environmentFor(wind.read(),gravityValue());}
- catch(error){wind.restore(null);input('environment-applied').checked=false;input('gravity').value='1';message(`Saved environment not restored: ${errorText(error)}`,true);}
- syncEnvironmentInputs();
- if(player){if(environmentApplied())applyEnvironment();else player.environment(null);}
-}
-function feedbackEnvironment(){return player?environmentJson(environmentContext(wind.read(),gravityValue(),environmentApplied(),player.environment())):null;}
-function enableEnvironment(modelUrl:string,fetcher:typeof fetch):void {
- for(const id of environmentInputs)el<HTMLInputElement|HTMLButtonElement>(id).disabled=false;
- syncEnvironmentInputs();text('physics-panel-state','Reading the compiled model…');text('idle-tracks-state','Reading the compiled model…');
- readingsPanel?.catalog(data.feedbackCatalog.slots??[],data.feedbackCatalog.bones??[]);readingsPanel?.status('Pick readings, then Run: each runs on the inspected build and on the latest scratch build.',false);
- const rig=data.reviewedSource.rig;
- if(!rig){inspectedDocumentReason='PHYSICS_TUNING_UNAVAILABLE: no reviewed rig identity';refreshPhysics();return;}
- void loadModelDocument(modelUrl,rig.sha256,fetcher).then(loaded=>{if(loaded.ok)inspectedDocument=loaded.document;else inspectedDocumentReason=`PHYSICS_TUNING_UNAVAILABLE: ${loaded.reason}`;refreshPhysics();},error=>{inspectedDocumentReason=`PHYSICS_TUNING_UNAVAILABLE: ${errorText(error)}`;refreshPhysics();});
-}
-function refreshPhysics():void {
- refreshPhysicsRows({physicsPanel,inspectedDocumentReason,inspectedDocument,rebuildStatus,text,
-  refreshIdle:()=>refreshIdleRows(idlePanel,rebuildStatus,()=>!stageDocumentSet&&inspectedDocument?boneSetup(inspectedDocument):null)});
-}
-let stageDocumentSet=false;
-/** A model document's bone setups as play poses them before the timelines (absent channels are play's defaults). */
-function boneSetup(document:unknown):BoneSetup {
- const list=(document as {bones?:unknown}).bones,map=new Map<string,Partial<Record<LocalChannel,number>>>();
- for(const b of Array.isArray(list)?list:[]){if(!b||typeof (b as {name?:unknown}).name!=='string')continue;const o=b as Record<string,unknown>,v:Partial<Record<LocalChannel,number>>={};for(const c of ['rotation','x','y','scaleX','scaleY','shearX','shearY'] as const)if(typeof o[c]==='number')v[c]=o[c] as number;map.set(o.name as string,v);}
- return {names:[...map.keys()],get:bone=>map.get(bone)};
-}
-/** Edit Mesh's source (#100): the selected slot's mesh in the model document at the setup pose (a never-played player's bones). */
-function meshSource(slot=parts?.value()?.slot??stageDraftSelection?.slot??null){
- if(hasStageModel()&&!partModel)return {ok:false as const,code:'MESH_EDIT_RIG_UNAVAILABLE: the compiled model document is still loading'};
- return meshEditSource({slot,model:hasStageModel()?partModel:null,pose:slot=>assets?readSetupPose(assets,slot,document.createElement('div')):null,mapping:chestMapping});
-}
-async function exportMesh(doc:MeshEditDocument):Promise<void>{
- const source=editExportSource();
- return exportMeshFiles(doc,{
-  source:()=>source,download,
-  complete:count=>message(`Downloaded mesh-edit.json (${count} ops) and mesh-edit.binding.json. The delta is review evidence, not an approval; the package is unchanged and the producer retriangulates.`),
- });
-}
-async function applyRetarget(body:{sequence:string;map:PoseMap;flags:RetargetFlags}):Promise<RetargetJobView|RebuildRefusal|null> {
- return stageApplyRetarget(stageJobs(),body);
-}
-async function applyMeshDelta(doc:MeshEditDocument,line:(text:string)=>void):Promise<{built:boolean;text:string;error:boolean}> {
- return stageApplyMeshDelta(stageJobs(),doc,line);
-}
-let chestFormPart:string|null=null;
-const rebindChestPart=createChestPartBinding({root:screenDom,input,el,currentPart:()=>chestFormPart,
- setPart:part=>{chestFormPart=part;},editor:()=>chestEditor});
-/** `GET /api/rebuild`: whether Apply can run, and the producer config's regions to start an untouched editor from. */
-async function loadRebuildStatus():Promise<RebuildStatusView|null> {
- if(paired)return loadPairRebuildStatus(editSide);
- try{rebuildStatus=await api<RebuildStatusView>('/api/rebuild');}catch(error){rebuildStatus=null;const reason=`REBUILD_STATUS_UNAVAILABLE: ${errorText(error)}`;if(!host)chestEditor?.notify(reason,true);animationPanel?.loadSource(null,reason);return null;}
- if(rebuildStatus)showRebuildStatus(rebuildStatus);
- return rebuildStatus;
-}
-function showRebuildStatus(rebuildStatus:RebuildStatusView):void {
- // Restore the form owner before seeding either mode or caching a selection switch.
- chestFormPart??=chestSeed(rebuildStatus).part;
- const scoped=chestStatusForPart(rebuildStatus,chestFormPart);
- const seed={...(seedFields(scoped,chestField)??{}),...(seedLandmarks(scoped,chestField)??{})};
- if(Object.keys(seed).length){for(const [id,value] of Object.entries(seed)){const node=screenDom.getElementById(id) as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|null;if(!node)continue;if(node instanceof HTMLInputElement&&node.type==='checkbox')node.checked=value==='true';else node.value=value;}el('chest-regions').dispatchEvent(new Event('input',{bubbles:true}));}
- // #315: a config polygon the editor cannot read as an ellipse is named, never shown as an empty row.
- const refused=chestSeed(chestStatusForPart(rebuildStatus,chestFormPart)).refusals;if(refused.length)chestEditor?.notify(refused.join(' · '),true,refused);
- // #342: a rig with no contour mesh disables the chest tools before use and says why in words about the rig.
- const noContour=noContourReason(rebuildStatus);chestEditor?.unavailable(noContour?.text??null);
- if(noContour)chestEditor?.notify(noContour.text,false,noContour.lines);else if(!rebuildStatus.available)chestEditor?.notify(rebuildStatus.reason,!rebuildStatus.viewOnly);
- renderHandoff(rebuildStatus);refreshPhysics();
- retargetPanel?.load(rebuildStatus.retarget??null,rebuildStatus.reason);
- bonesPanel?.load(rebuildStatus.inputs?rebuildStatus.bones??[]:null,rebuildStatus.inputs?null:rebuildStatus.reason??'BONES_UNAVAILABLE: no producer handoff');
- rigFieldsPanel?.load(rebuildStatus.inputs?rebuildStatus.fields??{}:null,rebuildStatus.inputs?null:rebuildStatus.reason??'RIG_FIELDS_UNAVAILABLE: no producer handoff');
- clothPanel?.load(rebuildStatus.inputs?rebuildStatus.cloth??null:null,rebuildStatus.inputs?null:rebuildStatus.reason??'CLOTH_UNAVAILABLE: no producer handoff');
- cutsPanel?.load(rebuildStatus.inputs&&rebuildStatus.cuts?rebuildStatus.cuts.config:null,rebuildStatus.bones??[],rebuildStatus.inputs?null:rebuildStatus.reason??'CUTS_UNAVAILABLE: no producer handoff',rebuildStatus.cuts?.build??null);
- meshPanel?.load(rebuildStatus.inputs?rebuildStatus.meshes??{}:null,rebuildStatus.inputs?null:rebuildStatus.reason??'MESH_PANEL_UNAVAILABLE: no producer handoff');meshPanel?.select(parts?.value()?.slot??stageDraftSelection?.slot??null);
- animationPanel?.loadSource(rebuildStatus.animations??null,rebuildStatus.reason);
- if(!inspectedModel&&canManageApplied())void refreshApplied();
- renderDropNotices();
- const selected=parts?.value()?.slot;if(selected&&!paired)void openStageCorrection({part:selected,instrument:'selection'});
-}
-/** The handoff line (#101): path, hash and how it was found, then the baseline; re-read while the baseline runs. */
-const handoffRefresh=createHandoffRefresh(()=>el('handoff-line'));
-const singleHandoff=handoffRefresh.bind({
- api,path:'/api/rebuild',ui:directJobUiSink,read:()=>rebuildStatus,save:next=>{rebuildStatus=next;},
-});
-function renderHandoff(status:RebuildStatusView):void { (paired?pairHandoffs[editSide]:singleHandoff).renderHandoff(status); }
-function followInspectedCheck(show:()=>void,side?:PairSide){return (side?pairHandoffs[side]:paired?pairHandoffs[editSide]:singleHandoff).followInspectedCheck(show);}
-function rebuildState():void {chestEditor?.rebuildState({busy:rebuildBusy,applied:!!appliedOnStage});renderApplied();comments?.refresh();if(!rebuildBusy)void refreshApplied();}
-/** #166: the session's applied records (the server's stack), the last one on the stage when the stage shows it. */
-let appliedHistory:AppliedHistoryView|null=null;
-async function refreshApplied():Promise<void> {
- if(paired){await refreshPairApplied(editSide);return;}
- if(!canManageApplied())return;
- try{appliedHistory=await api<AppliedHistoryView>('/api/rebuild/history');}catch{return;}
- renderApplied();
-}
-function renderDropNotices():void {
- const slot=parts?.value()?.slot??stageDraftSelection?.slot??null;
- renderInspectorDropNotices({root:screenDom,slot,meshPart:meshPanel?.part()??slot,
-  chestPart:chestPartForNotice(rebuildStatus,chestEditor,chestField,chestFormPart),appliedOnStage,rebuildStatus,errorText});
-}
-let readoutStage:AppliedRecord|AppliedPatch|AppliedDelta|AppliedRetarget|AppliedAnimation|null=null;
-const rigStageJobState={
-  get inspectedModel(){return inspectedModel;},
-  get stageSource(){return stageSource;},
-  get stageModelHash(){return stageModelHash;},
-  get rebuildStatus(){return rebuildStatus;},
-  get appliedOnStage(){return appliedOnStage;},
-  set appliedOnStage(next){appliedOnStage=next;},
-  get stageCheck(){return stageCheck;},
-  set stageCheck(next){stageCheck=next;},
-  get appliedHistory(){return appliedHistory;},
-  set appliedHistory(next){appliedHistory=next;},
-  get readoutStage(){return readoutStage;},
-  set readoutStage(next){readoutStage=next;},
-  get stripPending(){return stripPending;},
-  set stripPending(next){stripPending=next;},
-  get stripView(){return stripView;},
-};
-const rigStageDraft:NonNullable<StageJobScreen['draft']>={
- canManage:canManageApplied,
- deltaRefusal:()=>!inspectedModel&&appliedOnStage?MESH_DELTA_APPLIED_SOURCE:null,
- begin(kind){
-  const transition={kind,priorBuildId:appliedOnStage?.buildId??'inspected',
-   priorPart:stageCorrectionPart??stageDraftSelection?.part??null,token:++stageDraftRequestToken};
-  return async(next,world)=>{
-   const target=next?draftScratchTarget(next.id,next.url,next.hash):draftInspectedTarget();
-   await prepareStageDraftBuild(target.buildId,target.sha256,{target,transition,world});
-  };
- },
- refresh:refreshRigDraft,
- regionStatus:loaded=>loaded?chestStatusForPart(loaded,stageCorrectionPart??chestFormPart):loaded,
- regionRefusal:()=>stageCorrectionPart&&(parts?.value()?.slot??stageDraftSelection?.slot??null)!==stageCorrectionPart?'STAGE_DRAFT_MISMATCH':null,
-};
-function refreshRigDraft():void {if(!inspectedModel)refreshStageParts?.();}
-const rigChestOutput={
- progress:(write:()=>void)=>write(),
- notice:(text:string,error:boolean,lines?:readonly string[])=>chestEditor?.notify(text,error,lines),
- message:(text:string,error?:boolean)=>message(text,error),
-};
-const rigStageJobs:StageJobScreen={
- state:rigStageJobState,api:(path,init)=>api(path,init),path:'/api/rebuild',
- draft:rigStageDraft,readOnly:()=>readOnly,loadStatus:loadRebuildStatus,selected:()=>true,
- busy:()=>rebuildBusy,setBusy:setRigRebuildBusy,setScopedBusy:setRigRebuildBusy,
- world:()=>stageWorld(),swap:({url,prefix,hash},world)=>swapRig(url,prefix,hash,world),
- target:(next,stripId)=>({url:new URL(access.route(next.url),screenUrl.href).href,
-  prefix:access.route(stripId?`/density-strip/${stripId}/${next.id}/`:`/rebuild/${next.id}/`),hash:next.hash}),
- changed:stageChanged,message:(text,error)=>message(text,error),
- writeDraft:()=>writeRebuildDraft(el<HTMLTextAreaElement>('rebuild-applied'),appliedOnStage),
- chest:()=>chestEditor,chestField:(name)=>chestField(name),mesh:()=>meshPanel,
- meshNote:text=>meshEditor?.setStatusNote(text,false),animation:()=>animationPanel,retarget:()=>retargetPanel,
- schedule:()=>useWorld()?worldFor(checkAnimation()):null,
- chestOutput:()=>rigChestOutput,
- patchStart:patch=>`Applying patch (${patch.op.cmd}, ${patch.ops.length} op(s))…`,
- resetNote:'Reset: the inspected build is on the stage. The draft keeps the last applied state.',
- resetMessage:'Reset to the inspected build.',
- undoStatus:(text,error)=>appliedStatus(text,error),
- undoText:result=>{
-  const inspectedHash=inspectedModel?.sha256??data.reviewedSource.rig?.sha256??data.sourceHash;
-  return `Undid ${result.undone.slice(0,12)}… · the stage is ${result.status==='inspected'?`the inspected build (model ${inspectedHash.slice(0,12)}…)`:`record ${result.history.depth} (model ${stageModelHash?.slice(0,12)}…)`} · ${result.history.depth} applied record(s) left`;
- },
- restoreUndoRetarget:retarget=>{
-  stageClock=retarget?.clock??null;
-  if(retarget&&assets?.animations.some(clip=>clip.name===retarget.animation))chooseAnimation(retarget.animation);
- },
- finishUndo:job=>renderAppliedBlocks(job),
- undoReadouts:(cuts,cloth)=>{cutsPanel?.shown(cuts);clothPanel?.shown(cloth);},
- redrawUndo:()=>redrawOverlay(true),
- setRetargetClock:(job,hash)=>{stageClock=retargetStage(job,hash)?.clock??null;},
- selectRetargetPlayback:job=>{
-  const name=job.request.record.flags.animation;
-  if(assets?.animations.some(clip=>clip.name===name))chooseAnimation(name);
-  const ref=job.request.record.sequence.reference;
-  if(data.manifest.references.some(r=>r.id===ref)&&select('reference-select').value!==ref){
-   select('reference-select').value=ref;return showReference(ref);
-  }
- },
- redrawStripBack:()=>redrawOverlay(true),renderStrip:()=>renderStrip(),reportStrip:(text,error)=>densityLine(text,error),
- animationApplyText:(path,count)=>`Applying ${count} animation op(s) on ${path} (rig-parts rig → rigc build → rig-parts check)…`,
- animationResetText:'Reset: the inspected build is on the stage; no pending animation ops.',
- resetForAnimation:()=>resetRebuild(stageWorld()),
- stripLoad:{
-  densityBusy:()=>densityBusy,
-  draw:()=>{
-   if(!layers.mesh){layers.mesh=true;input('layer-mesh').checked=true;}
-   if(player)drawRig(()=>drawPlayer(player!));redrawOverlay(true);
-  },
-  triangles:part=>lastOverlay?.meshTriangles[part]??null,
-  pendingCount:(view,row)=>`${view.field} ${row.value} · ${row.counts?`v ${row.counts.vertices} · t ${row.counts.triangles}`:'no counts'} (remesh.json) — not applied`,
-  pendingStatus:(view,row,index,agreement)=>`Pending on the stage: ${view.part} ${view.field} ${row.value} (strip row ${index+1}) — not applied. The Mesh panel's Apply applies it; Back returns the stage. ${agreement}`,
- },
-};
-function setRigRebuildBusy(value:boolean):void {rebuildBusy=value;rebuildState();}
-function pairModeForEditor(){return pairMode();}
-function stageJobs(side=editSide):StageJobScreen {return paired?pairStageJobs[side]:rigStageJobs;}
-function readAppliedStage(){return rigStageJobState;}
-function renderAppliedBlocks(restoredJob:AnyJobView|null=null):void {
- reconcileAppliedBlocks(readAppliedStage(),{
-  chestEditor,meshEditor,meshPanel,bonesPanel,rigFieldsPanel,cutsPanel,clothPanel,physicsPanel,idlePanel,retargetPanel,animationPanel,
- },renderDropNotices,restoredJob,screenDom);
-}
-function renderApplied():void {
- renderAppliedPanel(renderAppliedBlocks,readAppliedStage,()=>rebuildBusy&&(!paired||pairRebuildOwner===editSide)||!!readOnly,el,screenDom);
-}
-function appliedStatus(text:string,error=false):void {setAppliedStatus(el('applied-status'),text,error);}
-async function undoApply():Promise<UndoView|null> {
- return stageUndoApply(stageJobs());
-}
-async function applyRebuild():Promise<void> {
- return stageApplyRebuild(stageJobs());
-}
-async function applyPatch(patch:ConfigPatch,world:StageWorld|null=null):Promise<PatchJobView|RebuildRefusal> {
- return stageApplyPatch(stageJobs(),patch,world,paired?pairSinks[editSide]:undefined);
-}
-/** The client's edit entry point for automation and the edit cards to come: apply a patch, return to the inspected build, read the stage. */
-publicEditor={
- applyPatch,reset:()=>resetRebuild(),
- /** #166: undo the last Apply, and the applied records as the server holds them. */
- undo:()=>undoApply(),history:()=>appliedHistory?JSON.parse(JSON.stringify(appliedHistory)):null,
- status:async()=>rebuildStatus??await loadRebuildStatus(),
- /** #345: what the stage draws for the chest tools right now (zero of each while the toggle is off). */
- chest:{drawn:()=>({circles:chestCircles().length,regions:chestRegions().length,markers:chestMarkers().length})},
- physics:{rows:()=>physicsPanel?.rows()??[],chains:()=>physicsPanel?.chains()??[],edits:()=>physicsPanel?.edits()??[],preview:()=>physicsPreview.read(),clearPreview:()=>physicsPanel?.clearPreview(),set:(name:string,field:Parameters<PhysicsPanel['set']>[1],value:number)=>physicsPanel?.set(name,field,value),ramp:(id:string,field:Parameters<PhysicsPanel['set']>[1],root:number,tip:number)=>physicsPanel?.ramp(id,field,root,tip),select:(name:string)=>physicsPanel?.select(name),apply:()=>applyPhysics(physicsPanel?.edits().map(e=>({op:e.op,path:e.path,value:e.value,name:e.name}))??[]),reset:()=>resetPhysicsBuild()},
- /** Inspection only: one slot's posed world geometry on the drawn frame (what the stage drew), for comparing against `rigc render --geometry`. */
- posed:(slot:string)=>{const frame=heldSceneCamera()?.pose??player?.posedFrame();const found=frame?.order.find(item=>item.slot===slot);return found?JSON.parse(JSON.stringify(found,(key,value)=>key==='bitmap'||key==='image'||key==='page'?undefined:value)):null;},
- ...(paired?{pickedSide:()=>editSide,pickSide:(side:PairSide)=>setEditSide(side),mode:pairModeForEditor}:{}),
- bone:(name:string,side?:PairSide)=>{const current=side&&paired?pairPlayers[side]:player;return current?JSON.parse(JSON.stringify(current.bone(name))):null;},
- /** Inspection only (#100): Edit Mesh's setup-space source (crop px per vertex, unrounded) and its drawn vertices as page client pixels. */
- meshEdit:()=>{
-  const session=meshEditor?.session(),overlay=meshEditor?.overlay();if(!session||!overlay)return null;
-  const s=session.source,project=rigProject(),view=el('rig-root').parentElement!.getBoundingClientRect();
-  return {slot:s.slot,skin:s.skin,attachment:s.attachment,hash:s.hash,hull:s.hull,triangles:s.triangles.length/3,vertices:s.vertices,ops:session.ops(),
-   drawn:overlay.vertices.map(v=>{const p=project(v.at.x,v.at.y);return {x:p.x+view.left,y:p.y+view.top,state:v.state};})};
- },
- /** Inspection only: a world point (y up) as page client pixels on the rig pane, the projection the overlays draw with. */
- screen:(x:number,y:number)=>{const p=rigProject()(x,y),pane=el('rig-root').parentElement!,view=pane.getBoundingClientRect(),authored=!!heldSceneCamera();return {x:p.x+view.left+(authored?pane.clientLeft:0),y:p.y+view.top+(authored?pane.clientTop:0)};},
- /**
-  * Inspection only, a fixed schedule: pause, reopen the track at 0 and step it `round(t/dt)` times by `dt`. With `steps`
-  * (`rigc-environment/1` steps: x right, y down) each step is set before the step that poses the first frame at or after
-  * its `t`, the way `rigc render --environment` steps a build; without, the environment as it stands. The page's own
-  * environment is put back afterwards; no jolt is replayed and the wind clock is untouched.
-  */
- replay:(t:number,dt:number,steps:readonly {t:number;wind?:[number,number];gravity?:[number,number]}[]=[])=>{
-  if(!player?.current||!(dt>0)||!(t>=0))return null;
-  const at=(k:number)=>{for(const step of steps)if(Math.max(0,Math.ceil(step.t/dt-1e-9))===k)player!.environment({...(step.wind?{wind:step.wind}:{}),...(step.gravity?{gravity:step.gravity}:{})});};
-  pause();if(steps.length)player.environment(null);at(0);player.seek(0);player.hold(false);player.resume();
-  try{for(let k=1,n=Math.round(t/dt);k<=n;k++){at(k);player.frame(dt);}}finally{player.hold(true);player.pause();}
-  drawRig(()=>drawPlayer(player!));time=player.time;renderTransport();
-  const posedTime=player.time;if(steps.length){if(environmentApplied())player.environment(environmentFor(wind.read(),gravityValue()));else player.environment(null);}
-  return posedTime;},
- /** Readings (#108): run (the pickers' choice, or the given readings), the last job, the ticks drawn and the worst lines shown. */
- /** #112: the exported schedule of a clip (the drawn one by default), Use for readings, and Check under this world. */
- world:{schedule:(name?:string)=>{const w=worldFor(name??animation);return 'error' in w?w:{text:w.text,sha256:w.sha256,summary:w.summary,form:w.export.form,tolerance:w.export.tolerance};},use:(on:boolean)=>{input('environment-use').checked=on;input('environment-use').dispatchEvent(new Event('change'));return useWorld();},check:()=>runEnvironmentCheck(),lines:()=>[...el('environment-check-lines').children].map(c=>c.textContent??'')},
- readings:{run:(readings?:import('../src/readings.ts').ReadingRequest[])=>runReadings(readings?{readings}:undefined),job:()=>readingsJob?JSON.parse(JSON.stringify(readingsJob)):null,ticks:()=>[...screenDom.querySelectorAll<HTMLButtonElement>('#reading-ticks .reading-tick')].map(t=>({build:t.dataset.build,frame:Number(t.dataset.frame),left:t.style.left})),lines:()=>readingsPanel?.shownLines()??[],context:()=>readingsContext()},
- /** Idle tracks (#104): the panel's state and ops, its edits, Apply and Reset, the preview, and the inspection-only `sample`. */
- idle:{state:()=>idlePanel?.state()??null,ops:()=>idlePanel?.ops()??[],source:()=>idlePanel?.source()??null,keying:()=>idlePanel?.keying()??null,refusals:()=>idlePanel?.refusals()??[],
-  select:(key:string)=>idlePanel?.select(key),field:(key:string,field:Parameters<IdlePanel['field']>[1],value:number|null)=>idlePanel?.field(key,field,value),linkAmp:(key:string,link:number,value:number)=>idlePanel?.linkAmp(key,link,value),
-  add:(spec:Parameters<IdlePanel['add']>[0])=>idlePanel?.add(spec),remove:(key:string)=>idlePanel?.remove(key),blink:(field:Parameters<IdlePanel['blink']>[0],value:number)=>idlePanel?.blink(field,value),
-  preview:()=>idlePanel?.previewing()??null,setPreview:(on:boolean)=>idlePanel?.setPreview(on),
-  apply:()=>applyIdle(idlePanel?.ops()??[],idlePanel?.keying()?.keys??null),reset:()=>resetIdleBuild(),
-  sample:(bone:string,dt:number,n:number)=>sampleLocals(bone,dt,n),adjustSet:()=>!!player?.adjust},
- /** Mesh panel (#106): the selected part's pending entry, its edits, Apply, Reset, the folds reading and the overlay's triangle count per slot. */
- mesh:{part:()=>meshPanel?.part()??null,select:(part:string)=>{meshPanel?.select(part);renderDropNotices();},entry:()=>meshPanel?.entry()??null,configEntry:()=>meshPanel?.configEntry()??null,set:(path:string[],value:import('../src/config-patch.ts').JsonValue|undefined)=>meshPanel?.set(path,value),setEntry:(entry:MeshEntry)=>meshPanel?.setEntry(entry),
-  regions:()=>meshPanel?.regions.list()??[],addRegion:(region:import('../src/mesh-entry.ts').MeshRegion)=>meshPanel?.regions.add(region),moveRegion:(region:number,vertex:number,to:[number,number])=>meshPanel?.regions.move(region,vertex,to),drawRegions:(on:boolean)=>meshPanel?.regions.draw(on),placing:()=>meshPanel?.regions.placing()??null,
-  precheck:()=>meshPanel?.precheck()??[],apply:()=>{const part=meshPanel?.part(),entry=meshPanel?.entry();return part&&entry?applyMesh(part,entry):Promise.resolve(null);},reset:()=>resetMeshBuild(),folds:()=>meshFolds(),
-  overlayTriangles:(slot:string)=>lastOverlay?.meshTriangles[slot]??null,status:()=>el('mesh-status').textContent,counts:()=>[...screenDom.querySelectorAll('#mesh-counts code')].map(c=>c.textContent),readout:()=>[...screenDom.querySelectorAll('#mesh-readout code')].map(c=>c.textContent),pending:()=>input('mesh-pending').value,lastPatch:()=>lastMeshPatch?JSON.parse(JSON.stringify(lastMeshPatch)):null,
-  /** #173: the density strip — build N values, the view, load a row as pending, back, close. */
-  strip:{build:(values:number[])=>buildDensityStrip(values),view:()=>stripView?JSON.parse(JSON.stringify(stripView)):null,load:(i:number)=>stageLoadStripRow(stageJobs(), i),back:()=>stageStripBack(stageJobs()),close:()=>closeDensityStrip(),pending:()=>stripPending?{index:stripPending.index,candidate:stripPending.candidate}:null,
-   applied:()=>appliedOnStage?JSON.parse(JSON.stringify(appliedOnStage)):null,stageHash:()=>stageModelHash}},
- /** #115: the Cuts block — its handles as client pixels (for a real-pointer drag), its ops, Apply and Reset. */
- cuts:{source:()=>cutsPanel?.source()??null,ops:()=>cutsPanel?.ops()??[],handles:()=>cutsPanel?.handles()??[],active:()=>cutsPanel?.active()??false,setActive:(on:boolean)=>cutsPanel?.setActive(on),
-  setVertex:(cut:number,k:number,value:[number,number])=>cutsPanel?.setVertex(cut,k,value),setBox:(i:number,value:[number,number,number,number])=>cutsPanel?.setBox(i,value),setRange:(limb:string,k:number,value:[number,number]|null)=>cutsPanel?.setRange(limb,k,value),
-  apply:()=>cutsPanel?.apply()??Promise.resolve(null),reset:()=>resetCutsBuild(),applied:()=>cutsPanel?.appliedItems()??[]},
- /** #111: the Cloth block — the selected tag, its form values, the pending ops, the link preview, Apply and Reset. */
- cloth:{tag:()=>clothPanel?.tag()??'',select:(tag:string)=>clothPanel?.select(tag),values:(tag?:string)=>clothPanel?.values(tag)??{},set:(key:string,text:string,tag?:string)=>clothPanel?.set(key,text,tag),declare:(on:boolean,tag?:string)=>clothPanel?.declare(on,tag),
-  ops:()=>clothPanel?.ops()??[],links:()=>clothPanel?.links()??null,active:()=>clothPanel?.active()??false,setActive:(on:boolean)=>clothPanel?.setActive(on),apply:()=>clothPanel?.apply()??Promise.resolve(null),reset:()=>resetClothBuild(),applied:()=>clothPanel?.appliedItems()??[],status:()=>el('cloth-status').textContent,readout:()=>[...screenDom.querySelectorAll('#cloth-readout code')].map(c=>c.textContent)},
- bones:{anchors:()=>bonesPanel?.anchors()??[],edits:()=>bonesPanel?.edits()??[],set:(path:string,value:[number,number])=>bonesPanel?.set(path,value),select:(name:string|null)=>bonesPanel?.select(name),
-  active:()=>bonesPanel?.active()??false,setActive:(on:boolean)=>bonesPanel?.setActive(on),handles:()=>bonesPanel?.handles()??[],check:()=>bonesPanel?.check()??Promise.resolve(null),
-  apply:()=>applyBones((bonesPanel?.edits()??[]).map(e=>({op:'replace' as const,path:e.path,value:[...e.value],name:e.name}))),reset:()=>resetBonesBuild(),
-  status:()=>el('bones-status').textContent,lines:()=>[...screenDom.querySelectorAll('#bones-lint code, #bones-lint summary')].map(c=>c.textContent),compare:()=>[...screenDom.querySelectorAll('#bones-compare code')].map(c=>c.textContent),pending:()=>input('bones-pending').value},
- /** Rig fields (#110): the block's source, edits and ops, each field's setter, the dial, the stage handles, Apply and Reset. */
- fields:{source:()=>rigFieldsPanel?.source()??null,edits:()=>rigFieldsPanel?.edits()??[],ops:()=>rigFieldsPanel?.ops()??[],
-  region:(part:string,bone:string)=>rigFieldsPanel?.region(part,bone),still:(part:string,entry:{row:number;bone:string}|null)=>rigFieldsPanel?.still(part,entry),stop:(index:number,bounds:{inward?:number;outward?:number})=>rigFieldsPanel?.stop(index,bounds),
-  inherit:(index:number,mode:string|null,link?:string)=>rigFieldsPanel?.inherit(index,mode,link),turn:(target:{pivot:number}|{part:string;depth:number})=>rigFieldsPanel?.turn(target),
-  select:(kind:'part'|'still'|'stop'|'bone',value:string|number|null)=>rigFieldsPanel?.select(kind,value),setDial:(x:number)=>rigFieldsPanel?.setDial(x),dial:()=>rigFieldsPanel?.dialState()??null,handles:()=>rigFieldsPanel?.handles()??[],
-  apply:()=>applyRigFields(rigFieldsPanel?.ops()??[]),reset:()=>resetRigFieldsBuild(),status:()=>el('rig-fields-status').textContent,readout:()=>[...screenDom.querySelectorAll('#rig-fields-readout code')].map(c=>c.textContent),pending:()=>input('rig-fields-pending').value},
- /** Retarget (#114): the editor's map and flags, Apply (through the panel's own pre-check) and the listed lines shown. */
- retarget:{map:()=>retargetPanel?.map()??null,setMap:(map:PoseMap)=>retargetPanel?.setMap(map),include:(chain:string,on:boolean)=>retargetPanel?.include(chain,on),pick:(chain:string,index:number,bone:string)=>retargetPanel?.pick(chain,index,bone),flags:()=>retargetPanel?.flags()??null,setFlags:(flags:Partial<RetargetFlags>)=>retargetPanel?.setFlags(flags),apply:()=>{const button=screenDom.getElementById('retarget-apply') as HTMLButtonElement|null;button?.click();},status:()=>el('retarget-status').textContent,lines:()=>retargetPanel?.shownLines()??[],refusals:()=>[...screenDom.querySelectorAll('#retarget-refusals code')].map(c=>c.textContent)},
- /** Keyed animation editor (#235): the single pending op list, dopesheet/inspector actions, preview state, Apply and Reset. */
- animation:{
-  ops:()=>animationPanel?.ops()??[],
-  unappliedOps:()=>animationPanel?.unappliedOps()??[],
-  hasPreview:()=>animationPanel?.hasUnappliedPreview()??false,
-  source:()=>animationPanel?.sourceInfo()??null,
-  setSourceLoading:()=>animationPanel?.setSourceLoading(),
-  setSource:(source:Parameters<AnimationInspectionPanel['loadSource']>[0],fallbackReason?:string|null)=>animationPanel?.loadSource(source,fallbackReason),
-  gate:()=>animationPanel?.gateInfo()??null,
-  tracks:()=>animationPanel?.tracksInfo()??[],
-  selectedKey:()=>animationPanel?.selectedKeyInfo()??null,
-  selectedKeys:()=>animationPanel?.selectedKeysInfo()??[],
-  selectKey:(track:number,key:number)=>animationPanel?.selectKey(track,key)??false,
-  selectKeys:(selections:ReadonlyArray<{track:number;key:number}>)=>animationPanel?.selectKeys(selections)??false,
-  toggleKeySelection:(track:number,key:number)=>animationPanel?.toggleKeySelection(track,key)??false,
-  deleteSelection:()=>animationPanel?.deleteSelection()??{ok:false,error:'ANIMATION_PANEL_UNAVAILABLE'},
-  stagePoseMode:()=>animationPanel?.stagePoseMode()??'rotate',
-  setStagePoseMode:(mode:'rotate'|'translate')=>animationPanel?.setStagePoseMode(mode),
-  poseBone:(boneName:string,arg2:'rotate'|'translate'|number,arg3:number,arg4:number|'rotate'|'translate')=>{const mode=typeof arg2==='string'?arg2:(arg4 as 'rotate'|'translate');const clientX=typeof arg2==='number'?arg2:arg3;const clientY=typeof arg2==='number'?arg3:(arg4 as number);return animationPanel?.poseBoneOnStage(boneName,mode,clientX,clientY)??{ok:false,error:'ANIMATION_PANEL_UNAVAILABLE'};},
-  overlaid:()=>animationPanel?.overlaidInspection()??null,
-  boneWorld:(boneName:string)=>animationPanel?.boneWorldMatrix(boneName)??null,
-  setKeyTime:(track:number,key:number,t:number)=>animationPanel?.setKeyTime(track,key,t)??{ok:false,error:'ANIMATION_PANEL_UNAVAILABLE'},
-  setKeyValue:(track:number,key:number,channel:number|undefined,value:number|readonly number[])=>animationPanel?.setKeyValue(track,key,channel,value)??{ok:false,error:'ANIMATION_PANEL_UNAVAILABLE'},
-  setKeyCurve:(track:number,key:number,curve:readonly number[]|'stepped'|null)=>animationPanel?.setKeyCurve(track,key,curve)??{ok:false,error:'ANIMATION_PANEL_UNAVAILABLE'},
-  setKeyEase:(track:number,key:number,ease:string|null)=>animationPanel?.setKeyEase(track,key,ease)??{ok:false,error:'ANIMATION_PANEL_UNAVAILABLE'},
-  insertKey:(track:number,t:number,value?:readonly number[])=>animationPanel?.insertKey(track,t,value)??{ok:false,error:'ANIMATION_PANEL_UNAVAILABLE'},
-  deleteKey:(track:number,key:number)=>animationPanel?.deleteKey(track,key)??{ok:false,error:'ANIMATION_PANEL_UNAVAILABLE'},
-  moveSelection:(selections:ReadonlyArray<{track:number;key:number}>,deltaTime:number)=>animationPanel?.moveSelection(selections,deltaTime)??{ok:false,error:'ANIMATION_PANEL_UNAVAILABLE'},
-  undoOp:()=>animationPanel?.undoOp()??false,
-  clearPending:()=>animationPanel?.clearPending(),
-  zoom:()=>animationPanel?.zoomLevel()??1,
-  setZoom:(z:number)=>animationPanel?.setZoom(z),
-  apply:()=>stageApplyAnimation(stageJobs(),animationPanel?.ops()??[]),
-  reset:()=>stageResetAnimation(stageJobs()),
-  status:()=>screenDom.querySelector('[data-animation-editor-status]')?.textContent??'',
- },
- stage:(side?:PairSide)=>{
-  const bound=side&&paired?readSideJobState(side):rigStageJobState,rig=side&&paired?pairPlayers[side]:player;
-  return {modelHash:bound.stageModelHash,inspectedHash:bound.inspectedModel?.sha256??null,
-   applied:bound.appliedOnStage?structuredClone(bound.appliedOnStage):null,animation:rig?.current??animation,
-   time:rig?.time??time,playing:pairTransport?.playing??playing,busy:rebuildBusy};
- },
-};
-const panelRebuilds=bindPanelRebuilds({
- bones:()=>bonesPanel,cloth:()=>clothPanel,cuts:()=>cutsPanel,idle:()=>idlePanel,
- mesh:()=>meshPanel,physics:()=>physicsPanel,'rig-fields':()=>rigFieldsPanel,
-},{
- origin:()=>paired?editSide:undefined,sink:origin=>origin?pairSinks[origin]:directJobUiSink,
- status:origin=>origin?readSideJobState(origin).rebuildStatus:rebuildStatus,
- loadStatus:origin=>origin?loadPairRebuildStatus(origin):loadRebuildStatus(),
- stageWorld,canReset:(origin,key)=>{const side=origin?readSideJobState(origin):rigStageJobState;return !!side.appliedOnStage||(key==='mesh'&&!!side.stripPending);},
- apply:(origin,patch,world)=>stageApplyPatch(stageJobs(origin),patch,world,origin?pairSinks[origin]:undefined),
- reset:(origin,world)=>stageResetRebuild(stageJobs(origin),world,origin?pairSinks[origin]:undefined),
- before:origin=>origin?readSideJobState(origin).stageCheck:stageCheck,
- inspected:origin=>origin?readInspectedCheck(readSideJobState(origin).rebuildStatus):inspectedCheckView(),follow:(origin,show)=>followInspectedCheck(show,origin),
- redraw:()=>redrawOverlay(true),
- progress:(_origin,key,patch,status,keys)=>{
-  const {ops,producer}=patch;
-  if(key==='cuts')return `Applying ${ops.length} op(s) with ${producer.name} ${producer.version}: build (assemble → rig → check), compile… (a full build takes minutes)`;
-  if(key==='cloth'){
-   const route=status?.cloth?.route==='build'?'build (assemble → rig → check)':'rig --config, check';
-   return `Applying ${ops.length} op(s) with ${producer.name} ${producer.version}: propose --cloth --write-config, then ${route}, compile…`;
-  }
-  if(key==='idle')return `Applying ${ops.length} op(s) with ${producer.name} ${producer.version}: ${patchRoute(ops,producer.version)} --config${keys?` --idle-keys ${keys}`:''}, compile, check…`;
-  return `Applying ${ops.length} op(s) with ${producer.name} ${producer.version}: ${patchRoute(ops,producer.version)} --config, compile, check…`;
- },
-});
-
-/**
- * Physics Apply (#103): the pending ops become one config patch (`rig`, then check) against the handoff config; the
- * scratch build reloads under the world Apply was pressed in, and the readout shows the two check lines before (the
- * build that was on the stage) and after. A refusal shows the producer's line verbatim and leaves the stage as it was.
- */
-async function applyPhysics(ops:PatchOp[]):Promise<PatchJobView|RebuildRefusal|null> {
- const job=panelRebuilds.beginPanelRebuild('physics');
- const status=rebuildStatus??await loadRebuildStatus();
- if(job.origin&&job.origin!==editSide)return null;
- const patch = preparePanelPatch(status, ops, 'PHYSICS_NOTHING_PENDING: no pending ops', job);
- if(!patch)return null;
- physicsPanel?.clearPreview();
- const world=stageWorld();
- return panelRebuilds.applyPanelPatch(job,patch,status,null,()=>applyPatch(patch,world));
-}
-function inspectedCheckView():InspectedCheckView|null {return readInspectedCheck(rebuildStatus);}
-/**
- * Readings (#108): the pickers' readings of the drawn animation go to `POST /api/readings`, which runs `rigc render`
- * once per reading on the inspected build and on the latest scratch build; the finished job's frames become ticks and
- * its worst frames lines. The Environment block's wind and gravity go along only while its controls are applied.
- */
-async function runReadings(override?:{readings:import('../src/readings.ts').ReadingRequest[]}):Promise<ReadingsJobView|ReadingsRefusal|null> {
- if(!readingsPanel||readingsBusy)return null;
- const origin=paired?editSide:null,ui=origin?pairSinks[origin]:directJobUiSink;
- const status=(text:string,error:boolean)=>ui.outcome('readings',()=>readingsPanel?.status(text,error),()=>readingsPanel?.status('',false));
- const progress=(text:string)=>ui.transient('readings',()=>readingsPanel?.status(text,false),()=>readingsPanel?.status('',false));
- const busy=(value:boolean)=>ui.projectBusy('readings',value,next=>readingsPanel?.busy(next));
- const chosen=override??readingsPanel.requests();
- if('error' in chosen){readingsPanel.status(chosen.error,true);return {status:'refused',error:chosen.error};}
- if(!animation){readingsPanel.status('READINGS_NO_ANIMATION: no animation is drawn',true);return null;}
- // #112: with "Use for readings" on, the exported schedule of the drawn clip goes in place of the standing world.
- let environment:ReturnType<typeof environmentFor>|WorldExport['schedule']|null=player&&environmentApplied()?environmentFor(wind.read(),gravityValue()):null;
- if(environment&&useWorld()){const world=worldFor(animation);if('error' in world){readingsPanel.status(world.error,true);return {status:'refused',error:world.error};}environment=world.schedule;}
- const body={animation,readings:chosen.readings,environment};
- readingsBusy=true;busy(true);progress(`Running ${chosen.readings.length} reading(s) of ${animation} with rigc render…`);
- const started=performance.now();
- try{
-  const job=await runReadingsRequest(body,{api,path:origin?pairSidePrefix(origin)+'/readings':'/api/readings',onError:text=>status(text,true),onProgress:job=>{
-   const done=job.runs.reduce((n,r)=>n+r.results.length,0),total=job.runs.length*job.request.readings.length;
-   progress(`Running readings of ${animation}: ${done} of ${total} done…`);
-  }});
-  if(job.status!=='done')return job;
-  if(origin&&editSide!==origin)sideBuilds[origin]!.readingsJob=job;
-  else {readingsJob=job;readingsPanel.lines(job);renderReadingTicks(true);}
-  const ticks=job.runs.map(r=>`${r.build} ${r.results.reduce((n,x)=>n+x.frames.length,0)} tick(s)`).join(' · ');
-  const refused=job.runs.flatMap(r=>r.results).find(r=>r.status!=='read');
-  const scheduled=job.request.environment&&'spec' in job.request.environment?job.request.environment:null;
-  const env=job.environment.requested?(job.environment.passed?(scheduled?` · the exported schedule (${scheduled.steps.length} step(s)) passed as --environment`:' · wind and gravity passed as --environment'):' · this rigc has no --environment; the environment was not passed'):'';
-  status(`${refused?`${refused.refusal} · `:''}Readings of ${job.request.animation}: ${ticks}${job.runs.length<2?' · no scratch build yet (Apply builds one)':''}${env} · ${((performance.now()-started)/1000).toFixed(1)} s`,!!refused);
-  return job;
- }catch(error){status(`READINGS_FAILED: ${errorText(error)}`,true);return null;}
- finally{readingsBusy=false;busy(false);}
-}
-function readingsContext():ReadingsContext|null {return buildReadingsContext(readingsJob);}
-/** Requirements (#113): what the handoff's rig spec offers the panel, or why nothing does. */
-const loadRigRequirements=bindRequirementsCatalog({root:screenDom,api,path:'/api/requirements',ui:directJobUiSink,panel:()=>requirementsPanel});
-function loadRequirements(){return paired?pairRequirements[editSide]():loadRigRequirements();}
-function runRequirements(body:RequirementsRequest):Promise<RequirementsJobView|RequirementsRefusal|null> {
- const side=paired?editSide:null;
- return runRequirementsRequest(body,{api,path:side?pairSidePrefix(side)+'/requirements':'/api/requirements',
-  refresh:side?pairRequirements[side]:loadRigRequirements});
-
-}
-async function checkBones(ops:PatchOp[]):Promise<BonesCheckView> {
- const side=paired?editSide:null;
- const status=rebuildStatus??await loadRebuildStatus();
- if(side&&editSide!==side)throw new Error('CONTROL_SUPERSEDED');
- return requestBonesCheck(ops,status,{api,path:side?pairSidePrefix(side)+'/bones-check':'/api/bones-check'});
-}
-/**
- * Bones Apply (#109): the pending ops become one config patch (`rig`, then check) against the handoff config — a
- * whole-rig op, so the server refuses it (`EDIT_BASELINE_MISMATCH`) unless the baseline reproduced the inspected rig.
- * On a build the re-weighted rig reloads in place (the Weights view reads the revision); a refusal is shown verbatim.
- */
-const applyBones=panelRebuilds.apply.bind(null,'bones');
-/**
- * Cuts Apply (#115): the pending cut / patch / range / joint ops become one `rig` patch, which the server runs as
- * `rig-parts build` (assemble → rig → check) from the handoff's painting and runs; the scratch build reloads in place
- * and the panel shows the refusals, the recomposite, the seam pairs and the build's wall clock.
- */
-const applyCuts=panelRebuilds.apply.bind(null,'cuts');
-/**
- * Cloth Apply (#111): the pending recipe ops become one `rig` patch, which the server runs as `rig-parts propose --cloth
- * --write-config` and then builds the written config; the scratch build reloads in place under the stage's world.
- */
-const applyCloth=panelRebuilds.apply.bind(null,'cloth');
-/** Cloth Reset: the inspected build back on the stage (same world), and no pending op. */
-const resetClothBuild=panelRebuilds.reset.bind(null,'cloth');
-/** Cuts Reset: the inspected build back on the stage (same world), and no pending op. */
-const resetCutsBuild=panelRebuilds.reset.bind(null,'cuts');
-/** Bones Reset: the inspected build back on the stage (same world), and no pending op. */
-const resetBonesBuild=panelRebuilds.reset.bind(null,'bones');
-/**
- * Rig fields Apply (#110): the pending ops (in the block's scope, `RIG_FIELDS_OP_OUT_OF_SCOPE` otherwise) become one
- * config patch (`rig`, then check) against the handoff config — a whole-rig op behind the baseline guard (`/stops`,
- * `/bones`, `/regions`, `/turn` and the blink still are outside retune's scope, #136). On a build the revision reloads in place and the readout shows BLINK_NO_HOLE and FEET_STAY_LEVEL
- * before and after; a refusal shows the producer's line verbatim and leaves the stage as it was.
- */
-const applyRigFields=panelRebuilds.apply.bind(null,'rig-fields');
-/** Rig fields Reset: the dial off, no pending op, and the inspected build back under the same world. */
-const resetRigFieldsBuild=panelRebuilds.reset.bind(null,'rig-fields');
-/** Physics Reset: the inspected build back under the same world, and no pending op. */
-const resetPhysicsBuild=panelRebuilds.reset.bind(null,'physics');
-/**
- * Idle tracks Apply (#104): the pending ops become one config patch (`rig --idle-keys <the inspected rig's keys>`, no
- * flag when they could not be read, then check) against the handoff config. The preview was cleared when Apply was pressed; on a built job the scratch build
- * reloads under the same world and its built idle plays, and the readout shows CHAIN_LAG, TIP_OVER_ROOT, BREATH_VISIBLE
- * and the loop line before and after. A refusal shows the producer's line verbatim and leaves the stage as it was.
- */
-const applyIdle=panelRebuilds.apply.bind(null,'idle');
-/** Idle Reset: the preview cleared, no pending op, and the inspected build back under the same world. */
-const resetIdleBuild=panelRebuilds.reset.bind(null,'idle');
-/**
- * Inspection only (#104 bar 1): pause, reopen the track at 0 and step it `n` times by `dt`, reading `bone`'s locals on
- * every pose after the timelines and the preview's adjust (when one is set) — what the pose holds before constraints.
- */
-function sampleLocals(bone:string,dt:number,n:number):{t:number;rotation:number;x:number;y:number;scaleX:number;scaleY:number;shearX:number;shearY:number}[]|null {
- if(!player?.current||!(dt>0)||!Number.isInteger(n)||n<0)return null;
- const p=player,inner=p.adjust,rows=new Map<number,{t:number;rotation:number;x:number;y:number;scaleX:number;scaleY:number;shearX:number;shearY:number}>();
- let recording=false;
- const read:BoneAdjust=(bones,ctx)=>{inner?.(bones,ctx);if(!recording)return;const l=bones.bone(bone);rows.set(ctx.trackTime??0,{t:ctx.trackTime??0,rotation:l.rotation,x:l.x,y:l.y,scaleX:l.scaleX,scaleY:l.scaleY,shearX:l.shearX,shearY:l.shearY});};
- pause();p.adjust=read;
- try{p.seek(0);recording=true;p.repose();p.hold(false);p.resume();for(let k=1;k<=n;k++)p.frame(dt);}
- finally{recording=false;p.hold(true);p.pause();p.adjust=inner;drawRig(()=>drawPlayer(p));time=p.time;renderTransport();}
- return [...rows.values()].sort((a,b)=>a.t-b.t);
-}
-async function resetRebuild(world:StageWorld|null=null):Promise<void> {
- return stageResetRebuild(stageJobs(),world,paired?pairSinks[editSide]:undefined);
-}
-/**
- * Replace the drawn rig in place: the new model loads first (a failure leaves the stage as it was), then the player is
- * swapped and the same animation, time, set, camera and environment are restored; playback resumes when it was running.
- */
-let stageSource:{url:string;prefix:string;hash:string}|null=null;
-async function swapRig(modelUrl:string,prefix:string,sha256:string,world:StageWorld|null=null):Promise<void> {
- const cameraRestoring=viewport.state.cameraRestoring;
- stageCorrectionRebinding++;try{
- const keepPart=parts?.value()??null,keepStage=assets?.stage;
- const declaresCamera=!!data.manifest.sceneReport;
- const wasAuthored=declaresCamera&&!!selectedSceneCamera();
- const keepFramingBox=wasAuthored?undefined:rigFramingBox();
- const keepRigCamera=structuredClone(viewport.paneCamera('rig')),keepReferenceCamera=structuredClone(viewport.paneCamera('reference'));
- const keepAnimation=animation,keepTime=time,wasPlaying=playing,keepSet=select('part-set').disabled?'':select('part-set').value;
- inspectionSourceState='pending';partModel=null;pause();refreshAnimationInspection();
- const inputs=stageLoadInputs(modelUrl,sha256);
- const next=await loadModel({modelUrl,...inputs,resolvePage:(name,url)=>{const target=new URL(name,url);if(target.origin!==screenUrl.origin||!target.pathname.startsWith(prefix))throw new Error(`Model page escapes its build: ${name}`);return target.href;}}).catch(error=>{inspectionSourceState='failed';refreshAnimationInspection();throw error;});
- try{await waitForActive();}catch(error){next.dispose();throw error;}
- let nextCamera:typeof sceneCameraBinding=null;
- if(data.manifest.sceneReport&&modelUrl===inspectedModel?.url){
-  try{nextCamera=await loadSceneCamera(next,await inputs.modelDigest());}
-  catch(error){next.dispose();inspectionSourceState='failed';refreshAnimationInspection();throw new Error(sceneCameraError(error),{cause:error});}
- }
- const keepFraming=!!keepStage&&!!next.stage&&!wasAuthored&&!nextCamera&&(['x','y','width','height'] as const).every(key=>keepStage[key]===next.stage![key]);
- viewport.state.cameraRestoring=true;viewport.cancelFit();
- // The fit-relative zoom also depends on the first-draw framing basis, not just the declared stage.
- if(keepFraming&&keepFramingBox)rebuildFramingBoxes.set(next,{...keepFramingBox});
- physicsPanel?.clearPreview();
- pause();player?.dispose();assets?.dispose();assets=next;
- if(declaresCamera){sceneCameraBinding=nextCamera;sceneCameraTrack=null;}
- player=createInspectionPlayer(el('rig-root'),assets,undefined,{url:modelUrl,sha256});setupChestWorld=readSetupChest(player);stageModelHash=sha256;stageSource={url:modelUrl,prefix,hash:sha256};
- // A scratch build may hold another set of animations (a retarget adds one, #114): the picker lists what this build has.
- {const animations=select('animation-select');animations.replaceChildren(...assets.animations.map(item=>option(item.name,data.manifest.animations.find(a=>a.id===item.name)?.label??item.name)));animations.disabled=assets.animations.length===0;}
- try{const catalog=await loadPartModel(modelUrl,sha256,data.feedbackCatalog.slots??[],inputs.fetch);inspectionSourceState='ready';partModel=catalog.model;configureTurnPad(catalog.model);refreshAnimationInspection();weightsView?.refresh();meshEditor?.selectionChanged();parts?.register(toolSide(),catalog.entries,player,new PartThumbnails(pageRegionTable(catalog.model),assets.pageImages));}catch(error){inspectionSourceState='failed';partModel=null;refreshAnimationInspection();parts?.refuseCatalog(toolSide(),error);}
- configurePartSets(keepSet);
- // The same world before the first pose: a physics Apply resumes the wind (clock and pulse), the pending jolts, gravity and
- // whether the controls are engaged as they stood when Apply was pressed; then the seek re-poses under that world.
- if(world){wind.resume(world.wind);joltQueue=world.jolts.map(step=>({...step}));input('environment-applied').checked=world.applied;input('gravity').value=String(world.gravity);syncEnvironmentInputs();}
- if(environmentApplied())player.environment(environmentFor(wind.read(),gravityValue()));
- // #186: a model without the staged animation (Reset after a retarget, a rebuild without that clip) clears it, so the
- // rig pane and the transport name the setup pose drawn, not the removed clip.
- if(keptAnimation(keepAnimation,assets.animations.map(clip=>clip.name))){chooseAnimation(keepAnimation,{kind:'reload'});seek(keepTime,{kind:'reload'});}
- // #197: the picker was just refilled (which selects its first option), so it is cleared whenever no clip is kept — even
- // when none was staged — and nothing claims a clip the stage is not drawing.
- else{drawRig(()=>player!.draw());animation='';duration=0;time=0;select('animation-select').value='';renderTransport();renderCues();renderIdle();}
- if(environmentApplied())applyEnvironment();
- if(parts&&inspectionSourceState==='ready')parts.restoreSelection(keepPart);
- updateChestMapping();
- if(keepFraming){viewport.writeCamera('rig',keepRigCamera);viewport.writeCamera('reference',keepReferenceCamera);fitCamera();}
- else{viewport.state.cameraRestoring=cameraRestoring;viewport.requestFit();fitCamera();}
- // The preview (#104) drives the new player once its bone setups are read (an idle Apply cleared it first).
- stageDocumentSet=true;void loadModelDocument(modelUrl,sha256,inputs.fetch).then(loaded=>{if(loaded.ok&&stageModelHash===sha256)idlePanel?.model(boneSetup(loaded.document));});
- if(wasPlaying)void playPreview();
- }finally{viewport.state.cameraRestoring=cameraRestoring;stageCorrectionRebinding--;directionPanel?.refresh();}
-}
-/**
- * Mesh Apply (#106): the pending `meshes.<part>` entry becomes one config patch — `replace /meshes/<part>` and nothing
- * else (bar 3) — run by `remesh --part <part>` through the patch runner (compile, check). On a build the revision
- * reloads with the mesh edges on, and the panel shows remesh.json's counts, the revision model's and the overlay's
- * triangle counts (bar 1) and TEXTURE_STRETCH before and after. A refusal leaves the stage and the pending entry as
- * they were and shows the producer's line verbatim (bar 2).
- */
-let lastMeshPatch:ConfigPatch|null=null;
-async function applyMesh(part:string,entry:MeshEntry):Promise<PatchJobView|RebuildRefusal|null> {
- const origin=paired?editSide:null,ui=origin?pairSinks[origin]:directJobUiSink;
- const projectBusy=(value:boolean)=>ui.projectBusy('mesh',value,next=>meshPanel?.busy(next));
- const status=rebuildStatus??await loadRebuildStatus();
- if(origin&&editSide!==origin)return null;
- const problems=meshPanel?.precheck()??[];
- if(problems.length){meshPanel?.status(`${problems[0]} (review pre-check; nothing sent)`,true);return null;}
- const patch=status?makePatch(status,meshPatchOps(part,entry),{cmd:'remesh',args:['--part',part]}):null;
- if(!patch){meshPanel?.status(status?.reason??'REBUILD_STATUS_UNAVAILABLE',true);return null;}
- try{assertMeshPatch(patch,part);}catch(error){meshPanel?.status(errorText(error),true);return null;}
- lastMeshPatch=patch;
- const world=stageWorld(),before=stageCheck;
- projectBusy(true);meshPanel?.status(`Applying meshes.${part} with ${patch.producer.name} ${patch.producer.version}: remesh --mesh, compile, check…`,false);
- try{
-  const result=await applyPatch(patch,world);
-  const outcome=meshApplyOutcome(result as Parameters<typeof meshApplyOutcome>[0]);
-  ui.outcome('mesh',()=>meshPanel?.status(outcome.text,outcome.error),()=>meshPanel?.status('',false));
-  if(origin&&editSide!==origin)return result;
-  if('id' in result&&result.status==='built'){
-   // #173 / #183: the pending strip row (if any) was cleared by applyPatch's landing, as after every Apply.
-   // The new triangulation is drawn: the mesh edges go on and the overlay captures the reloaded pose.
-   if(!layers.mesh){layers.mesh=true;input('layer-mesh').checked=true;}
-   if(player)drawRig(()=>drawPlayer(player!));redrawOverlay(true);
-   const counts=result.remesh??null,overlay=lastOverlay?.meshTriangles[part]??null,agree=triangleAgreement(counts,counts?.modelTriangles??null,overlay);
-   meshPanel?.counts([
-    ...(counts?[{label:'BEFORE',text:`${counts.part} ${countsText(counts.before)} (remesh.json)`},{label:'AFTER',text:`${counts.part} ${countsText(counts.after)} (remesh.json)`}]:[]),
-    {label:agree.ok?'AGREE':'DIFFER',text:agree.line,error:!agree.ok},
-   ]);
-   const after={lines:[...result.lines],check:result.check};
-   const show=()=>meshPanel?.readout(readoutRows(before,before?null:inspectedCheckView(),after,['TEXTURE_STRETCH']));
-   show();if(!before)void followInspectedCheck(show);
-  }
-  return result;
- }finally{projectBusy(false);}
-}
-/** Mesh Reset: the inspected build back on the stage (same world); the panel already holds the config's entry again. */
-const resetMeshBuild=panelRebuilds.reset.bind(null,'mesh');
-/**
- * #173 · Density strip. Build: one Mesh-panel patch per value (the pending entry with its density field at that value),
- * sent together to `POST /api/density-strip` and polled until every candidate settles. Load: a built row's revision on
- * the stage as pending — the applied record, the undo stack and the feedback context's applied state are left alone
- * (the context reads null while a pending row is on the stage: nothing applied is on it), and Undo is unavailable until
- * Back returns the stage to what it showed or an Apply lands (the Mesh panel's reuses the row's build; any Apply, Reset or Undo clears the pending row, #183). Close removes
- * the strip's scratch.
- */
-let stripView:DensityStripViewLike|null=null,densityBusy=false;
-let stripPending:{index:number;id:string;candidate:string;back:{url:string;prefix:string;hash:string;applied:AppliedRecord|AppliedPatch|AppliedDelta|AppliedRetarget|AppliedAnimation|null;check:{lines:string[];check:CheckSummary|null}|null}}|null=null;
-function stageChanged(change:StageChange<NonNullable<typeof stripPending>>):void {updateDensityPending(readAppliedStage(),change,refreshDensityStrip);}
-const densityLine=(text:string,error=false)=>{densityStrip?.status(text,error);if(error)message(text,true);};
-const renderStrip=()=>densityStrip?.show(stripView,stripPending&&stripView?.id===stripPending.id?stripPending.index:null,densityBusy||rebuildBusy||!!readOnly);
-function bindStageDensityStrip(side?:PairSide){
- const state=()=>side?readSideJobState(side):rigStageJobState;
- const ui=side?pairSinks[side]:directJobUiSink;
- return bindDensityStripJobs({
- api,path:side?pairSidePrefix(side)+'/density-strip':'/api/density-strip',ui,view:()=>state().stripView,
- save:next=>{if(!side||side===editSide)stripView=next;else if(sideBuilds[side])sideBuilds[side]!.stripView=next;},
- render:renderStrip,busy:()=>densityBusy,setBusy:value=>{densityBusy=value;},pendingId:()=>state().stripPending?.id,
- back:()=>stageStripBack(stageJobs(side),ui),panel:()=>densityStrip,
- footer:text=>message(text,true),clearFooter:side?()=>message('Inspecting both rigs at the actual reference video time.'):undefined,readOnly:()=>readOnly,
- status:()=>state().rebuildStatus,loadStatus:()=>side?loadPairRebuildStatus(side):loadRebuildStatus(),mesh:()=>meshPanel,
- selected:side?()=>editSide===side:undefined,
- initial:(part,values)=>`Building a strip of ${values.length} on ${part}: ${values.join(', ')} — remesh, compile and remesh's own check per value…`,
- summary:(view,passing)=>`Strip of ${view.rows.length} on ${view.part} settled in ${((view.wallMs??0)/1000).toFixed(1)} s (at most ${view.concurrency} at once): ${passing} passing, ${view.rows.length-passing} refused or failing. Labels only — nothing is applied; Load puts a row on the stage as pending.`,
- });
-}
-function refreshDensityStrip(side?:PairSide){return (paired?pairDensityStrips[side??editSide]:rigDensityStrip).refresh();}
-function buildDensityStrip(values:number[]){return (paired?pairDensityStrips[editSide]:rigDensityStrip).build(values);}
-function closeDensityStrip(){return (paired?pairDensityStrips[editSide]:rigDensityStrip).close();}
-const rigMeshFolds=bindMeshFolds(directJobUiSink,()=>animation||'(no animation)',runReadings,()=>meshPanel);
-function meshFolds(){return (paired?pairFolds[editSide]:rigMeshFolds)();}
-
-/** Only live, unrecorded authoring effects block capture; unsent form ops alone do not. */
-function commentPreviewRefusal(preview:string):string {
- return `COMMENT_UNAPPLIED_PREVIEW: ${preview} is active; leave or disable that preview before commenting (nothing is cleared or applied automatically)`;
-}
-function commentCaptureRefusal():string|null {
- if(player?.renderer){
-  if(sceneCameraRefusal)return sceneCameraRefusal;
-  const authored=currentAuthoredProjection();
-  if(authored?.violation&&el('rig-viewport').clientWidth>0&&el('rig-viewport').clientHeight>0){
-   const {field,value,min,max,exclusiveMin}=authored.violation;
-   const required=max===undefined?t('camera.limit.positive',[min]):
-    t(exclusiveMin?'camera.limit.positiveRange':'camera.limit.range',[min,max]);
-   const detail=t('camera.commentRange',[t(field),String(value),required]);
-   return sceneCameraError(new ComposedTakeError('SCENE_CAMERA_VIEW_INVALID',detail));
-  }
- }
- if(rigDifference)return 'RIG_DIFFERENCE_COMMENT_UNAVAILABLE: return to Rig or Reference before adding a comment.';
- if(appliedOnStage)return 'COMMENT_APPLIED_BUILD_UNSUPPORTED: return to the inspected source before commenting on this applied scratch build';
- if(rebuildBusy)return 'COMMENT_SOURCE_BUSY: wait for the rebuild or candidate model replacement before commenting';
- const preview=idleAdjust?'Idle tracks':typeof animAdjust!=='undefined'&&animAdjust?'Keyed animation preview':dialAdjust?'Rig fields turn dial':physicsPreview.read().length?'Physics live overrides':stripPending?'Density strip candidate':
-  meshEditor?.overlay()?'Edit Mesh':bonesPanel?.overlay()?'Bones anchors':cutsPanel&&(cutsPanel.overlayRegions().length||cutsPanel.overlayMarkers().length)?'Cuts/patches/joints':
-  clothPanel?.overlayRegions().length?'Cloth links':meshPanel&&(meshPanel.overlayRegions().length||meshPanel.overlayCircles().length)?'Mesh regions':
-  chestRegions().length||chestCircles().length||chestMarkers().length?'Chest regions/landmarks':rigFieldsPanel?.handles().length?'Rig fields stage handles':
-  (()=>{const handles=screenDom.getElementById('idle-handles');return handles&&!handles.hidden&&handles.childElementCount>0;})()?'Idle tracks stage handles':null;
- return preview?commentPreviewRefusal(preview):null;
-}
-/** #1048: the shown plan picture or sealed question image takes reference-view pins. The camera is the shared reference viewport's image space,
- * so `world` is the picture's natural pixels; the identity is the sealed `files` entry. */
-function sealedReferenceCamera(){
- const camera=numericView().cameras.reference;
- return camera?{...camera,zoom:clampZoom(camera.zoom)}:camera;
-}
-function planPicturePose(view:StageComment['viewport']):CommentPose|null {
- const picture=shownPlanPicture(),pane=el('reference-viewport'),camera=sealedReferenceCamera();
- const content=el('reference-content'),media=content.querySelector('img');
- const canvas=checkpointPair?.mode==='difference'?content.querySelector('canvas')??undefined:undefined;
- if(!picture||view!=='reference'||!camera||(!media&&!canvas)||pane.clientWidth<=0||pane.clientHeight<=0)return null;
- return {mode:'setup',capture:{pane,root:content,images:true,backend:'canvas2d',canvas},camera,frame:null,timeBasis:timeOnlyBasis,time:0,animation:null,turn:null,
-  sourceHash:host?.record?.sourceHash??data.sourceHash,modelHash:null,referenceHash:picture.sha256,referenceId:picture.path,
-  rig:checkpointPair&&data?data.feedbackCatalog.rig:picture.name,media:media??undefined};
-}
-function planPictureBookmark():InspectionBookmark {
- const bookmark=navigationBookmark();
- if(checkpointPair){
-  const reference=sealedReferenceCamera();
-  return {...bookmark,animation:null,time:0,view:{schema:'rig-review-view/1',cameras:{rig:null,reference,a:null,b:null},cameraSync:false,activeCamera:'reference'},selection:{
-  view:'reference',part:null,checkpoint:data?.manifest.checkpoints.some(item=>item.id===checkpointPair!.pair.checkpointId)?checkpointPair.pair.checkpointId:null,
-  reference:shownPlanPicture()!.path,inspector:'rig'}};
- }
- return {...bookmark,time:0,selection:{...bookmark.selection,view:'reference',reference:shownPlanPicture()!.path,inspector:'rig'}};
-}
-function restoreCommentInspection(value:unknown,timeOnly?:boolean,row?:CommentRow):Promise<void> {
- const feedback=row as Feedback|undefined;
- const mark=host?.record&&host.checkpointPairs&&feedback?
-  parseStageComment((feedback.context as {comment?:unknown}|undefined)?.comment):null;
- // The record can reopen with a different backdrop. The tile path, hash and record source bind this replay.
- if(mark?.viewport==='reference'&&mark.sourceHash===host?.record?.sourceHash&&checkpointPairTile(mark.referenceId,mark.referenceHash)){
-  const bookmark=parseBookmark(value);
-  if(!manifestReferenceMatches(mark,bookmark.selection.reference))
-   return restoreInspection(bookmark,lifecycle.signal,!!timeOnly,true,feedback);
- }
- return restoreInspection(parseBookmark(value,inspectionBinding()),lifecycle.signal,!!timeOnly,true,feedback);
-}
-function setupComments():void {
- if(host?.direction||host?.record){restoreRecordComments();if(host?.direction)dirty=dirty||recordComments.length>0;}
- const notes=host?.verdictComments??(typeof localCommentSource!=='undefined'&&localCommentSource?localCommentNotes:null);
- if(notes){
-  restoreRecordComments();
-  if(localCommentSource){
-   // The persisted draft can predate a successful send. Recheck its comments against the sent-row cache.
-   const recoveredReviewChanges=dirty&&submittedBaseline!==null&&
-    JSON.stringify(session.checkpoints)!==JSON.stringify(submittedBaseline.checkpoints);
-   dirty=hasUnsentComments()||recoveredReviewChanges;
-   updateSavedState();
-  }else if(notes.rows.length)markDirty();
- }
- comments=bindStageComments<CommentRow,CommentPose>({
-  ...stageCommentElements(inputRoot,el,button('stage-comment'),isActive,openReview),
-  answeredDirectionFeedback:host?.direction?.answeredDirectionFeedback,
-  general:host?.record||host?.direction||notes?stageCommentGeneral(notes,()=>readOnly):undefined,
-  hasPicture:()=>checkpointPair?.replayFor===undefined&&(!activeInterviewImages||!!shownPlanPicture()),
-  viewports:host?.record&&!host.record.hasPicture?(recordPictures()?{reference:el('reference-viewport')}:{}):{rig:el('rig-viewport'),reference:el('reference-viewport')},
-  viewportAvailable:view=>view!=='reference'||!previousBuildView?.active(),
-  rigAnchor:host?.direction||host?.record?undefined:{
-   lastFrame:selected=>feedbackLastFrame(data.feedbackCatalog,selected),
-   targetNames:kind=>feedbackTargetNames(data.feedbackCatalog,kind),
-   selectedTarget:()=>{
-    const selected=animationPanel?.value(),slot=parts?.value()?.slot;
-    return selected?.kind==='bone'?selected:slot?{kind:'slot',name:slot}:null;
-   },
-  },
-  renderRow:host?.direction||host?.record?undefined:(row,element)=>{
-   if('target' in row)renderCommentDetails(row as Feedback,element);
-  },
-  pose:view=>{
-   if(host?.checkpointPairs&&checkpointPair||host?.record&&(!host.record.hasPicture||shownPlanPicture()))return planPicturePose(view);
-   if(activeInterviewImages)return null;
-   if(view!=='rig'&&view!=='reference')return null;
-   const workspaceMode=screenDom.querySelector<HTMLElement>('[data-mode][aria-pressed="true"]')?.dataset.mode;
-   if(workspaceMode!=='rig'&&workspaceMode!=='playback')return null;
-   const drawn=heldSceneCamera(),authored=view==='rig'?currentAuthoredProjection():null;
-   if(view==='rig'&&selectedSceneCamera()&&!authored)return null;
-   const camera=authored?authored.camera:numericView().cameras[view],pane=el(view+'-viewport');
-   if(!camera||pane.clientWidth<=0||pane.clientHeight<=0)return null;
-   const renderer=player?.renderer;
-   const current=drawn?.frame.authoredSeconds??time;
-   const index=frameAtTime(activeFrameClock(),view==='rig'?drawn?.frame.compiledSeconds??current:current);
-   const referenceId=view==='reference'?select('reference-select').value||null:null;
-   const referenceHash=referenceId?data.referenceHashes?.[referenceId]??(data.explicitReference?.id===referenceId?data.explicitReference.sha256:null):null;
-   return {mode:workspaceMode==='playback'?'animate':'setup',
-    capture:{pane,root:view==='rig'?el('rig-root'):undefined,images:view==='reference'||layers.images,
-     canvas:view==='rig'&&renderer instanceof CanvasRenderer?renderer.canvas:undefined,
-     backend:renderer instanceof CanvasRenderer?renderer.backendActive:renderer?.meshBackendActive??'canvas2d',authoredClip:authored?.clip},
-    projection:authored??undefined,camera,frame:index===null?null:{index,basis:'producer'},...(index===null?{timeBasis:timeOnlyBasis}:{}),
-    time:current,animation:animation||null,turn:turnPad?.snapshot()??null,sourceHash:data.sourceHash,modelHash:view==='reference'?null:stageModelHash,
-    referenceHash,referenceId,rig:data.manifest.id,...(view==='reference'?{media:video??el('reference-content').querySelector('img')??undefined}:
-     {posed:drawn?.pose??parts?.frame(toolSide()),assets:assets??undefined})};
-  },
-  pause:async()=>{const running=playing||!!video&&!video.paused;pause();if(running&&video&&video.readyState>=1&&!heldSceneCamera()&&!video.closest?.('[data-previous-build-active]')){seekingControl=true;try{await inspectControlTime(time,new AbortController().signal);}finally{seekingControl=false;}}const turn=turnPad?.snapshot();if(turn)turnPad?.restore({...turn,held:true},false);else if(turnPad?.state?.releasing)turnPad.restore(undefined);},bookmark:()=>shownPlanPicture()?planPictureBookmark():inspectionBookmark(),restore:restoreCommentInspection,feedback:()=>host?.record||host?.direction?recordComments:session.feedback,
-  locked:host?.record||host?.direction?id=>recordComments.some(row=>row.id===id&&isSentAlone(row)):isSubmittedFeedback,add:f=>{if(host?.record||host?.direction)recordComments.push(f);else session.feedback.push(f as Feedback);},changed:()=>{if(typeof clearCommentRefusal==='function')clearCommentRefusal();if(/^The source changed, so /.test(draftStatus??''))draftStatus=null;if(host?.record||host?.direction){recordCommentsChanged();if(host?.direction){markDirty();comments?.refresh();}return;}if(notes)persistRecordComments();session.feedbackWarnings=session.feedbackWarnings.filter(warning=>session.feedback.some(row=>row.id===warning.id));markDirty();renderProposals();return persistence?.save();},draftChanged:()=>{if(typeof renderAnswerControls==='function')renderAnswerControls();},error:value=>{message(value,true);if(typeof commentRefusal!=='undefined')commentRefusal=true;},
-  picture:mark=>stageCommentPicture(mark,()=>manifestReferenceMatches(mark,(mark.bookmark as InspectionBookmark).selection.reference),()=>{
-   const tile=checkpointPairTile(mark.referenceId,mark.referenceHash);
-   return tile?t(checkpointPairLabels[tile.side]):undefined;
-  },()=>host?.record),
-  refusal:()=>rigStageCommentRefusal(!!(host?.checkpointPairs&&checkpointPair),host?.record,()=>shownPlanPicture(),commentCaptureRefusal),
-  blocked:()=>saving||!!persistence?.restoring()||seekingControl||!!video?.seeking||!!rebuildBusy||!!appliedOnStage,shortcutBlocked:()=>!!meshEditor?.active()
- });
- if(!host?.direction&&!host?.record)renderProposals();
-}
-
-/** Open the existing precision instruments only after re-reading the same displayed draft binding. */
-interface StageDraftModelTarget {buildId:string;url:string;prefix:string;sha256:string}
-interface StageDraftTransition {
- kind:'open'|'apply'|'undo'|'reset';
- token:number;
- priorBuildId:string;
- priorPart:string|null;
- expectedPart?:string|null;
- expectedSourceHash?:string;
- instrument?:string;
-}
-let stageCorrectionPart:string|null=null,stageCorrectionRebinding=0,stageDraftRequestToken=0;
-let stageDraftSelection:{part:string;slot:string;skin:string;attachment:string;sourceHash:string;buildId:string}|null=null;
-let stageCommittedEntries:PartEntry[]|null=null;
-let stageDraftTarget:StageDraftModelTarget|null=null;
-let refreshStageParts:(()=>void)|null=null;
-function canManageApplied():boolean{return Boolean(inspectedModel||data?.capabilities?.preRig||rebuildStatus?.draft);}
-function draftInspectedTarget():StageDraftModelTarget{
- const rig=data?.reviewedSource?.rig;
- if(!rig||typeof rig.path!=='string'||!rig.path||typeof rig.sha256!=='string'||!rig.sha256)throw new Error('STAGE_DRAFT_MISMATCH');
- return {buildId:'inspected',url:new URL(assetUrl(rig.path),screenUrl.href).href,prefix:access.route('/assets/'),sha256:rig.sha256};
-}
-function draftScratchTarget(buildId:unknown,modelUrl:unknown,modelHash:unknown):StageDraftModelTarget{
- if(typeof buildId!=='string'||!buildId||buildId==='inspected'||typeof modelUrl!=='string'||!modelUrl||typeof modelHash!=='string'||!modelHash)throw new Error('STAGE_DRAFT_MISMATCH');
- return {buildId,url:new URL(access.route(modelUrl),screenUrl.href).href,prefix:access.route(`/rebuild/${buildId}/`),sha256:modelHash};
-}
-async function resolveStageDraftTarget(buildId:string):Promise<StageDraftModelTarget>{
- if(buildId==='inspected')return draftInspectedTarget();
- if(!appliedOnStage||appliedOnStage.buildId!==buildId||typeof appliedOnStage.modelHash!=='string'||!appliedOnStage.modelHash)throw new Error('STAGE_DRAFT_STALE');
- if(stageDraftTarget&&stageDraftTarget.buildId===buildId&&stageDraftTarget.sha256===appliedOnStage.modelHash)return stageDraftTarget;
- const job=await api<AnyJobView>(`/api/rebuild/${buildId}`);
- if(!job||job.id!==buildId||job.status!=='built'||!job.build||job.build.modelHash!==appliedOnStage.modelHash)throw new Error('STAGE_DRAFT_MISMATCH');
- return draftScratchTarget(job.id,job.build.modelUrl,job.build.modelHash);
-}
-async function prepareStageDraftBuild(
- buildId:string,
- nextModelHash:string|null,
- options?:{target?:StageDraftModelTarget;transition?:StageDraftTransition;world?:StageWorld|null},
-):Promise<{status:RebuildStatusView|null;mapping:{part:string;slot:string;skin:string;attachment:string}}>{
- if(readOnly)throw new Error(readOnly);
- const transition=options?.transition;
- if(transition){
-  if(transition.token!==stageDraftRequestToken)throw new Error('STAGE_DRAFT_STALE');
-  if(transition.kind==='open'){
-   if(rebuildBusy||(appliedOnStage?.buildId??'inspected')!==buildId)throw new Error('STAGE_DRAFT_STALE');
-  }else{
-   if(!rebuildBusy||(appliedOnStage?.buildId??'inspected')!==transition.priorBuildId||(stageCorrectionPart??stageDraftSelection?.part??null)!==transition.priorPart)throw new Error('STAGE_DRAFT_STALE');
-  }
- }
-
- let nextAssets:ModelAssets|null=null;
- let target:StageDraftModelTarget;
- let verifiedDoc:unknown=null;
- let verifiedEntries:PartEntry[]=[];
- let verifiedBones:string[]=[];
- let verifiedRegions:ReturnType<typeof pageRegionTable>|null=null;
- let stageData:{sourceHash:string;draft?:{inspectionOnly?:boolean;buildId:string;mappings:{part:string;slot:string;skin:string;attachment:string;vertices:number;triangles:number}[]};draftUnavailable?:string};
- let mapping:{part:string;slot:string;skin:string;attachment:string}|undefined;
- let status:RebuildStatusView|null=rebuildStatus;
- try{
-  stageData=await api<{sourceHash:string;draft?:{inspectionOnly?:boolean;buildId:string;mappings:{part:string;slot:string;skin:string;attachment:string;vertices:number;triangles:number}[]};draftUnavailable?:string}>('/api/stage-parts',{headers:{'X-Review-Stage-Build':buildId}});
-  if(!stageData.draft||stageData.draft.buildId!==buildId)throw new Error(stageData.draftUnavailable??'STAGE_DRAFT_MISMATCH');
-  if(stageData.draft.inspectionOnly)throw new Error('PARTS_VERDICT_READ_ONLY: Stage 1 draft is inspection-only');
-  if(transition?.expectedSourceHash!==undefined&&stageData.sourceHash!==transition.expectedSourceHash)throw new Error(stageData.draftUnavailable??'STAGE_DRAFT_MISMATCH');
-  const targetPart=transition?.expectedPart??stageCorrectionPart??stageDraftSelection?.part??null;
-  mapping=targetPart?stageData.draft.mappings.find(m=>m.part===targetPart):stageData.draft.mappings[0];
-  if(!mapping||mapping.slot!==mapping.part)throw new Error(stageData.draftUnavailable??'STAGE_DRAFT_MISMATCH');
-  if(transition?.kind==='open'){
-   status=rebuildStatus??await loadRebuildStatus();
-   if(!status)throw new Error('REBUILD_STATUS_UNAVAILABLE');
-   if(transition.instrument==='chest'&&!status.parts.some(part=>part.name===mapping!.part))throw new Error(`REBUILD_PART_NOT_CONTOUR: ${mapping.part}`);
-  }
-  if(!nextModelHash)throw new Error(buildId==='inspected'?'STAGE_DRAFT_MISMATCH':'STAGE_DRAFT_STALE');
-  target=options?.target??await resolveStageDraftTarget(buildId);
-  if(target.buildId!==buildId||target.sha256!==nextModelHash||!target.url||!target.prefix)throw new Error('STAGE_DRAFT_MISMATCH');
-  const inputs=stageLoadInputs(target.url,target.sha256);
-  nextAssets=await loadModel({modelUrl:target.url,...inputs,resolvePage:(name,url)=>{const pageUrl=new URL(name,url);if(pageUrl.origin!==screenUrl.origin||!pageUrl.pathname.startsWith(target.prefix))throw new Error(`Model page escapes its build: ${name}`);return pageUrl.href;}});
-  const loadedDoc=await loadModelDocument(target.url,target.sha256,inputs.fetch);
-  if(!loadedDoc.ok)throw new Error('PART_SOURCE_CHANGED: model bytes differ from reviewed SHA-256');
-  verifiedDoc=loadedDoc.document;
-  const rawSlots=verifiedDoc&&typeof verifiedDoc==='object'&&!Array.isArray(verifiedDoc)?(verifiedDoc as {slots?:unknown}).slots:null;
-  if(!Array.isArray(rawSlots))throw new Error('Part catalog requires bounded model slots and skins');
-  const slotNames=rawSlots.map(s=>s&&typeof s==='object'&&typeof (s as {name?:unknown}).name==='string'?(s as {name:string}).name:'');
-  verifiedEntries=partCatalog(verifiedDoc,slotNames);
-  verifiedBones=modelBoneNames(verifiedDoc);
-  verifiedRegions=pageRegionTable(verifiedDoc);
-  const slotEntry=verifiedEntries.find(e=>e.slot===mapping!.slot);
-  if(!slotEntry||!slotEntry.declarations.some(d=>d.skin===mapping!.skin&&d.attachment===mapping!.attachment&&d.kind==='mesh'))throw new Error('STAGE_DRAFT_MISMATCH');
-  const setupPose=readSetupPose(nextAssets,mapping.slot,document.createElement('div'));
-  if(!setupPose.identity||setupPose.identity.skin!==mapping.skin||setupPose.identity.attachment!==mapping.attachment||!setupPose.readMesh())throw new Error('STAGE_DRAFT_MISMATCH');
-  if(!verifiedBones.length)throw new Error('CHEST_REGION_MAPPING_UNAVAILABLE: no compiled model drawn');
-
-  const finalStage=await api<{sourceHash:string;draft?:{inspectionOnly?:boolean;buildId:string;mappings:{part:string;slot:string;skin:string;attachment:string}[]};draftUnavailable?:string}>('/api/stage-parts',{headers:{'X-Review-Stage-Build':buildId}});
-  if(!finalStage.draft||finalStage.draft.buildId!==buildId||finalStage.sourceHash!==stageData.sourceHash)throw new Error(finalStage.draftUnavailable??'STAGE_DRAFT_STALE');
-  if(finalStage.draft.inspectionOnly)throw new Error('PARTS_VERDICT_READ_ONLY: Stage 1 draft is inspection-only');
-  const finalMapping=finalStage.draft.mappings.find(m=>m.part===mapping!.part);
-  if(!finalMapping||finalMapping.slot!==mapping.slot||finalMapping.skin!==mapping.skin||finalMapping.attachment!==mapping.attachment)throw new Error(finalStage.draftUnavailable??'STAGE_DRAFT_MISMATCH');
-
-  if(readOnly)throw new Error(readOnly);
-  if(transition){
-   if(transition.token!==stageDraftRequestToken)throw new Error('STAGE_DRAFT_STALE');
-   if(transition.kind==='open'){
-    if(rebuildBusy||(appliedOnStage?.buildId??'inspected')!==buildId)throw new Error('STAGE_DRAFT_STALE');
-   }else{
-    if(!rebuildBusy||(appliedOnStage?.buildId??'inspected')!==transition.priorBuildId||(stageCorrectionPart??stageDraftSelection?.part??null)!==transition.priorPart)throw new Error('STAGE_DRAFT_STALE');
-   }
-  }
- }catch(error){
-  try{nextAssets?.dispose();}catch{/* ignore */}
-  throw error;
- }
-
- const rigRoot=el('rig-root');
- const prevNodes=[...rigRoot.childNodes];
- const prevRootStyle={left:rigRoot.style.left,top:rigRoot.style.top,transform:rigRoot.style.transform,transformOrigin:rigRoot.style.transformOrigin,clipPath:rigRoot.style.clipPath};
- const prevPlayer=player,prevAssets=assets,prevPartModel=partModel,prevStageModelBones=stageModelBones,prevCommittedEntries=stageCommittedEntries;
- const prevInspectionSourceState=inspectionSourceState,prevStageModelHash=stageModelHash,prevStageSource=stageSource,prevSetupChestWorld=setupChestWorld,prevChestMapping=chestMapping,prevRigInput=rigInput,prevSelection=stageDraftSelection,prevStageDraftTarget=stageDraftTarget;
- const prevPartValue=parts?.value()??null,prevPartRefusal=parts?.refusal('single')??null;
- const prevView=view,prevEffectiveView=effectiveView,prevViewportState=structuredClone(viewport.state),prevInspector=selectedInspector(screenDom);
- const prevInspectorStates=[...screenDom.querySelectorAll<HTMLElement>('[data-inspector]')].map(node=>({node,pressed:node.getAttribute('aria-pressed'),selected:node.getAttribute('aria-selected')}));
- const prevAnimation=animation,prevTime=time,prevDuration=duration,prevWasPlaying=playing;
- const partSetNode=screenDom.getElementById('part-set') as HTMLSelectElement|null;
- const keepSet=!partSetNode||partSetNode.disabled?'':partSetNode.value;
- const animSelect=screenDom.getElementById('animation-select') as HTMLSelectElement|null;
- const prevAnimationOptions=animSelect?[...animSelect.childNodes]:[];
- const prevAnimationControl=animSelect?{disabled:animSelect.disabled,value:animSelect.value}:null;
- const prevSetOptions=partSetNode?[...partSetNode.childNodes]:[];
- const prevSetControl=partSetNode?{disabled:partSetNode.disabled,value:partSetNode.value}:null;
- const prevStageControls=['rig-empty','player-state','renderer-state','layer-images','layer-mesh','layer-bones'].map(id=>{
-  const node=screenDom.getElementById(id) as HTMLInputElement|null;
-  return {node,hidden:node?.hidden,disabled:node?.disabled,text:node?.textContent};
- });
- let nextPlayer:RigPlayer|null=null;
- stageCorrectionRebinding++;
- try{
-  pause();
-  // Release the previous renderer's root clip while retaining its pose and views for rollback.
-  prevPlayer?.renderer.render({order:[]});
-  rigRoot.replaceChildren();
-  nextPlayer=createInspectionPlayer(rigRoot,nextAssets,undefined,target);
-  // A fresh player's draw has no held pose. Clearing track 0 publicly poses Setup.
-  nextPlayer.clear();
-  const nextSetupChest=readSetupChest(nextPlayer);
-  let rootAt:{x:number;y:number}|null=null;
-  try{const b=nextPlayer.bone(verifiedBones[0]!);rootAt={x:b.x,y:b.y};}catch{rootAt=null;}
-  const nextMapping=cropWorldMapping(nextAssets.stage,rootAt);
-  if(!nextMapping.available)throw new Error(nextMapping.reason);
-
-  assets=nextAssets;
-  player=nextPlayer;
-  partModel=verifiedDoc;
-  stageModelBones=verifiedBones;
-  stageCommittedEntries=verifiedEntries;
-  inspectionSourceState='ready';
-  stageModelHash=target.sha256;
-  stageSource={url:target.url,prefix:target.prefix,hash:target.sha256};
-  setupChestWorld=nextSetupChest;
-  chestMapping=nextMapping;
-  rigInput={state:'loaded'};
-
-  parts?.register(toolSide(),verifiedEntries,nextPlayer,new PartThumbnails(verifiedRegions!,nextAssets.pageImages));
-  drawRig(()=>nextPlayer!.draw());
-  parts?.select({side:'single',slot:mapping.slot,mode:prevPartValue?.slot===mapping.slot?prevPartValue.mode:'context'});
-  if(parts){
-   const liveIdentity=parts.value()?.identity;
-   if(!liveIdentity||liveIdentity.skin!==mapping.skin||liveIdentity.attachment!==mapping.attachment)throw new Error('STAGE_DRAFT_MISMATCH');
-  }
-  renderLayout();
-  updateChestMapping();
-  fitCamera();
-
-  if(animSelect){
-   animSelect.replaceChildren(...nextAssets.animations.map(item=>option(item.name,data.manifest?.animations?.find(a=>a.id===item.name)?.label??item.name)));
-   animSelect.disabled=nextAssets.animations.length===0;
-   animSelect.value='';
-  }
-  if(partSetNode)configurePartSets(keepSet);
-  if(options?.world){
-   wind.resume(options.world.wind);
-   joltQueue=options.world.jolts.map(step=>({...step}));
-   const envApplied=screenDom.getElementById('environment-applied') as HTMLInputElement|null;if(envApplied)envApplied.checked=options.world.applied;
-   const grav=screenDom.getElementById('gravity') as HTMLInputElement|null;if(grav)grav.value=String(options.world.gravity);
-   syncEnvironmentInputs();
-  }
-  if(screenDom.getElementById('environment-applied')&&environmentApplied()){
-   nextPlayer.environment(environmentFor(wind.read(),gravityValue()));
-   applyEnvironment();
-  }
-  animation='';duration=0;time=0;
-  renderTransport();renderCues();renderIdle();
-  stageDraftSelection={part:mapping.part,slot:mapping.slot,skin:mapping.skin,attachment:mapping.attachment,sourceHash:stageData.sourceHash,buildId};
-  stageDraftTarget=target;
-  const rigEmpty=screenDom.getElementById('rig-empty');if(rigEmpty)rigEmpty.hidden=true;
-  if(screenDom.getElementById('player-state'))text('player-state','Draft rig · structure evidence only');
-  for(const id of ['layer-images','layer-mesh','layer-bones']){const node=screenDom.getElementById(id) as HTMLInputElement|null;if(node)node.disabled=false;}
-  populateChestBones();
-  configureTurnPad(verifiedDoc);
-  refreshAnimationInspection();
-  weightsView?.refresh();
-  meshEditor?.selectionChanged();
-  renderChest();
-  idlePanel?.model(boneSetup(verifiedDoc));
-  physicsPanel?.clearPreview();
-  stageDocumentSet=true;
-  if(prevWasPlaying)void playPreview();
- }catch(commitError){
-  try{nextPlayer?.dispose();}catch{/* ignore */}
-  try{nextAssets.dispose();}catch{/* ignore */}
-  rigRoot.replaceChildren(...prevNodes);
-  assets=prevAssets;player=prevPlayer;partModel=prevPartModel;stageModelBones=prevStageModelBones;stageCommittedEntries=prevCommittedEntries;
-  inspectionSourceState=prevInspectionSourceState;stageModelHash=prevStageModelHash;stageSource=prevStageSource;setupChestWorld=prevSetupChestWorld;chestMapping=prevChestMapping;rigInput=prevRigInput;stageDraftSelection=prevSelection;stageDraftTarget=prevStageDraftTarget;
-  animation=prevAnimation;time=prevTime;duration=prevDuration;
-  // nextPlayer.dispose() has returned the caller's clip. Redraw before restoring
-  // the saved styles so the previous renderer borrows that baseline again.
-  if(prevPlayer&&prevAssets&&prevPartModel&&prevCommittedEntries){
-   parts?.register(toolSide(),prevCommittedEntries,prevPlayer,new PartThumbnails(pageRegionTable(prevPartModel),prevAssets.pageImages));
-   try{drawRig(()=>drawPlayer(prevPlayer));}catch{/* ignore */}
-   try{parts?.select(prevPartValue?{side:prevPartValue.side,slot:prevPartValue.slot,mode:prevPartValue.mode}:null);}catch{/* ignore */}
-  }else{
-   if(prevPartRefusal)parts?.refuseCatalog(toolSide(),prevPartRefusal.message);
-   else parts?.clear('single');
-  }
-  view=prevView;effectiveView=prevEffectiveView;
-  if(prevInspector)showInspector(prevInspector,false);
-  for(const {node,pressed,selected} of prevInspectorStates){
-   if(pressed===null)node.removeAttribute('aria-pressed');else node.setAttribute('aria-pressed',pressed);
-   if(selected===null)node.removeAttribute('aria-selected');else node.setAttribute('aria-selected',selected);
-  }
-  try{renderLayout();}catch{/* ignore */}
-  Object.assign(viewport.state,structuredClone(prevViewportState));
-  renderCameraControls();
-  Object.assign(rigRoot.style,{left:prevRootStyle.left,top:prevRootStyle.top,transform:prevRootStyle.transform,transformOrigin:prevRootStyle.transformOrigin,clipPath:prevRootStyle.clipPath});
-  if(animSelect&&prevAnimationControl){animSelect.replaceChildren(...prevAnimationOptions);Object.assign(animSelect,prevAnimationControl);}
-  if(partSetNode&&prevSetControl){partSetNode.replaceChildren(...prevSetOptions);Object.assign(partSetNode,prevSetControl);}
-  for(const {node,hidden,disabled,text:priorText} of prevStageControls){
-   if(!node)continue;
-   node.hidden=hidden!;node.disabled=disabled!;
-   if(node.id==='player-state'||node.id==='renderer-state')node.textContent=priorText!;
-  }
-  populateChestBones();
-  renderChest();
-  if(prevWasPlaying)void playPreview();
-  throw commitError;
- }finally{
-  stageCorrectionRebinding--;
-  directionPanel?.refresh();
- }
- try{prevPlayer?.dispose();}catch{/* ignore */}
- try{prevAssets?.dispose();}catch{/* ignore */}
- return {status,mapping};
-}
-async function openStageCorrection(request:{part:string;sourceHash:string;buildId:string;instrument:string}|{part:string;instrument:'selection'}):Promise<void>{
- if(!('sourceHash' in request)){
-  if(!rebuildStatus||rebuildBusy)return;
-  const seed=chestSeed(chestStatusForPart(rebuildStatus,request.part));
-  const unavailable='The selected part has no chest regions. The chest editor keeps its current part.';
-  if(!seed.part){chestEditor?.notify(unavailable);return;}
-  if(chestFormPart===request.part){if(chestEditor?.noticeText?.()===unavailable)chestEditor.notify(null);return;}
-  rebindChestPart(rebuildStatus,request.part);redrawOverlay(true);return;
- }
- if(readOnly)throw new Error(readOnly);
- if(rebuildBusy)throw new Error('STAGE_DRAFT_STALE');
- const buildId=appliedOnStage?.buildId??'inspected';
- if(request.buildId!==buildId)throw new Error('STAGE_DRAFT_STALE');
- const priorPart=stageCorrectionPart??stageDraftSelection?.part??null,token=++stageDraftRequestToken;
- let status:RebuildStatusView|null=null;
- let mapping:{part:string;slot:string;skin:string;attachment:string}|undefined;
- if(inspectedModel){
-  const stageData=await api<{sourceHash:string;draft?:{inspectionOnly?:boolean;buildId:string;mappings:{part:string;slot:string;skin:string;attachment:string}[]};draftUnavailable?:string}>('/api/stage-parts',{headers:{'X-Review-Stage-Build':buildId}});
-  if(stageData.draft?.inspectionOnly)throw new Error('PARTS_VERDICT_READ_ONLY: Stage 1 draft is inspection-only');
-  mapping=stageData.draft?.mappings.find(m=>m.part===request.part);
-  if(!mapping||stageData.sourceHash!==request.sourceHash||stageData.draft?.buildId!==buildId||mapping.slot!==mapping.part)throw new Error(stageData.draftUnavailable??'STAGE_DRAFT_MISMATCH');
-  status=rebuildStatus??await loadRebuildStatus();
-  if(!status)throw new Error('REBUILD_STATUS_UNAVAILABLE');
-  if(request.instrument==='chest'&&!status.parts.some(part=>part.name===mapping!.part))throw new Error(`REBUILD_PART_NOT_CONTOUR: ${mapping.part}`);
-  if(token!==stageDraftRequestToken||rebuildBusy||(appliedOnStage?.buildId??'inspected')!==buildId)throw new Error('STAGE_DRAFT_STALE');
-  pause();seek(0);showInspector('rig');
-  parts?.select({side:'single',slot:mapping.slot,mode:'context'});
-  const identity=parts?.value()?.identity;if(!identity||identity.skin!==mapping.skin||identity.attachment!==mapping.attachment)throw new Error('STAGE_DRAFT_MISMATCH');
-  stageDraftSelection={part:mapping.part,slot:mapping.slot,skin:mapping.skin,attachment:mapping.attachment,sourceHash:stageData.sourceHash,buildId};
- }else{
-  const expectedHash=buildId==='inspected'?data?.reviewedSource?.rig?.sha256??null:appliedOnStage?.buildId===buildId&&typeof appliedOnStage.modelHash==='string'?appliedOnStage.modelHash:null;
-  const prepared=await prepareStageDraftBuild(buildId,expectedHash,{
-   transition:{kind:'open',token,priorBuildId:buildId,priorPart,expectedPart:request.part,expectedSourceHash:request.sourceHash,instrument:request.instrument},
-  });
-  status=prepared.status;
-  mapping=prepared.mapping;
-  showInspector('rig');
- }
- if(request.instrument==='mesh'&&!layers.mesh){
-  layers.mesh=true;
-  const layerMesh=screenDom.getElementById('layer-mesh') as HTMLInputElement|null;if(layerMesh)layerMesh.checked=true;
- }
- meshPanel?.select(mapping.part);
- rebindChestPart(status!,mapping.part);
- stageCorrectionPart=mapping.part;
- let label=screenDom.getElementById('stage-draft-label');if(!label){label=document.createElement('p');label.id='stage-draft-label';label.setAttribute('data-i18n','Draft rig · structure evidence only');screenDom.querySelector('.viewbar')?.prepend(label);}label.textContent=tr('Draft rig · structure evidence only');
- inspectorBlocks?.select('rig',request.instrument==='chest'?'chest-regions':request.instrument==='mesh'?'mesh-panel':'modeling-tools');
- if(request.instrument==='chest'&&button('chest-edit').getAttribute('aria-pressed')!=='true')button('chest-edit').click();
- if(request.instrument==='delta'&&button('mesh-edit').getAttribute('aria-pressed')!=='true')button('mesh-edit').click();
- redrawOverlay(true);
- message(tr('Draft rig · structure evidence only')+tr(` · ${mapping.part} · rig-parts remesh ${request.instrument==='delta'?'--delta':'--mesh'}`));
-}
-
 /** The pair keeps the source and the rebuild record of each pane when tools follow focus. */
 const pairJobsUI=createJobUiState(()=>editSide);
 const pairSinks={a:pairJobsUI.sink('a'),b:pairJobsUI.sink('b')};
 let pairRebuildOwner:PairSide|null=null;
-const rigEnvironmentCheck=bindStageEnvironmentCheck(),rigDensityStrip=bindStageDensityStrip();
-const pairEnvironmentChecks={a:bindStageEnvironmentCheck('a'),b:bindStageEnvironmentCheck('b')};
-const pairDensityStrips={a:bindStageDensityStrip('a'),b:bindStageDensityStrip('b')};
+// Shared cells outlive a suspended screen and are released by disposeScreen.
+let hostAttached=false;
+let activeInterviewImages:readonly RecordPicture[]|null=null;
+let activeInterviewImage:RecordPicture|null=null;
+let releaseInterview:(()=>void)|null=null;
+let environmentCheckBusy=false;
+let stageDocumentSet=false;
+let chestFormPart:string|null=null;
+let appliedHistory:AppliedHistoryView|null=null;
+let readoutStage:AppliedRecord|AppliedPatch|AppliedDelta|AppliedRetarget|AppliedAnimation|null=null;
+let stageSource:{url:string;prefix:string;hash:string}|null=null;
+let stripView:DensityStripViewLike|null=null,densityBusy=false;
+let stripPending:{index:number;id:string;candidate:string;back:{url:string;prefix:string;hash:string;applied:AppliedRecord|AppliedPatch|AppliedDelta|AppliedRetarget|AppliedAnimation|null;check:{lines:string[];check:CheckSummary|null}|null}}|null=null;
+let stageCorrectionPart:string|null=null,stageCorrectionRebinding=0,stageDraftRequestToken=0;
+let stageDraftSelection:{part:string;slot:string;skin:string;attachment:string;sourceHash:string;buildId:string}|null=null;
+let refreshStageParts:(()=>void)|null=null;
+const ports:RigScreenPorts={
+ screenUrl,managed,inputRoot,paired,pairPlayers,pairSidePrefix,toolSide,lifecycle,isActive,waitForActive,
+ markScreenReady,setScreenTitle,persistenceOptions,onScreenLanguage,screenDom,chestField,el,input,select,
+ button,text,option,errorText,controls,primaryToolbar,secondaryToolbar,rigInspector,rigAsk,partsCanvas,
+ partsReference,boundSceneCamera,selectedSceneCamera,heldSceneCamera,activeScene,rebuildFramingBoxes,
+ stage,viewport,rigFramingBox,fitCamera,paneFrame,renderCameraControls,updateCamera,fitActiveCamera,
+ recordComments,localCommentNotes,refreshAnimationInspection,activeSetupBones,hasStageModel,
+ viewDisposers,renderPendingSubjects,syncJobActRow,setJobProgress,renderAnswerControls,layers,
+ readSetupChest,activeChestMapping,reportView,wind,environmentApplied,gravityValue,useWorld,stageWorld,
+ syncEnvironmentInputs,stepWorldEnvironment,physicsPreview,message,reportCommentRefusal,
+ clearCommentRefusal,api,referenceUrl,assetUrl,markDirty,updateSavedState,isSentAlone,carryRecordRows,
+ hasUnsentComments,restoreLocalSentRows,renderDraftState,renderProvenance,renderCheckpoints,
+ renderCheckpoint,setView,chooseInspectionView,layoutEligibility,renderLayout,renderSequenceFrame,
+ showReference,renderTransport,renderReadingTicks,activeFrameClock,drawRig,drawPlayer,
+ seekSceneCameraPose,authoredControlSeek,chooseAnimation,seek,pause,renderCues,tick,configureTurnPad,
+ stageLoadInputs,sceneCameraError,loadSceneCamera,configurePartSets,createInspectionPlayer,
+ restartSetupPlayer,chooseAxis,applyAxis,isSubmittedFeedback,renderProposals,renderCommentDetails,
+ download,bindWorkspace,showCheckpointPair,mountCheckpointPair,syncQuestionImage,suspendScreen,
+ resumeScreen,disposeScreen,showInspector,bindInspector,openReview,currentAuthoredProjection,rigProject,
+ redrawOverlay,canRepeatIdle,renderIdle,playPreview,pairSinks,dispatchSharedControl,
+ get editSide(){return editSide;},
+ get pairTransport(){return pairTransport;},
+ get suspended(){return suspended;},
+ get disposed(){return disposed;},
+ get frameHandle(){return frameHandle;},set frameHandle(value){frameHandle=value;},
+ get navigationMissing(){return navigationMissing;},set navigationMissing(value){navigationMissing=value;},
+ get publicEditor(){return publicEditor;},set publicEditor(value){publicEditor=value;},
+ get workspace(){return workspace;},
+ get host(){return host;},
+ get access(){return access;},
+ get partsOnly(){return partsOnly;},
+ get video(){return video;},
+ get previousBuildView(){return previousBuildView;},
+ get partsSubject(){return partsSubject;},set partsSubject(value){partsSubject=value;},
+ get setupPartsPersistence(){return setupPartsPersistence;},set setupPartsPersistence(value){setupPartsPersistence=value;},
+ get rigDifference(){return rigDifference;},
+ get checkpointPair(){return checkpointPair;},
+ get sceneCameraBinding(){return sceneCameraBinding;},set sceneCameraBinding(value){sceneCameraBinding=value;},
+ get sceneCameraTrack(){return sceneCameraTrack;},set sceneCameraTrack(value){sceneCameraTrack=value;},
+ get sceneCameraRefusal(){return sceneCameraRefusal;},
+ get readOnly(){return readOnly;},set readOnly(value){readOnly=value;},
+ get actReadOnly(){return actReadOnly;},set actReadOnly(value){actReadOnly=value;},
+ get data(){return data;},
+ get directionPanel(){return directionPanel;},
+ get session(){return session;},set session(value){session=value;},
+ get dirty(){return dirty;},set dirty(value){dirty=value;},
+ get saving(){return saving;},
+ get stripBusy(){return stripBusy;},
+ get persistence(){return persistence;},set persistence(value){persistence=value;},
+ get submittedBaseline(){return submittedBaseline;},
+ get draftConflict(){return draftConflict;},set draftConflict(value){draftConflict=value;},
+ get draftStatus(){return draftStatus;},set draftStatus(value){draftStatus=value;},
+ get checkpoint(){return checkpoint;},set checkpoint(value){checkpoint=value;},
+ get assets(){return assets;},set assets(value){assets=value;},
+ get player(){return player;},set player(value){player=value;},
+ get animation(){return animation;},set animation(value){animation=value;},
+ get playing(){return playing;},
+ get time(){return time;},set time(value){time=value;},
+ get stageClock(){return stageClock;},set stageClock(value){stageClock=value;},
+ get duration(){return duration;},set duration(value){duration=value;},
+ get comments(){return comments;},set comments(value){comments=value;},
+ get recordCommentKey(){return recordCommentKey;},set recordCommentKey(value){recordCommentKey=value;},
+ get partsSubmittedIssues(){return partsSubmittedIssues;},set partsSubmittedIssues(value){partsSubmittedIssues=value;},
+ get localCommentSource(){return localCommentSource;},set localCommentSource(value){localCommentSource=value;},
+ get view(){return view;},set view(value){view=value;},
+ get rigInput(){return rigInput;},set rigInput(value){rigInput=value;},
+ get referenceInput(){return referenceInput;},set referenceInput(value){referenceInput=value;},
+ get effectiveView(){return effectiveView;},set effectiveView(value){effectiveView=value;},
+ get seekingControl(){return seekingControl;},set seekingControl(value){seekingControl=value;},
+ get parts(){return parts;},set parts(value){parts=value;},
+ get animationPanel(){return animationPanel;},
+ get inspectionSourceState(){return inspectionSourceState;},set inspectionSourceState(value){inspectionSourceState=value;},
+ get chestEditor(){return chestEditor;},
+ get meshEditor(){return meshEditor;},
+ get weightsView(){return weightsView;},
+ get bonesPanel(){return bonesPanel;},
+ get cutsPanel(){return cutsPanel;},
+ get clothPanel(){return clothPanel;},
+ get partModel(){return partModel;},set partModel(value){partModel=value;},
+ get stageModelBones(){return stageModelBones;},set stageModelBones(value){stageModelBones=value;},
+ get inspectedModel(){return inspectedModel;},
+ get rebuildStatus(){return rebuildStatus;},set rebuildStatus(value){rebuildStatus=value;},
+ get appliedOnStage(){return appliedOnStage;},set appliedOnStage(value){appliedOnStage=value;},
+ get rebuildBusy(){return rebuildBusy;},set rebuildBusy(value){rebuildBusy=value;},
+ get stageModelHash(){return stageModelHash;},set stageModelHash(value){stageModelHash=value;},
+ get appearance(){return appearance;},
+ get inspectorBlocks(){return inspectorBlocks;},
+ get hiddenControlPlayback(){return hiddenControlPlayback;},set hiddenControlPlayback(value){hiddenControlPlayback=value;},
+ get chestMapping(){return chestMapping;},set chestMapping(value){chestMapping=value;},
+ get setupChestWorld(){return setupChestWorld;},set setupChestWorld(value){setupChestWorld=value;},
+ get referenceSize(){return referenceSize;},
+ get controlledVideoSample(){return controlledVideoSample;},set controlledVideoSample(value){controlledVideoSample=value;},
+ get axisInspection(){return axisInspection;},
+ get sequence(){return sequence;},
+ get selectedPerson(){return selectedPerson;},set selectedPerson(value){selectedPerson=value;},
+ get lastPoseFrame(){return lastPoseFrame;},set lastPoseFrame(value){lastPoseFrame=value;},
+ get joltQueue(){return joltQueue;},set joltQueue(value){joltQueue=value;},
+ get environmentNote(){return environmentNote;},set environmentNote(value){environmentNote=value;},
+ get idlePanel(){return idlePanel;},
+ get rigFieldsPanel(){return rigFieldsPanel;},
+ get idleAdjust(){return idleAdjust;},
+ get dialAdjust(){return dialAdjust;},
+ get turnPad(){return turnPad;},
+ get animAdjust(){return animAdjust;},
+ get meshPanel(){return meshPanel;},
+ get lastOverlay(){return lastOverlay;},
+ get densityStrip(){return densityStrip;},
+ get physicsPanel(){return physicsPanel;},
+ get inspectedDocument(){return inspectedDocument;},set inspectedDocument(value){inspectedDocument=value;},
+ get inspectedDocumentReason(){return inspectedDocumentReason;},set inspectedDocumentReason(value){inspectedDocumentReason=value;},
+ get stageCheck(){return stageCheck;},set stageCheck(value){stageCheck=value;},
+ get requirementsPanel(){return requirementsPanel;},
+ get retargetPanel(){return retargetPanel;},
+ get readingsPanel(){return readingsPanel;},
+ get readingsJob(){return readingsJob;},set readingsJob(value){readingsJob=value;},
+ get readingsBusy(){return readingsBusy;},set readingsBusy(value){readingsBusy=value;},
+ get commentRefusal(){return commentRefusal;},set commentRefusal(value){commentRefusal=value;},
+ get hostAttached(){return hostAttached;},set hostAttached(value){hostAttached=value;},
+ get activeInterviewImages(){return activeInterviewImages;},
+ get activeInterviewImage(){return activeInterviewImage;},set activeInterviewImage(value){activeInterviewImage=value;},
+ get validateSealedPictureMark(){return validateSealedPictureMark;},
+ get manifestReferenceMatches(){return manifestReferenceMatches;},
+ get recordPictures(){return recordPictures;},
+ get checkpointPairTile(){return checkpointPairTile;},
+ get inspectControlTime(){return inspectControlTime;},
+ get numericView(){return numericView;},
+ get inspectionBinding(){return inspectionBinding;},
+ get inspectionBookmark(){return inspectionBookmark;},
+ get restoreInspection(){return restoreInspection;},
+ get navigationBookmark(){return navigationBookmark;},
+ get inspectionReferenceInfo(){return inspectionReferenceInfo;},
+ get inspectionTimeLimit(){return inspectionTimeLimit;},
+ get chestRegions(){return chestRegions;},
+ get chestCircles(){return chestCircles;},
+ get chestMarkers(){return chestMarkers;},
+ get populateChestBones(){return populateChestBones;},
+ get updateChestMapping(){return updateChestMapping;},
+ get renderChest(){return renderChest;},
+ get applyEnvironment(){return applyEnvironment;},
+ get clipMoved(){return clipMoved;},
+ get environmentCheckBusy(){return environmentCheckBusy;},set environmentCheckBusy(value){environmentCheckBusy=value;},
+ get stageDocumentSet(){return stageDocumentSet;},set stageDocumentSet(value){stageDocumentSet=value;},
+ get boneSetup(){return boneSetup;},
+ get chestFormPart(){return chestFormPart;},set chestFormPart(value){chestFormPart=value;},
+ get rebindChestPart(){return rebindChestPart;},
+ get loadRebuildStatus(){return loadRebuildStatus;},
+ get appliedHistory(){return appliedHistory;},set appliedHistory(value){appliedHistory=value;},
+ get readoutStage(){return readoutStage;},set readoutStage(value){readoutStage=value;},
+ get stageSource(){return stageSource;},set stageSource(value){stageSource=value;},
+ get stripView(){return stripView;},set stripView(value){stripView=value;},
+ get densityBusy(){return densityBusy;},set densityBusy(value){densityBusy=value;},
+ get stripPending(){return stripPending;},set stripPending(value){stripPending=value;},
+ get stageCorrectionPart(){return stageCorrectionPart;},set stageCorrectionPart(value){stageCorrectionPart=value;},
+ get stageCorrectionRebinding(){return stageCorrectionRebinding;},set stageCorrectionRebinding(value){stageCorrectionRebinding=value;},
+ get stageDraftRequestToken(){return stageDraftRequestToken;},set stageDraftRequestToken(value){stageDraftRequestToken=value;},
+ get stageDraftSelection(){return stageDraftSelection;},set stageDraftSelection(value){stageDraftSelection=value;},
+ get refreshStageParts(){return refreshStageParts;},
+ get canManageApplied(){return canManageApplied;},
+ get draftInspectedTarget(){return draftInspectedTarget;},
+ get draftScratchTarget(){return draftScratchTarget;},
+ get prepareStageDraftBuild(){return prepareStageDraftBuild;},
+ get openStageCorrection(){return openStageCorrection;},
+ get pairRebuildOwner(){return pairRebuildOwner;},
+ get setEditSide(){return setEditSide;},
+ get pairMode(){return pairMode;},
+ get readSideJobState(){return readSideJobState;},
+ get loadPairRebuildStatus(){return loadPairRebuildStatus;},
+ get pairHandoffs(){return pairHandoffs;},
+ get refreshPairApplied(){return refreshPairApplied;},
+ get pairStageJobs(){return pairStageJobs;},
+ get sideBuilds(){return sideBuilds;},
+ get pairRequirements(){return pairRequirements;},
+ get pairFolds(){return pairFolds;},
+};
+const {
+ canManageApplied,draftInspectedTarget,draftScratchTarget,prepareStageDraftBuild,openStageCorrection
+}=bindStageDraft(ports);
+const jobs=bindStageJobsScreen(ports);
+const {chestRegions,chestCircles,chestMarkers,populateChestBones,updateChestMapping,renderChest,
+ exportChest,rebindChestPart}=jobs.chest;
+const {environmentInputs,stepEnvironment,applyEnvironment,environmentPanel,renderEnvironment,
+ clipDuration,checkAnimation,worldFor,clipMoved,feedbackSchedule,restoreEnvironment,feedbackEnvironment,
+ enableEnvironment,refreshPhysics}=jobs.environment;
+const {loadRebuildStatus,showRebuildStatus,handoffRefresh,refreshApplied,renderDropNotices,
+ rigStageJobState,rigStageJobs,stageJobs,renderAppliedBlocks,renderApplied,appliedStatus,applyRebuild,
+ resetRebuild,applyRetarget}=jobs.builds;
+const {boneSetup,applyPhysics,runReadings,readingsContext,loadRequirements,runRequirements,checkBones,
+ applyBones,applyCuts,applyCloth,resetClothBuild,resetCutsBuild,resetBonesBuild,applyRigFields,
+ resetRigFieldsBuild,resetPhysicsBuild,applyIdle,resetIdleBuild}=jobs.panels;
+const {meshSource,exportMesh,applyMeshDelta,applyMesh,resetMeshBuild,renderStrip,refreshDensityStrip,
+ buildDensityStrip,closeDensityStrip,meshFolds}=jobs.mesh;
+const {
+ controlState,applyControl,inspectControlTime,numericView,inspectionBinding,inspectionBookmark,
+ restoreInspection,navigationBookmark,inspectionReferenceInfo,inspectionTimeLimit,waitReferenceMetadata,
+ setupPersistence
+}=bindInspectionScreen(ports);
+const {
+ startParts,showRecordComments,startRecord,validateSealedPictureMark,manifestReferenceMatches,
+ recordPictures,checkpointPairTile,renderRecordForms,restorePublicationNavigation,commentPreviewRefusal,
+ commentCaptureRefusal,setupComments
+}=bindRecordScreen(ports);
+
 function applyControlLayers(value:{images:boolean;meshes:boolean;bones:boolean}):void {
  Object.assign(layers,{images:value.images,mesh:value.meshes,bones:value.bones});
  input('layer-images').checked=layers.images;input('layer-mesh').checked=layers.mesh;input('layer-bones').checked=layers.bones;

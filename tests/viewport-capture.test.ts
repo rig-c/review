@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect,test} from 'bun:test';
 import {createCanvas,DOMMatrix as TestDOMMatrix} from '@napi-rs/canvas';
 import {readFileSync} from 'node:fs';
@@ -23,7 +24,7 @@ test('fractionally placed viewport crop matches actual page device pixels withou
  }
 });
 for(const mode of ['compare','main'])test(`${mode} comment hold preserves the already displayed pose and overlays without replaying a paused inspection`,async()=>{
- const source=readFileSync(new URL(mode==='compare'?'../web/pair-screen.ts':'../web/main.ts',import.meta.url),'utf8');
+ const source=mode==='compare'?readFileSync(new URL('../web/pair-screen.ts',import.meta.url),'utf8'):controllerSource('record-screen');
  const adapter=source.indexOf(mode==='compare'?'function bindPairComments()':'function setupComments()');
  expect(adapter).toBeGreaterThanOrEqual(0);
  const body=source.slice(adapter).match(/pause:async\(\)=>\{(.*?)\},\s*bookmark:/s)?.[1];expect(body).toBeDefined();

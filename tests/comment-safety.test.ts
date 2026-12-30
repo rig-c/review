@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect,test} from 'bun:test';
 import {readFile,mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -9,12 +10,12 @@ import { requireFeedbackFrames, parseStageComment, projectMark, unprojectMark, r
 import {turnPackage} from './helpers/turn-pad.ts';
 import {loadCompare} from '../src/compare.ts';
 import {freshCompareSession,saveCompareSession} from '../src/compare-session.ts';
-const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('record-screen');
 function singleHost(patch:Record<string,any>={}){
  let host:any;const scope:any={activeInterviewImages:null,openReview(){},host:null,isSubmittedFeedback:()=>false,comments:null,bindStageComments:(h:any)=>{host=h;return {};},el:()=>({parentElement:{},hidden:true,childElementCount:0}),document:{getElementById:()=>null},saving:false,persistence:null,seekingControl:false,video:null,rebuildBusy:false,appliedOnStage:null,rigDifference:null,stripPending:null,idleAdjust:null,dialAdjust:null,physicsPreview:{read:()=>[]},meshEditor:null,bonesPanel:null,cutsPanel:null,clothPanel:null,meshPanel:null,rigFieldsPanel:null,idlePanel:null,chestRegions:()=>[],chestCircles:()=>[],chestMarkers:()=>[],inspectionBookmark:()=>({}),session:{feedback:[]},submittedBaseline:null,markDirty(){},renderProposals(){},message(){},restoreInspection(){},parseBookmark(){},inspectionBinding(){},playing:false,player:{held:false,paused:true,pause(){this.paused=true;},hold(on:boolean){this.held=on;},resume(){this.paused=false;}},turnPad:null,playbackIntent:0,desiredPlay:false,suspendedPreview:false,idleHeld:false,heldPhysicsFailed:false,lastFrame:0,playbackCarry:0,stopAudio(){},button:()=>({setAttribute(){}}),...patch};
  const pauseLine=source.slice(source.indexOf('function pause():')).split('\n')[0];
  const start=source.indexOf('function commentPreviewRefusal(');
- const end=source.indexOf('\n/** Open the existing precision instruments',start);
+ const end=source.length;
  if(start<0||end<=start)throw new Error('Missing single-rig comment adapter slice');
  Object.assign(scope,{inputRoot:scope.document,screenDom:scope.document,isActive:()=>true,pairTransport:null,rigStageCommentRefusal,stageCommentElements,stageCommentGeneral,stageCommentPicture});
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(pauseLine+'\n'+source.slice(start,end));new Function('scope',`with(scope){${code};setupComments();}`)(scope);return {host,scope};

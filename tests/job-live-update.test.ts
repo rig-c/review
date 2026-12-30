@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {readOnlyReason} from '../web/instance-access.ts';
 import {afterEach,expect,test} from 'bun:test';
 import {createJobRigScreen,type JobRigScreenPrepared} from '../web/job-rig-screen.ts';
@@ -95,8 +96,8 @@ test('#743 historical parts issues stay publication-bound on swap and rollback',
 });
 
 test('#743 main caller rebinds only navigation; missing selection clears Solo and preserves camera/reference/time',async()=>{
- const main=await Bun.file(new URL('../web/main.ts',import.meta.url)).text();
- const body=main.slice(main.indexOf('async function restorePublicationNavigation()'),main.indexOf('function suspendScreen()'));
+ const main=controllerSource('record-screen','inspection-screen');
+ const body=main.slice(main.indexOf('async function restorePublicationNavigation()'),main.indexOf('/** Only live, unrecorded authoring effects'));
  const helperStart=main.indexOf('function inspectionTimeLimit(');expect(helperStart).toBeGreaterThan(0);
  const helper=main.slice(helperStart,main.indexOf('async function prepareInspection(',helperStart));
  const {Transpiler}=await import('bun');const js=new Transpiler({loader:'ts'}).transformSync(helper+body);
@@ -124,8 +125,8 @@ for(const scenario of [
  {name:'negative duration keeps the existing unbounded upper check',clip:-1,referenceType:'image',referenceDuration:null,time:8,expected:8,missing:false},
  {name:'implicit selected video uses the same reference minimum',clip:10,referenceType:'video',referenceDuration:2,time:8,expected:0,missing:true,implicitReference:true},
 ])test('#743 carried publication time: '+scenario.name,async()=>{
- const main=await Bun.file(new URL('../web/main.ts',import.meta.url)).text();
- const restore=main.slice(main.indexOf('async function restorePublicationNavigation()'),main.indexOf('function suspendScreen()'));
+ const main=controllerSource('record-screen','inspection-screen');
+ const restore=main.slice(main.indexOf('async function restorePublicationNavigation()'),main.indexOf('/** Only live, unrecorded authoring effects'));
  const prepare=main.slice(main.indexOf('async function prepareInspection('),main.indexOf('async function applyInspection('));
  const helperStart=main.indexOf('function inspectionTimeLimit(');
  expect(helperStart).toBeGreaterThan(0);
@@ -154,7 +155,7 @@ for(const scenario of [
 });
 
 test('#743 parts caller keeps named selection, Solo, both numeric cameras and layout; a removed part clears only selection',async()=>{
- const source=await Bun.file(new URL('../web/main.ts',import.meta.url)).text();const body=source.slice(source.indexOf('async function restorePublicationNavigation()'),source.indexOf('function suspendScreen()'));
+ const source=controllerSource('record-screen');const body=source.slice(source.indexOf('async function restorePublicationNavigation()'),source.indexOf('/** Only live, unrecorded authoring effects'));
  const {Transpiler}=await import('bun');const js=new Transpiler({loader:'ts'}).transformSync(body);
  for(const missing of [false,true]){
   const writes:any[]=[],selected:any[]=[],solo:any[]=[],camera={cameras:{rig:{center:{x:12,y:34},zoom:2},reference:{center:{x:56,y:78},zoom:3}},cameraSync:false};let paints=0;
@@ -206,7 +207,7 @@ test('#743 window replacement keeps preparing until asynchronous rollback restor
 
 
 test('#743 no-picture record attaches owned lifecycle only after asynchronous workspace readiness',async()=>{
- const source=await Bun.file(new URL('../web/main.ts',import.meta.url)).text();
+ const source=controllerSource('record-screen');
  const body=source.slice(source.indexOf('async function startRecord('),source.indexOf('/** #1041 B: checkpoint, signoff and plan-approval forms'));
  const js=new Bun.Transpiler({loader:'ts'}).transformSync(body),events:string[]=[],disposers:Function[]=[];
  let settle!:()=>void,attached:any;
@@ -239,7 +240,7 @@ test('#743 no-picture record attaches owned lifecycle only after asynchronous wo
 });
 
 test('#784 record comment restoration does not arm the unrelated package beforeunload gate',async()=>{
- const main=await Bun.file(new URL('../web/main.ts',import.meta.url)).text(),start=main.indexOf('function setupComments():void {');
+ const main=controllerSource('record-screen'),start=main.indexOf('function setupComments():void {');
  const prefix=main.slice(start+'function setupComments():void {'.length,main.indexOf(' comments=bindStageComments',start));
  for(const kind of ['record','direction'] as const){
   const rows:unknown[]=[],scope={host:{[kind]:{}},recordComments:rows,dirty:false,restoreRecordComments(){rows.push({summary:'retained point'});}};

@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {CameraNode,openCompareCamera} from './helpers/compare-camera-687.ts';
 import {createRigViewControls} from './helpers/rig-view-controls.ts';
 import {sourceFunction} from './helpers/4b-source-probe.ts';
@@ -122,7 +123,7 @@ test('multiple pan binders and videos added, removed or replaced while Space is 
 });
 
 test('actual single video inspection acknowledges decoded PTS, repeats that actual frame and rolls back a refused sample',async()=>{
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8'),begin=source.indexOf('async function inspectControlTime('),end=source.indexOf('function numericView()',begin);if(begin<0||end<begin)throw new Error('single decoded seek boundary missing');
+ const source=controllerSource('inspection-screen'),begin=source.indexOf('async function inspectControlTime('),end=source.indexOf('function numericView()',begin);if(begin<0||end<begin)throw new Error('single decoded seek boundary missing');
  const functions=source.slice(begin,end);
  class Media extends EventTarget {
   readyState=2;duration=2;seeking=false;paused=true;position=.1;requests=0;private serial=0;private callbacks=new Map<number,VideoFrameRequestCallback>();
@@ -157,7 +158,7 @@ function open(video,hasPlayer){const activeScene=()=>undefined;let time=.1,durat
  }
  // Source-only readback must use the acknowledged actual sample, not the
  // browser's requested currentTime (which can be between decoded frames).
- const observe=source.slice(source.indexOf('function controlState()'),source.indexOf('async function applyControl('));expect(observe).toContain('animation:animation||null,time,');expect(observe).not.toContain('video?.currentTime');
+ const observe=source.slice(source.indexOf('function controlState()'),source.indexOf('async function applyControl('));expect(observe).toContain('animation:animation||null,time:time,');expect(observe).not.toContain('video?.currentTime');
 });
 
 test('actual single camera adapters synchronize normalized views by default, then preserve independent panes and active toolbar behavior',async()=>{
@@ -381,7 +382,7 @@ test('#496 one framing box encloses declared stage and initial drawn bounds in r
 });
 
 async function singleControlReadbackHarness(h:ReturnType<typeof rigFramingHarness>) {
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('inspection-screen');
  const start=source.indexOf('function controlState()'),end=source.indexOf('async function inspectControlTime(',start);
  const sharedStart=source.indexOf('function applyControlLayers('),sharedEnd=source.indexOf('const pairScreen=bindPairScreen(',sharedStart);
  expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start);
@@ -723,7 +724,7 @@ test('#709 a job rig subject opens at Fit over a restored bookmark camera; the s
   expect(bookmarkCameraKept(false, false)).toBe(true);
   expect(bookmarkCameraKept(false, true)).toBe(true);
   expect(bookmarkCameraKept(true, true)).toBe(false);
-  const main = await Bun.file(new URL('../web/main.ts', import.meta.url)).text();
+  const main = controllerSource('inspection-screen');
   // The open-time restore passes the decision, the camera writes sit behind it, and a dropped camera requests the Fit after restoring.
   expect(main.match(/bookmarkCameraKept\(inspectionOpening,!!host\)/g)?.length).toBe(1);
   expect(main).toContain('if(keepCamera){viewport.cancelFit();');

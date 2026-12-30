@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {createRigViewControls} from './helpers/rig-view-controls.ts';
 import {rigStagePorts} from './helpers/4b-source-probe.ts';
 import {test,expect} from 'bun:test';
@@ -771,7 +772,7 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
    },
   });
 
-  const mainSource=await readFile('web/main.ts','utf8');
+  const mainSource=await readFile('web/main.ts','utf8')+controllerSource('stage-jobs-screen','stage-draft');
   const sliceBetween=(start:string,end:string,includeEnd=false)=>{
    const a=mainSource.indexOf(start),b=mainSource.indexOf(end,a);
    if(a<0||b<a)throw new Error(`Missing slice ${start} .. ${end}`);
@@ -801,7 +802,10 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
    sliceBetween('const rigStageJobState=','function renderAppliedBlocks('),
    sliceBetween('async function applyRetarget(','/** The handoff line (#101):'),
    sliceBetween('async function resetRebuild(','async function swapRig('),
-   sliceBetween('interface StageDraftModelTarget','/** The pair keeps the source'),
+   sliceBetween('let chestFormPart:', 'let appliedHistory:'),
+   sliceBetween('let stageSource:', 'let stripView:'),
+   sliceBetween('let stageCorrectionPart:', 'const ports:RigScreenPorts='),
+   controllerSource('stage-draft'),
    sliceBetween('parts=new PartExplorer(',' bindAnimationInspection(); updateStripControls();'),
   ].join('\n');
   const transpiler=new Bun.Transpiler({loader:'ts',target:'bun'});
@@ -1556,8 +1560,8 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
 });
 
 test('#847 native part selection reuses chest binding and refuses a contour part with no chest seed',async()=>{
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
- const start=source.indexOf('async function openStageCorrection('),end=source.indexOf('/** The pair keeps the source',start);
+ const source=controllerSource('stage-draft');
+ const start=source.indexOf('async function openStageCorrection('),end=source.length;
  expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start);
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(source.slice(start,end));
  const region={name:'B',shape:'circle',cx:120,cy:50,r:10,bone:'chestB',spacing:4,band:2};

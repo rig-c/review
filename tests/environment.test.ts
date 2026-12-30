@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/rig-workspace-markup.ts';
 import {afterEach,expect,test} from 'bun:test';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -130,7 +131,7 @@ test('issue export names the environment of a note; a note without one has no en
 });
 
 test('the page records its evaluated environment; physics preview is explicit and Apply keeps the producer patch path',async()=>{
- const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8'),html=(rigWorkspaceMarkup+rigReviewDialogMarkup);
+ const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('stage-jobs-screen'),html=(rigWorkspaceMarkup+rigReviewDialogMarkup);
  // Exercise the real playback tick and drawRigSteps in the ordinary single-rig path.
  const calls:({kind:'environment'|'advance';seconds:number}|{kind:'draw'})[]=[];
  const noop=()=>{};

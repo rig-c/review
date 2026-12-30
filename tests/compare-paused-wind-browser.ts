@@ -50,7 +50,7 @@ async function buildInstrumentedWeb() {
     plugins: [{ name: 'observe-paused-wind', setup(build) {
       build.onLoad({ filter: /\/web\/(main|pair-transport)\.ts$/ }, async ({ path }) => {
         let source = await readFile(path, 'utf8');
-        if (path.endsWith('/main.ts')) source = instrumentRigMount(source, `if(paired){${compareProbe}}else{${rigProbe}}`);
+        if (path.endsWith('/main.ts')) source = instrumentRigMount("import {frameAtTime} from '../src/frame-clock.ts';\n" + source, `if(paired){${compareProbe}}else{${rigProbe}}`);
         else {
           source = insertBefore(source, 'const inspected=presentation.inspect(', 'seekMode1301 = seekMode;');
           source = insertBefore(source, ' return {loadReference,initialize,seekTo,play:', transportProbe);

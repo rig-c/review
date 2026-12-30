@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import { setSourceText, applyDomI18n, getLanguage, getLanguagePreference, getLinkLanguage, languageFromSearch, resolveLanguage, setLanguagePreference, setSourceAttribute, setLinkLanguage, sourceTextContent, t, tr } from '../web/i18n.ts';
 import { catalogShards, readCatalogSource, WEB_STRING_EXEMPTIONS, assertCatalogParity, checkKoreanDomI18n, checkWebHardcodedStrings, classifyKoreanDomString } from './helpers/i18n-test-helpers.ts';
 import {rigWorkspaceMarkup,rigReviewDialogMarkup,rigLayerControlsMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/rig-workspace-markup.ts';
@@ -1420,7 +1421,7 @@ test('#756 rendered semantic refusals remain idempotent across repeated translat
 });
 
 test('#1009 provenance rig and motion SHA rows localize Not supplied in KO/EN while keeping supplied hex prefixes untranslated in code',async()=>{
- const mainSource=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const mainSource=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('record-screen');
  const compareSource=await readFile(new URL('../web/pair-review.ts',import.meta.url),'utf8');
  const transpiler=new Bun.Transpiler({loader:'ts'});
  const rpStart=mainSource.indexOf('function renderProvenance(): void {'),rpEnd=mainSource.indexOf('\nfunction renderCheckpoints(',rpStart);

@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {enCatalog} from '../web/catalog-en.ts';
 import {koCatalog} from '../web/catalog-ko.ts';
 import {createRigViewControls} from './helpers/rig-view-controls.ts';
@@ -192,7 +193,7 @@ test('review dialog actions move once to the act row alongside Send comments wit
  expect(dialog).not.toContain('for="review-status"');
  const composition=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
  expect(composition).not.toContain('review-status');expect(composition).not.toContain("getElementById('save')");expect(composition).toContain('bottom.actHome.append(act)');expect(composition).toContain('actHome:actHome??heading');expect(composition).toContain('dialog.remove()');
- const main=await mainSource();
+ const main=await mainSource()+controllerSource('inspection-screen','record-screen','stage-jobs-screen','stage-draft');
  expect(main).toContain("rigInspector.row.reveal=()=>");expect(main).not.toContain('dialog.showModal()');expect(main).not.toContain("button('write-review')");
  expect(main).toContain("onStatus:value=>{draftStatus=value;renderDraftState();}");expect(main).toContain('rigAct.renderDraftState(recordSubmission);');expect(composition).toContain('actBar.setSaveState(');for(const id of ['review-draft-state','draft-state'])expect(main+composition).not.toMatch(new RegExp(`text\\('${id}'|el\\('${id}'\\)\\.(title|textContent)`));expect(main).toContain("text('review-message', value);");
  for(const gone of ["button('export')","button('export-markdown')","select('review-status')","button('save')"])expect(main).not.toContain(gone);
@@ -202,7 +203,7 @@ test('review dialog actions move once to the act row alongside Send comments wit
  expect(composition).toContain('recovery.after(sendComments)');
 });
 test('Stage 1 Parts has no hidden verdict handler or verdict route',async()=>{
- const source=await mainSource();
+ const source=await mainSource()+controllerSource('record-screen','inspection-screen','stage-jobs-screen','stage-draft');
  const viewControls=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8');
  const parts=between(source,'async function startParts(','bindPartsNavigation(stage)');
  const partsControls=between(viewControls,'export function bindPartsViewControls(','export function bindPartsNavigation(');
@@ -611,7 +612,7 @@ test('#695 act bar save state: one model renders saved, unsaved, saving, failed 
   bar.setSaveState({kind:'read-only',text:'Read-only view: reopen with rig-review open to edit.',retry:{label:'Send comments',run:()=>retried++}});shown('read-only','Read-only view: reopen with rig-review open to edit.');expect(retry.hidden).toBe(true);
   bar.setSaveState({kind:'failed',text:'Save failed.',retry:{label:'Send comments',run:()=>retried+=10}});expect(retry.hidden).toBe(false);expect(actions.children.filter(node=>node===retry).length).toBe(1);retry.click();expect(retried).toBe(11);
   const snapshot=bar.saveState()!;snapshot.text='changed';expect(bar.saveState()?.text).toBe('Save failed.');
-  const source=await mainSource(),start=source.indexOf(' const state=rigInspector.actBar;',source.indexOf('async function startParts(')),end=source.indexOf(' bindPartsNavigation(stage)',start);
+  const source=controllerSource('record-screen'),start=source.indexOf(' const state=rigInspector.actBar;',source.indexOf('async function startParts(')),end=source.indexOf(' bindPartsNavigation(stage)',start);
   expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start);
   const initializeParts=new Function('rigInspector','actReadOnly',new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(start,end)));
   for(const readOnly of [null,'Read-only view: reopen with rig-review open to edit.']){
