@@ -1,3 +1,4 @@
+import {readdir} from 'node:fs/promises';
 import {controllerSource} from './helpers/rig-controller-source.ts';
 import {seedHistoricalVerdictAsk} from './helpers/historical-verdict-ask.ts';
 import {useTemporaryReviewState} from './helpers/temporary-review-state.ts';
@@ -107,8 +108,10 @@ test('#709 act@6 accepts comments [] for a rig verdict and a checkpoint, and ref
 
 // Historical verdict subjects can select the shared screen without restoring retired forms.
 test('#709 job-window rig verdict mount and capture path are deleted, not hidden by a test override', async () => {
-  const source = await Bun.file(new URL('../web/job-session.ts', import.meta.url)).text();
-  const form = source.slice(source.indexOf('    function formFor('), source.indexOf('    function updateForms('));
+  const web = new URL('../web/', import.meta.url);
+  const files = (await readdir(web)).filter(name => /^job-session(?:-.+)?\.ts$/.test(name)).sort();
+  const source = (await Promise.all(files.map(name => Bun.file(new URL(name, web)).text()))).join('\n');
+  const form = source.slice(source.indexOf('    function formFor('), source.indexOf('export {formFor};'));
   expect(form).not.toContain("else if (subject.kind === 'review-verdict' && subject.stage === 'direction-review')");
   expect(source).not.toContain('data-job-direction');
   expect(source).not.toContain('direction.dataset.jobDirection');
