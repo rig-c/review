@@ -167,7 +167,8 @@ export function fixtureAct(kind: JobEnabledActKind, words = ''): JobLegacyAct | 
 }
 
 import {jobFixture} from './job-api-fixture.ts';
-import {startJobHost} from '../../src/job-front.ts';
+import {createJobWindow, type JobWindowState} from '../../web/job-session.ts';
+import {createJobFront, startJobHost} from '../../src/job-front.ts';
 
 /** Normal full-host entry with explicitly synthetic, committed A fixture inputs. */
 export async function realJobWindowFixture(options: {
@@ -344,5 +345,87 @@ export async function scriptedJobWindowFixture(options: {c5Parts?: 'mesh' | 'no-
             const result = await agent('close', {reason: 'scripted window complete'});
             if (!result.ok) throw new Error(JSON.stringify(result));
         },
+    };
+}
+
+export function harness() {
+    const fixture = createJobWindowFixture();
+    const notices: JobWindowState[] = [];
+    const disposed: string[] = [];
+    const rollbacks: string[] = [];
+    let live: {
+        display: DisplayPublicationV3;
+        draft: {
+            words: string;
+        };
+    } | null = null;
+    let preparation: ((display: DisplayPublicationV3, signal: AbortSignal) => Promise<void>) | null = null;
+    let acknowledgment: (() => Promise<JobResult<JobDisplayReceipt>>) | null = null;
+    let failCleanup = false;
+    const request = (body: unknown) => new Request('http://127.0.0.1:4318/jobs/window-fixture/ui/displayed', {
+        method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:4318' },
+        body: JSON.stringify(body),
+    });
+    const window = createJobWindow({
+        jobId: fixture.jobId, pageId: 'page-one',
+        transport: {
+            readPublication: publicationId => fixture.ports.readPublication(fixture.jobId, publicationId),
+            acknowledge: body => acknowledgment?.() ?? fixture.ports.ackDisplayed(fixture.jobId, request(body)),
+            submit: body => fixture.ports.commitUIAct(fixture.jobId, request(body)),
+        },
+        adapter: {
+            async prepare(display, signal) { await preparation?.(display, signal); return display; },
+            captureDraft: () => live?.draft.words ? live.draft : null,
+            commit(display) {
+                const previous = live;
+                live = { display, draft: { words: '' } };
+                return {
+                    rollback() { rollbacks.push(display.publication.publicationId); live = previous; },
+                    finalize() {
+                        if (failCleanup)
+                            throw new Error('planted cleanup failure');
+                        if (previous)
+                            disposed.push(previous.display.publication.publicationId);
+                    },
+                };
+            },
+            async painted() { },
+            discard(display) { disposed.push(display.publication.publicationId); },
+            changed(state) { notices.push(state); },
+        },
+    });
+    return {
+        fixture, window, notices, disposed, rollbacks,
+        live: () => live,
+        prepareWith(value: typeof preparation) { preparation = value; },
+        acknowledgeWith(value: typeof acknowledgment) { acknowledgment = value; },
+        failCleanup() { failCleanup = true; },
+        async publish(index: number, source?: DisplayPublicationV3['publication']['source']) {
+            const display: DisplayPublicationV3 = fixturePublication(index);
+            if (source)
+                Object.assign(display, { publication: { ...display.publication, source } });
+            fixture.publish(display);
+            window.event(fixture.events.at(-1)!);
+            await window.settled();
+            return display;
+        },
+    };
+}
+
+export function frontHarness() {
+    const fixture = createJobWindowFixture();
+    const front = createJobFront({ origin: 'http://127.0.0.1:4318',
+        ports: fixture.ports, resource: async (name) => name });
+    const request = (path: string, init?: RequestInit) => new Request('http://127.0.0.1:4318/jobs/window-fixture/' + path, init);
+    return { fixture, front, request };
+}
+
+export function trackRealWindows(afterEach: typeof import('bun:test').afterEach) {
+    const realWindows: Awaited<ReturnType<typeof realJobWindowFixture>>[] = [];
+    afterEach(async () => {for (const fixture of realWindows.splice(0)) await fixture.close();});
+    return async function realWindow(options?: Parameters<typeof realJobWindowFixture>[0]) {
+        const fixture = await realJobWindowFixture(options);
+        realWindows.push(fixture);
+        return fixture;
     };
 }

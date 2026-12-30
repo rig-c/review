@@ -118,7 +118,17 @@ test('#709 job-window rig verdict mount and capture path are deleted, not hidden
   expect(source).not.toContain('createJobRigSubmission');
   expect(source).not.toContain('freezeJobRigCapture');
   expect(source).not.toContain('copyJobRigViewport');
-  const controls = await Bun.file(new URL('./job-window.test.ts', import.meta.url)).text();
+  const controls = (await Promise.all([
+    './job-window-checkpoints.test.ts',
+    './job-window-events.test.ts',
+    './job-window-forms.test.ts',
+    './job-window-host.test.ts',
+    './job-window-parts.test.ts',
+    './job-window-ports.test.ts',
+    './job-window-sealed.test.ts',
+    './job-window-transport.test.ts',
+    './helpers/job-window-fixture.ts',
+  ].map(path => Bun.file(new URL(path, import.meta.url)).text()))).join('\n');
   expect(controls).not.toContain('legacy' + 'RigForm');
   expect(form).not.toContain("subject.kind === 'reopen'");
   expect(source).not.toContain('job.reopen');

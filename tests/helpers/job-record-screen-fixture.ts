@@ -191,7 +191,7 @@ export async function optionSetsJobFixture(
 
 /** Reuse the existing job-window DOM double, without registering its test suite. */
 export async function recordScreenDom(){
- const source=await readFile(new URL('../job-window.test.ts',import.meta.url),'utf8'),start=source.indexOf('    class RuntimeDomNode {'),end=source.indexOf('\n});',start);
+ const source=await readFile(new URL('../job-window-forms.test.ts',import.meta.url),'utf8'),start=source.indexOf('    class RuntimeDomNode {'),end=source.indexOf('\n});',start);
  if(start<0||end<start)throw new Error('SYNTHETIC_750_DOM_BOUNDARY');
  const Node=new Function(new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(start,end))+';return RuntimeDomNode;')();
  const saved=new Map<string,PropertyDescriptor|undefined>();
