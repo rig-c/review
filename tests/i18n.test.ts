@@ -1,5 +1,5 @@
 import { setSourceText, applyDomI18n, getLanguage, getLanguagePreference, getLinkLanguage, languageFromSearch, resolveLanguage, setLanguagePreference, setSourceAttribute, setLinkLanguage, sourceTextContent, t, tr } from '../web/i18n.ts';
-import { WEB_STRING_EXEMPTIONS, assertCatalogParity, checkKoreanDomI18n, checkWebHardcodedStrings, classifyKoreanDomString } from './helpers/i18n-test-helpers.ts';
+import { catalogShards, readCatalogSource, WEB_STRING_EXEMPTIONS, assertCatalogParity, checkKoreanDomI18n, checkWebHardcodedStrings, classifyKoreanDomString } from './helpers/i18n-test-helpers.ts';
 import {rigWorkspaceMarkup,rigReviewDialogMarkup,rigLayerControlsMarkup,sharedViewToolsMarkup,sharedCommentMarkup} from '../src/rig-workspace-markup.ts';
 import {expect,test} from 'bun:test';
 import {readdir,readFile,writeFile,mkdtemp,rm} from 'node:fs/promises';
@@ -90,9 +90,23 @@ test('Bar 1: English and Korean catalogues hold the exact same key and placehold
  expect(()=>assertCatalogParity(enCatalog,brokenPlaceholderKo)).toThrow('CATALOG_PLACEHOLDER_MISMATCH: key "Resize {0}"');
 });
 
+test('catalog shards match across languages and each barrel contains every entry exactly once',async()=>{
+ const [en,ko]=await Promise.all([catalogShards('en'),catalogShards('ko')]);
+ expect(en.map(file=>file.href.replace(/-en\.ts$/, '-ko.ts'))).toEqual(ko.map(file=>file.href));
+ for(const [files,catalog] of [[en,enCatalog],[ko,koCatalog]] as const){
+  const entries=await Promise.all(files.map(async file=>{
+   const [shard]=Object.values(await import(file.href));
+   return Object.entries(shard as Record<string,string>);
+  }));
+  const all=entries.flat();
+  expect(all.length).toBe(Object.keys(catalog).length);
+  expect(Object.fromEntries(all)).toEqual(catalog);
+ }
+});
+
 test('Bar 2: checkWebHardcodedStrings passes on web/, lists every exemption with its reason, and catches planted hardcoded strings',async()=>{
  const webDir=new URL('../web/',import.meta.url);
- const entries=await readdir(webDir);
+ const entries=await readdir(webDir,{recursive:true});
  const files:Array<{path:string;content:string}>=[];
  for(const name of entries.sort()){
   if(name.endsWith('.html')||name.endsWith('.ts')){
@@ -128,6 +142,10 @@ test('Bar 2: checkWebHardcodedStrings passes on web/, lists every exemption with
 
  // Planted control 3: hardcoded visible string literal in TypeScript fails.
  const plantedTs=files.map(f=>f.path==='web/main.ts'?{...f,content:f.content+'\nconst plantedVisibleWarning = "Planted hardcoded status message";\nvoid plantedVisibleWarning;\n'}:f);
+ const control=plantedTs.find(f=>f.path==='web/main.ts')!;
+ for(const path of ['web/catalog/helper.ts','web/catalog/nested/ui-en.ts','web/catalog/ui-fr.ts']){
+  expect(checkWebHardcodedStrings([{...control,path}]).violations.some(v=>v.text==='Planted hardcoded status message')).toBe(true);
+ }
  const resTs=checkWebHardcodedStrings(plantedTs);
  expect(resTs.ok).toBe(false);
  expect(resTs.violations.some(v=>v.file==='web/main.ts'&&v.kind==='ts-string'&&v.text==='Planted hardcoded status message')).toBe(true);
@@ -1696,7 +1714,7 @@ test('#1037 F05: time-only pinned comment row places reviewer text before short 
 });
 
 test('#1037 F17: KO catalog drops bracketed English UI labels (grep count 0) while preserving real file, code, and unit brackets',async()=>{
- const koSource=await readFile(new URL('../web/catalog-ko.ts',import.meta.url),'utf8');
+ const koSource=await readCatalogSource('ko');
  const bracketedUiRe=/": ".*[가-힣][^"]*\((Apply|Reset|REGIONS|Solo|Turn|Idle|[A-Z][a-z]+)\)/;
  const hits=koSource.split('\n').filter(line=>bracketedUiRe.test(line));
  expect(hits).toEqual([]);
