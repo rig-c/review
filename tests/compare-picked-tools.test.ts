@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import { expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { cropWorldMapping } from '../src/chest-regions.ts';
@@ -11,7 +12,7 @@ import { bindEnvironmentInputs } from '../web/environment-world.ts';
 import { composeStageAdjust } from '../web/preview.ts';
 import { type RebuildStatusView } from '../web/rebuild-client.ts';
 
-const workspaceSource = await readFile(new URL('../web/main.ts', import.meta.url), 'utf8');
+const workspaceSource = await readFile(new URL('../web/main.ts', import.meta.url), 'utf8')+controllerSource('stage-jobs-screen');
 const pairSource = await readFile(new URL('../web/pair-screen.ts', import.meta.url), 'utf8');
 const transpiler = new Bun.Transpiler({ loader: 'ts' });
 
@@ -271,7 +272,7 @@ test('#1304: Compare populateChestBones keeps selected and disabled-seeded row b
 
 test('#1305: Compare refreshPhysics tells the Idle panel why a side without a producer handoff is unavailable', () => {
   const physicsCode = transpiler.transformSync(
-    sliceBetween(workspaceSource, 'function refreshPhysics()', 'let stageDocumentSet='),
+    sliceBetween(workspaceSource, 'function refreshPhysics()', 'function boneSetup('),
   );
   expect(sliceBetween(pairSource,'function setEditSide(', 'let pairGesture:').includes('refreshPhysics();')).toBe(true);
   const makeFns = new Function('scope', `with (scope) { ${physicsCode}; return { refreshPhysics }; }`);

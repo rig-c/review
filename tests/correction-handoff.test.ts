@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import { expect, test } from 'bun:test';
 import { patchSha256, patchText, type ConfigPatch } from '../src/config-patch.ts';
 import { projectPartsDescription, projectSessionCorrection } from '../src/correction-handoff.ts';
@@ -143,7 +144,7 @@ test('checked handoff refuses missing and unknown producer check sources without
 test('#1249 the comment row attaches settled Made correction evidence to the original pin', async () => {
   const {readFile}=await import('node:fs/promises');
   const {parseFeedback}=await import('../src/session.ts');
-  const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+  const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('record-screen');
   const comments=await readFile(new URL('../web/stage-comments.ts',import.meta.url),'utf8');
   const rowStart=comments.indexOf('function hasPinnedComment('),rowEnd=comments.indexOf('type CommentPicture=',rowStart);
   const actionStart=main.indexOf('function renderCommentDetails('),actionEnd=main.indexOf('function download(',actionStart);

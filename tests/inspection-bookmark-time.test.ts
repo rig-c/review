@@ -1,7 +1,7 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {test,expect} from 'bun:test';
-import {readFile} from 'node:fs/promises';
 import {parseBookmark,encodeBookmark,decodeBookmark} from '../web/inspection-persistence.ts';
-const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+const source=controllerSource('inspection-screen');
 const serializer=source.slice(source.indexOf('function inspectionBookmark()'),source.indexOf('async function restoreInspection('));
 const binding={mode:'single' as const,sourceHash:'a'.repeat(64),rigs:['b'.repeat(64)]};
 function snapshot(time:number,runtime:number|null,inspection:{mode:string|null;inspector:string|null}={mode:'playback',inspector:'playback'},rigDifference:{bookmark:unknown}|null=null,authoredTime?:number){

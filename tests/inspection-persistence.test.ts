@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {createViewportController,createViewportState} from '../web/viewport-controller.ts';
 import {createRigViewportProvider} from '../web/rig-viewport-provider.ts';
 import {singleRestoreWiring} from './helpers/viewport-387-wiring.ts';
@@ -53,7 +54,7 @@ test('actual fixed-instance landing gate accepts copied view links while arbitra
 });
 
 test('actual single restore adapter rejects unavailable selections before mutation and rolls back a runtime seek failure',async()=>{
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const source=controllerSource('inspection-screen');
  const slice=(from:string,to:string)=>{const a=source.indexOf(from),b=source.indexOf(to,a);if(a<0||b<a)throw new Error('inspection adapter boundary missing');return source.slice(a,b);};
  const functions='const checkpointPair=null,authoredControlSeek=()=>undefined,drawPlayer=current=>current.draw();'+slice('async function restoreInspection(','/** Read the SELECTED reference')+slice('function inspectionTimeLimit(','async function waitReferenceMetadata(')+singleRestoreWiring;
  const script=`function open(deps){const activeScene=()=>undefined,inputRoot={};const {createViewportController,createViewportState,createRigViewportProvider,initial,restoreTransaction,restoredZoom,hasSets,crossLayout,syncStageLayout,settleAnimationFrames,parts}=deps;const requestAnimationFrame=fn=>{queueMicrotask(()=>fn(0));return 1;};let turnPad=null;let cameraSync=false,activeCamera='rig',cameraRestoring=false,cameraLayout='',view='compare',referenceGeneration=0;let actual=structuredClone(initial),cameraCenter={...initial.view.cameras.rig.center},zoom=2,rigScale=2,referenceScale=1,referenceZoom=1,referenceCenter=null,referenceSize={width:crossLayout?800:100,height:crossLayout?2284:100},video=null,checkpoint=undefined,selectedPerson=initial.selection.person,lastPoseFrame=-1,part='',fails=false,applied=0;const setCalls=[];const controls=new Map();function el(id){if(!controls.has(id))controls.set(id,{value:id==='reference-select'?'original':'',checked:false,style:{},dataset:{orientation:'horizontal'},get clientWidth(){return id==='stage-layout'?crossLayout?628:800:crossLayout?el('stage-layout').dataset.orientation==='vertical'?612:302:800;},get clientHeight(){return id==='stage-layout'?crossLayout?789:600:crossLayout?el('stage-layout').dataset.orientation==='vertical'?382:773:600;}});return controls.get(id);}const input=el,select=el;const data={manifest:{references:[{id:'original',type:'pose'},{id:'large',type:'image'}],checkpoints:[],axes:[]}},assets={stage:{x:0,y:0,width:crossLayout?800:772,height:crossLayout?2284:542},animations:[{name:'idle',duration:2},{name:'other',duration:2}]},player={renderer:{syncPixelRatio(){}},sets:()=>hasSets?[{name:'alternate'}]:[],setSet:value=>{if(!hasSets)throw new Error('cannot setSet: model has no sets.json');setCalls.push(value);part=value??'';}};function inspectionBookmark(){return {...structuredClone(actual),view:{...actual.view,cameras:{...actual.view.cameras,rig:{...actual.view.cameras.rig,center:{...cameraCenter},zoom}}},selection:{...actual.selection,reference:select('reference-select').value,person:selectedPerson,partSet:part,part:parts?.value()??null}};}const captureInputs=()=>Object.fromEntries([...controls].map(([id,v])=>[id,{value:v.value,checked:v.checked}])),restoreInputs=values=>{for(const [id,v]of Object.entries(values))Object.assign(el(id),v);};const text=()=>{},renderNumericView=()=>{},renderCameraControls=()=>{},paneFrame=()=>true,alignCameras=()=>{};const pause=()=>{},renderFeedbackRange=()=>{},renderCheckpoint=()=>{},renderCheckpoints=()=>{},renderSequenceFrame=()=>{},renderTransport=()=>{},redrawOverlay=()=>{},showInspector=()=>{},chooseAxis=()=>{},applyAxis=()=>{};function chooseAnimation(name){actual.animation=name;}function setWorkspace(value){actual.selection.workspace=value;}function setView(value){actual.selection.view=value;}const appearance={set:value=>{actual.theme=value;}},layers={images:true,mesh:false,bones:false};async function inspectionReferenceInfo(id){return id==='large'?{width:10000,height:10000,duration:null,people:[]}:{width:crossLayout?800:100,height:crossLayout?2284:100,duration:2,people:['사람']};}async function showReference(id){actual.selection.reference=id;referenceSize=id==='large'?{width:10000,height:10000}:{width:crossLayout?800:100,height:crossLayout?2284:100};}const drawRig=action=>action();player.draw=()=>{};async function inspectControlTime(value){applied++;actual.time=value;if(fails&&value===1){fails=false;throw new Error('decoder refused');}}${functions};return {restore:value=>restoreInspection(value,new AbortController().signal),fail:()=>{fails=true;},state:()=>({bookmark:inspectionBookmark(),part,preset:select('part-set').value,applied,setCalls:[...setCalls],scale:rigScale,referenceZoom,referenceScale,orientation:el('stage-layout').dataset.orientation}),preset:()=>select('part-set').value};}`;
@@ -283,7 +284,7 @@ async function openDraftReopenScenario(opts:{
 }
 
 test('independent owner designations of the same source restore the same legacy draft in place',async()=>{
- const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+await readFile(new URL('../web/pair-screen.ts',import.meta.url),'utf8');
+ const main=controllerSource('record-screen','inspection-screen')+await readFile(new URL('../web/pair-screen.ts',import.meta.url),'utf8');
  const connections=main.split('\n').filter(line=>line.includes('persistence=await connectInspectionPersistence('));
  expect(connections.some(line=>line.includes("scope:'single:'+data.manifest.id+':'+data.sourceHash"))).toBe(true);
  expect(connections.some(line=>line.includes("scope:'compare:'+source.a.manifest.id+':'+source.a.sourceHash+':'+source.b.manifest.id+':'+source.b.sourceHash"))).toBe(true);
@@ -803,7 +804,7 @@ for(const version of ['1','2'])test(`#821 existing inline parts /${version} draf
 });
 
 test('#821 parts afterInputs restores pending comparison without changing the opening view; clean starts replay nothing',async()=>{
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8'),start=source.indexOf('setupPartsPersistence=async()=>'),begin=source.indexOf('afterInputs:',start),end=source.indexOf(',onConflict:',begin);
+ const source=controllerSource('record-screen'),start=source.indexOf('setupPartsPersistence=async()=>'),begin=source.indexOf('afterInputs:',start),end=source.indexOf(',onConflict:',begin);
  const callback=source.slice(begin+'afterInputs:'.length,end),code=new Bun.Transpiler({loader:'ts'}).transformSync(`const applyInputs=${callback};applyInputs();`);
  const state={mode:'part',opacity:.5},scope={dirty:true,issues:[{}],overlay:{checked:true},opacity:{value:'0.31'},view:'compare',paints:0,partsSubject:{comparison:()=>({...state}),setComparison:(mode:string)=>{state.mode=mode;scope.paints++;},opacity:(value:number)=>{state.opacity=value;scope.paints++;}}};
  const apply=new Function('scope',`with(scope){${code}}`);
@@ -815,7 +816,7 @@ test('#821 parts afterInputs restores pending comparison without changing the op
  }
 });
 test('#821 parts opening ignores historical part and solo UI even on a pending draft',async()=>{
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8'),start=source.indexOf('setupPartsPersistence=async()=>'),begin=source.indexOf('   ui:',start),end=source.indexOf(',afterInputs:',begin);
+ const source=controllerSource('record-screen'),start=source.indexOf('setupPartsPersistence=async()=>'),begin=source.indexOf('   ui:',start),end=source.indexOf(',afterInputs:',begin);
  const code=new Bun.Transpiler({loader:'ts'}).transformSync(`const adapter={${source.slice(begin,end)}};adapter.restoreUI(saved);return adapter.ui();`);
  const read=new Function('saved',code);
  expect(read({part:'gap',solo:1})).toEqual({});expect(read({part:'front',solo:1})).toEqual({});
@@ -894,7 +895,7 @@ test('#1225 legacy local drafts carrying status still load against status-free b
 });
 
 test('#1225 record comment draft restores legacy payload with status and omits status on subsequent saves',async()=>{
- const mainSource=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const mainSource=controllerSource('record-screen');
  const restoreStart=mainSource.indexOf('function restoreRecordComments('),persistEnd=mainSource.indexOf('function recordCommentsChanged(');
  if(restoreStart<0||persistEnd<restoreStart)throw new Error('record comment persistence boundary missing');
  const snippet=mainSource.slice(restoreStart,persistEnd);

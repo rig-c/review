@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 /** #1242 (Codex P2s on #1247): on a record screen, Send comments and the record answer never carry the same row
  * twice, and never drop a row neither of them carried. Runs the actual main.ts helpers, save-state renderer, Send
  * comments handler, and the surviving record answer comment projection (`recordCommentWords` + `recordSubmission`)
@@ -13,7 +14,7 @@ type Page = {
   answerWords(): string; answerSaved(): void; sends: unknown[];
 };
 
-const source = await Bun.file(new URL('../web/main.ts', import.meta.url)).text();
+const source = await Bun.file(new URL('../web/main.ts', import.meta.url)).text()+controllerSource('record-screen');
 const slice = (start: string, end: string) => {
   const from = source.indexOf(start), to = source.indexOf(end, from);
   if (from < 0 || to < 0) throw new Error('main.ts slice not found: ' + start);

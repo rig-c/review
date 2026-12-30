@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {bindChestEditor} from '../web/chest-editor.ts';
@@ -117,7 +118,7 @@ test('#345 the shared workspace draws the chest overlay only while the toggle is
  const editor=await readFile(new URL('../web/chest-editor.ts',import.meta.url),'utf8');
  const circles=editor.slice(editor.indexOf('export function chestCircles('),editor.indexOf('export function chestMarkers('));
  expect(circles).toMatch(/!chestEditor\?\.active\(\)\)\s*return \[\]/);
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const source=controllerSource('stage-jobs-screen');
  // The guard sits at the top of each overlay source, before anything is drawn.
  const regions=source.indexOf('function chestRegions()');
  expect(regions).toBeGreaterThan(-1);
@@ -160,7 +161,7 @@ test('#342 REBUILD_PART_NOT_CONTOUR reads as a statement about the rig first, th
 });
 
 test('#342 the shared workspace gates the chest editor on the same reason',async()=>{
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const source=controllerSource('stage-jobs-screen');
  expect(source).toMatch(/noContourReason\((rebuildStatus|status)\)/);
  expect(source).toMatch(/chestEditor\?\.unavailable\(noContour\?\.text\s*\?\?\s*null\)/);
 });

@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect,test} from 'bun:test';
 import {mkdir,readFile,readdir,realpath,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -173,7 +174,7 @@ test('#725 feedback and control do not acquire the new interview-only grammar',a
 });
 
 test('#1230 interview-only open screen renders a named refusal in EN and KO without mounting an answer form',async()=>{
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const source=controllerSource('record-screen');
  const body=source.slice(source.indexOf('async function startRecord('),source.indexOf('/** #1041 B: checkpoint, signoff and plan-approval forms'));
  const js=new Bun.Transpiler({loader:'ts'}).transformSync(body);
  const nodes=new Map<string,{id:string;hidden:boolean;disabled:boolean;title:string;textContent:string;dataset:Record<string,string>;attributes:Map<string,string>;children:never[];classList:{error:boolean;contains(n:string):boolean;toggle(n:string,on:boolean):void};setAttribute(k:string,v:string):void;getAttribute(k:string):string|null;removeAttribute(k:string):void}>();

@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/rig-workspace-markup.ts';
 import {expect,test} from 'bun:test';
 import {readFile,readdir} from 'node:fs/promises';
@@ -277,7 +278,7 @@ test('no page module reads a block\'s visibility, so nothing pauses or re-measur
 });
 
 test('the shared workspace binds Inspector sections and persists the active block before restoring scroll',async()=>{
- const main=await webFile('main.ts');
+ const main=await webFile('main.ts')+controllerSource('inspection-screen');
  const inspector=await webFile('inspector-blocks.ts');
  expect(main).toContain('inspectorBlocks=bindRigInspectorBlocks({root:screenDom,el,paired,');
  expect(inspector).toContain("return bindInspectorBlocks({root,sections:[el('inspector-rig'),el('inspector-playback')].concat(paired?[el('inspector-compare')]:[])");

@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {seedHistoricalVerdictAsk} from './helpers/historical-verdict-ask.ts';
 import {useTemporaryReviewState} from './helpers/temporary-review-state.ts';
 useTemporaryReviewState();
@@ -137,7 +138,7 @@ test('#709 job-window rig verdict mount and capture path are deleted, not hidden
   expect(rigScreenSource).not.toContain('jobRigScreenDecisions');
   expect(rigScreenSource).not.toContain('submitParts');
   expect(rigScreenSource).not.toContain('freezeJobRigStage');
-  const mainSource = await Bun.file(new URL('../web/main.ts', import.meta.url)).text();
+  const mainSource = await Bun.file(new URL('../web/main.ts', import.meta.url)).text()+controllerSource('record-screen','inspection-screen','stage-jobs-screen','stage-draft');
   expect(mainSource).not.toContain('Review the reopened stage.');
   const actSource = await Bun.file(new URL('../src/job-act.ts', import.meta.url)).text();
   expect(actSource).not.toContain('reopen');
@@ -220,7 +221,7 @@ test('#784 and #1229 model-less package opens cleanly without asks while checkpo
 });
 
 test('#798 direction comments restore cannot override the inspection draft verdict', async()=>{
- const main=await Bun.file(new URL('../web/main.ts',import.meta.url)).text();
+ const main=controllerSource('record-screen','inspection-screen');
  const start=main.indexOf('function restoreRecordComments('),end=main.indexOf('function recordCommentsChanged(',start);
  expect(start).toBeGreaterThanOrEqual(0);expect(end).toBeGreaterThan(start);
  const code=new Bun.Transpiler({loader:'ts'}).transformSync(main.slice(start,end));
@@ -236,7 +237,7 @@ test('#798 direction comments restore cannot override the inspection draft verdi
 });
 
 test('#798 and #1143 direction keep Comments and gate the angle tool while preserving the rig inspector',async()=>{
- const main=await Bun.file(new URL('../web/main.ts',import.meta.url)).text();
+ const main=await Bun.file(new URL('../web/main.ts',import.meta.url)).text()+controllerSource('record-screen');
  const commentsSource=await Bun.file(new URL('../web/stage-comments.ts',import.meta.url)).text();
  const start=main.indexOf('function showRecordComments('),end=main.indexOf('/** Publications without a picture',start);
  const detailsStart=commentsSource.indexOf('export function hideProposalFields('),detailsEnd=commentsSource.indexOf('export function setStageCommentCount(',detailsStart);
@@ -285,7 +286,7 @@ test('#1143 the angle tool follows current axis availability and opens Playback'
 });
 
 test('#992 record and verdict comment drafts survive reload, same-source republish, two-tab merge/delete, legacy fallback, and report changed-source drops',async()=>{
- const main=await Bun.file(new URL('../web/main.ts',import.meta.url)).text();
+ const main=controllerSource('record-screen');
  const start=main.indexOf('function restoreRecordComments('),end=main.indexOf('function recordCommentsChanged(',start);
  const code=new Bun.Transpiler({loader:'ts'}).transformSync(main.slice(start,end));
  const store=new Map<string,string>();

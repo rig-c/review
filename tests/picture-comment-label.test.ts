@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 /** #1048 PR1 (HQ ruling 2, A1): a record-host pin on the shown plan picture projects its picture identity and
  * natural-pixel region into the signed words; rig and package labels stay byte-identical to main. */
 import {expect, test} from 'bun:test';
@@ -62,7 +63,7 @@ test('#1048 a picture pin whose sha256 is not the sealed entry, or a label that 
 async function restore(rows: unknown[], planPicture: object | undefined = {...picture, name: 'plan.png', src: 'blob:x'},
   questionPictures?: readonly {path: string; sha256: string}[]) {
   const {feedbackItemComments, parseStageComment} = await import('../src/stage-comment.ts');
-  const main = await Bun.file(new URL('../web/main.ts', import.meta.url)).text();
+  const main = controllerSource('record-screen');
   const start = main.indexOf('function restoreRecordComments('), end = main.indexOf('function recordCommentsChanged(', start);
   expect(start).toBeGreaterThanOrEqual(0);
   expect(end).toBeGreaterThan(start);

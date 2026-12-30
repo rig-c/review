@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect, test} from 'bun:test';
 import {readFileSync} from 'node:fs';
 import {bindSceneCamera, ComposedTakeError, sceneCameraProjection, SCENE_CAMERA_REPORT_MAX_BYTES} from '@rig-c/play/composed-take';
@@ -43,7 +44,7 @@ test.each([
 });
 
 test('#1316 the Rig and Comments refusals name the renderer or the actual numeric limit in EN and KO', () => {
-  const main = readFileSync(new URL('../web/main.ts', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../web/main.ts', import.meta.url), 'utf8')+controllerSource('record-screen');
   const extract = (start: string, end: string) => {
     const first = main.indexOf(start), last = main.indexOf(end, first);
     expect(first).toBeGreaterThanOrEqual(0);

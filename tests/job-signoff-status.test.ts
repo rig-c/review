@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect, test} from 'bun:test';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript-api';
@@ -19,12 +20,13 @@ import {rigActBindingSource} from './helpers/rig-act-binding.ts';
 // comment-act and act-bar renderers. The surrounding viewport has no role here.
 const main = ts.createSourceFile('main.ts', readFileSync(new URL('../web/main.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
 const mount = main.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'mountRigScreen')!;
+const record = ts.createSourceFile('record-screen.ts',controllerSource('record-screen'),ts.ScriptTarget.Latest,true);
 const renderers = ['message', 'commentHost', 'sentAloneRows', 'isSentAlone', 'markSentAlone', 'unsentComments',
   'renderDraftState', 'renderRecordForms'];
 const snippets = renderers.map(name => {
-  const renderer = mount.body!.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
+  const renderer = [...mount.body!.statements,...record.statements].find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
   if (!renderer) throw new Error(`Missing production renderer: ${name}`);
-  return renderer.getText(main);
+  return renderer.getText();
 });
 for (const varName of ['commentBinding', 'hasUnsentComments', 'hasUnsentContent']) {
   const variable = mount.body!.statements.find(node => ts.isVariableStatement(node) &&
@@ -35,13 +37,13 @@ const sendCommentsClick = mount.body!.statements.find(node => ts.isExpressionSta
 if (!sendCommentsClick) throw new Error('Missing production sendComments.onclick');
 snippets.push(sendCommentsClick.getText(main));
 snippets.push(rigActBindingSource(main.text));
-const startRecord = mount.body!.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'startRecord')!;
-const attachment = startRecord.body!.statements.find(node => ts.isIfStatement(node) && node.getText(main).includes('host!.attach('))!;
+const startRecord = record.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'startRecord')!;
+const attachment = startRecord.body!.statements.find(node => ts.isIfStatement(node) && node.getText(record).includes('host!.attach('))!;
 const dock = mount.body!.statements.find(node => ts.isVariableStatement(node) && node.getText(main).startsWith('const communicationDock='));
 if (!dock) throw new Error('Missing production communication dock');
 // #1228: the probe hands the production right-panel predicate and state refresh back to the test.
 const mountRecord = new Function('env', `with(env) {${new Bun.Transpiler({loader: 'ts'}).transformSync(snippets.join('\n') + '\n' +
-  'const screenDom = document;\n' + dock.getText(main) + '\nel("app").append(communicationDock.panel);\n' + attachment.getText(main) +
+  'const screenDom = document;\n' + dock.getText(main) + '\nel("app").append(communicationDock.panel);\n' + attachment.getText(record) +
   '\nprobe.communicationPending = communicationDock.pending;\nprobe.refresh = renderDraftState;')}}`) as (env: object) => void;
 
 type EventPayload = {[Type in EventV3['type']]: Omit<Extract<EventV3, {type: Type}>, 'jobId' | 'generation' | 'cursor'>}[EventV3['type']];

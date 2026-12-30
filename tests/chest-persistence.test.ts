@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {chestInputIds} from '../web/chest-regions-tool.ts';
@@ -5,7 +6,7 @@ import {LANDMARKS} from '../web/chest-editor.ts';
 import {chestPartFields,chestSeed,chestStatusForPart,seedFields,seedLandmarks,noContourReason} from '../web/rebuild-client.ts';
 
 async function chestPersistenceFixture(){
- const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('inspection-screen','stage-jobs-screen','stage-draft');
  const editor=await readFile(new URL('../web/chest-editor.ts',import.meta.url),'utf8');
  const slice=(start:string,end:string,source=main)=>{const a=source.indexOf(start),b=source.indexOf(end,a);if(a<0||b<0)throw Error('CHEST_PERSISTENCE_SOURCE_MISSING');return source.slice(a,b);};
  const code=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync([
@@ -13,8 +14,9 @@ async function chestPersistenceFixture(){
   slice('async function setupPersistence(', '/** Setup\'s Chest regions tool:'),
   slice('function chestField(', '/** The toggle is available', editor),
   slice('export function createChestPartBinding(', 'export function bindChestForm(', editor).replace('export function','function'),
-  slice('let chestFormPart:', '/** The handoff line (#101):'),
-  slice('async function openStageCorrection(', '/** The pair keeps the source'),
+  slice('let chestFormPart:', 'let appliedHistory:'),
+  slice('const rebindChestPart=', '/** The handoff line (#101):'),
+  main.slice(main.indexOf('async function openStageCorrection(')),
  ].join('\n'));
  const region=(name:string,cx:number)=>({name,shape:'circle',cx,cy:105,r:18,bone:name,spacing:8,band:8});
  const a=[region('A',90)],b=[region('B',330)];

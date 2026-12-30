@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect,test} from 'bun:test';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -17,8 +18,8 @@ const reason='frame is unavailable: no explicit producer frame index at this tim
 const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAABHNCSVQICAgIfAhkiAAAAAFzUkdCAK7OHOkAAAALSURBVAiZY2AAAgAABQABYlUyiAAAAABJRU5ErkJggg==';
 const clone=(v:any)=>JSON.parse(JSON.stringify(v));
 test('actual single pose adapter exposes seconds/null-frame evidence on both clockless viewports',async()=>{
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8'),start=source.indexOf('function commentCaptureRefusal():');
- const end=source.indexOf('\n/** Open the existing precision instruments',start);
+ const source=controllerSource('record-screen'),start=source.indexOf('function commentCaptureRefusal():');
+ const end=source.length;
  if(start<0||end<=start)throw new Error('Missing single-rig comment adapter slice');
  const body=source.slice(start,end);
  const compiled=new Bun.Transpiler({loader:'ts',target:'bun'}).transformSync(body);let host:any;
