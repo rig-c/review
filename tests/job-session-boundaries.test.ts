@@ -155,16 +155,43 @@ test('disposal cancels an uncommitted act and pending waits while a prior stream
     const before = observer.attestation().revision, after = observer.status().cursor;
     const waiting = f.session.execute({...f.base(), verb: 'next', after, waitMs: 3000}, signal);
     const act = f.session.commitUIAct(submission(page, publication.generation));
+    // Bun 1.4.5 can run the act rejection inside the first .rejects matcher,
+    // starting fixture teardown before the stream releases its SQLite read.
+    const pending = Promise.allSettled([waiting, act]);
     f.session.dispose();
     f.session.dispose();
-    await Promise.all([expect(waiting).rejects.toMatchObject({code: 'JOB_CLOSED'}),
-      expect(act).rejects.toMatchObject({code: 'JOB_CLOSED'})]);
+    for (const result of await pending) {
+      expect(result).toMatchObject({status: 'rejected', reason: {code: 'JOB_CLOSED'}});
+    }
     expect(() => f.session.hostCredentials()).toThrow('JOB_CLOSED');
     expect(f.session.busy).toBe(true);
     expect(await stream.text()).toBe('body');
     expect(f.session.busy).toBe(false);
     expect(observer.attestation().revision).toBe(before);
-  } finally { await stream.body?.cancel().catch(() => {}); observer.dispose(); }
+  } finally {
+    try { if (!stream.bodyUsed) await stream.body?.cancel(); }
+    finally { observer.dispose(); }
+  }
+});
+
+test('disposal during a pending stream read reports a failed snapshot release to the reader', async () => {
+  const f = await fixture(), {publicationId} = await f.publish();
+  const db = new Database(join(f.state, 'jobs.sqlite'));
+  try {
+    db.exec(`CREATE TRIGGER fail_release BEFORE DELETE ON job_snapshot_reads
+      BEGIN SELECT RAISE(ABORT, 'planted release failure'); END`);
+    const source = new TransformStream<Uint8Array, Uint8Array>();
+    const stream = await f.session.readPublicationResponse(publicationId, async () => new Response(source.readable));
+    const drain = stream.text();
+    f.session.dispose();
+    expect(f.session.busy).toBe(true);
+    const pending = Promise.allSettled([drain, source.writable.close()]);
+    const [read, closed] = await pending;
+    expect(closed.status).toBe('fulfilled');
+    expect(read).toMatchObject({status: 'rejected', reason: {code: 'JOB_STORAGE_FAILED'}});
+    expect(f.session.busy).toBe(false);
+    expect(db.query('SELECT read_id FROM job_snapshot_reads').all()).toHaveLength(1);
+  } finally { db.close(); }
 });
 
 test('a disposed subscriber cannot drain buffered events under a different job binding', async () => {
