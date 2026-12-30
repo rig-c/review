@@ -14,7 +14,7 @@ import {bindPartsSubject,type PartsSubjectEntry,type PartsSubjectSession,leaveRi
 import {rigWorkspaceMarkup,rigReviewDialogMarkup as rigFeedbackMarkup} from '../src/rig-workspace-markup.ts';
 import {bindDirectionPanel} from './direction-panel.ts';
 import type {DirectionInspection} from '../src/direction-inspection.ts';
-import {feedbackContextComments,requireFeedbackFrames} from '../src/stage-comment.ts';
+import {feedbackContextComments} from '../src/stage-comment.ts';
 import {attachStageCommentList,bindCommentDetailFocus,bindStageComments,clearPairCommentDetails,renderCheckpointCommentDetail,renderCommentProposals,renderCommentProvenance,renderFeedbackDetails,setStageCommentCount,syncCommentCorrectionStage,type CommentRow} from './stage-comments.ts';
 import {discoverTurnDials} from '../src/turn-pad.ts';
 import {bindTurnPad,type TurnPad} from './turn-pad.ts';
@@ -57,7 +57,7 @@ import type {Checkpoint,Json,Reference} from '../src/manifest.ts';
 import type {Feedback,ReviewSession} from '../src/session.ts';
 import {timeAtFrame,transportClock,type StageClock} from '../src/frame-clock.ts';
 import {createReportView} from './report-view.ts';
-import type {StripInterval,StripRequest} from '../src/strip.ts';
+import {bindStripExport} from './strip-export-controls.ts';
 import {createWindModel,type JoltStep} from '../src/environment.ts';
 import {createReadingSeek,createReadingTickPlacement,type ReadingsJobView,type ReadingsPanel} from './readings-panel.ts';
 import {bindEnvironmentInputs,type ClipMove} from './environment-world.ts';
@@ -1204,53 +1204,6 @@ function correctionSelection(path: 'described' | 'made'): Json {
 function download(name: string, content: string, mime: string): void {
   const url = URL.createObjectURL(new Blob([content], { type: mime })); const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function downloadStrip(name: string, content: Blob): void {
-  const url = URL.createObjectURL(content), link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function stripStatus(value: string, error = false): void { text('strip-status', value); el('strip-status').setAttribute('role', error ? 'alert' : 'status'); }
-
-function updateStripControls(): void {
-  if(!paired)el('strip-panel').hidden=!!readOnly||!data.manifest.references.some(reference=>reference.type==='video');
-  el('strip-panel').setAttribute('aria-busy', String(stripBusy));
-  for (const id of ['strip-scope', ...paired?[]:['strip-reference'], 'strip-format']) select(id).disabled = stripBusy;
-  button('strip-export').disabled = stripBusy || !!readOnly; button('strip-export').title = readOnly ?? ''; button('strip-export').textContent = stripBusy ? 'Generating strip…' : 'Download strip';
-}
-
-async function exportStrip(): Promise<void> {
-  if (stripBusy) return;
-  stripStatus('Checking the selected range…');
-  try {
-    const format = select('strip-format').value, selectedAnimation = pairData?.animation??feedbackAnimation();
-    if (format !== 'png' && format !== 'json') throw new Error('Select PNG or JSON.');
-    if (!selectedAnimation) throw new Error('Explicitly select an animation to export.');
-    const intervals: StripInterval[] = [];
-    const rows=pairReview?pairReview.session.feedback.map(feedback=>({feedback,basis:feedback.side})):
-     session.feedback.map(feedback=>({feedback,basis:'single' as const}));
-    if (!rows.length) throw new Error('No feedback ranges to export.');
-    for (const {feedback,basis} of rows) {
-      const context = feedback.context;
-      if (!context || typeof context !== 'object' || Array.isArray(context) || context.animation !== selectedAnimation) throw new Error(pairData?
-       `Feedback ${feedback.id}: Its animation is missing or differs from the comparison animation. The range was not reassigned to another animation.`:
-       `Feedback ${feedback.id}: Its animation is missing or differs from the selected animation. Batch export supports ranges from the same animation only.`);
-      intervals.push({ id: feedback.id, feedbackId: feedback.id, basis, ...requireFeedbackFrames(feedback) });
-    }
-    for (const interval of intervals) if (!Number.isSafeInteger(interval.frameStart) || !Number.isSafeInteger(interval.frameEnd) || interval.frameStart < 0 || interval.frameEnd < interval.frameStart) throw new Error(`${interval.id}: Specify an inclusive range of nonnegative integer frames.`);
-    const referenceId = paired?'':select('strip-reference').value;
-    const request: StripRequest = { format, sourceHash: pairData?.sourceHash??data.sourceHash, animation: selectedAnimation, ...(referenceId ? { referenceId } : {}), intervals };
-    stripBusy = true; updateStripControls(); stripStatus(`${selectedAnimation} · ${intervals.length} ranges · Generating ${format.toUpperCase()}…`);
-    const response = await fetch(access.route(paired?'/api/compare/strip':'/api/strip'), { method: 'POST', headers: access.headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(request) });
-    if (!response.ok) {
-      const failure: unknown = await response.json().catch(() => null);
-      throw new Error(failure && typeof failure === 'object' && 'error' in failure && typeof failure.error === 'string' ? failure.error : `Strip export failed · HTTP ${response.status}`);
-    }
-    const mime = format === 'png' ? 'image/png' : 'application/json';
-    if (!(response.headers.get('content-type') ?? '').toLowerCase().startsWith(mime)) throw new Error('The strip response format does not match the request.');
-    downloadStrip(`review-strip.${format}`, await response.blob()); stripStatus(`${selectedAnimation} · ${intervals.length} ranges · Requested ${format.toUpperCase()} download. Review status was not changed.`);
-  } catch (error) { stripStatus(errorText(error), true); }
-  finally { stripBusy = false; updateStripControls(); }
-}
-
 
 function sealedRecordRigReadOnly():string|null {return host?.record&&data?.recordSource?readOnly:null;}
 
@@ -1628,7 +1581,10 @@ const ports:RigScreenPorts={
  get session(){return session;},set session(value){session=value;},
  get dirty(){return dirty;},set dirty(value){dirty=value;},
  get saving(){return saving;},
- get stripBusy(){return stripBusy;},
+ get stripBusy(){return stripBusy;},set stripBusy(value){stripBusy=value;},
+ feedbackAnimation,
+ get pairData(){return pairData;},
+ get pairReview(){return pairReview;},
  get persistence(){return persistence;},set persistence(value){persistence=value;},
  get submittedBaseline(){return submittedBaseline;},
  get draftConflict(){return draftConflict;},set draftConflict(value){draftConflict=value;},
@@ -1758,6 +1714,7 @@ const ports:RigScreenPorts={
 const {
  canManageApplied,draftInspectedTarget,draftScratchTarget,prepareStageDraftBuild,openStageCorrection
 }=bindStageDraft(ports);
+const {exportStrip,stripStatus,updateStripControls}=bindStripExport(ports);
 const jobs=bindStageJobsScreen(ports);
 const {chestRegions,chestCircles,chestMarkers,populateChestBones,updateChestMapping,renderChest,
  exportChest,rebindChestPart}=jobs.chest;

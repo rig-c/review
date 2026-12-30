@@ -283,11 +283,11 @@ export function t(
 ): string {
   const catalog = lang === 'ko' ? koCatalog : enCatalog;
   if (!params) {
-    const direct = catalog[key];
+    const direct = Object.hasOwn(catalog, key) ? catalog[key] : undefined;
     if (direct !== undefined) return direct;
     return tr(key, lang);
   }
-  const template = catalog[key] ?? enCatalog[key] ?? key;
+  const template = Object.hasOwn(catalog, key) ? catalog[key] : Object.hasOwn(enCatalog, key) ? enCatalog[key] : key;
   return template.replace(/\{(\w+)\}/g, (full, token: string) => {
     if (Array.isArray(params)) {
       const idx = Number(token);
@@ -332,8 +332,8 @@ function shouldTranslateCapturedArg(arg: string, lang: ResolvedLanguage): boolea
   if (lang === 'ko') {
     // Bare single-token lowercase identifier (like a bone/slot/animation name) stays untouched unless in KNOWN_SHORT_PROSE
     if (/^[a-z0-9_.-]+$/.test(trimmed) && !KNOWN_SHORT_PROSE.has(trimmed)) return false;
-    if (koCatalog[trimmed] !== undefined && koCatalog[trimmed] !== trimmed) return true;
-    if (koCatalog[arg] !== undefined && koCatalog[arg] !== arg) return true;
+    if (Object.hasOwn(koCatalog, trimmed) && koCatalog[trimmed] !== trimmed) return true;
+    if (Object.hasOwn(koCatalog, arg) && koCatalog[arg] !== arg) return true;
     if (/^[a-z0-9_.-]+$/i.test(trimmed) && !KNOWN_SHORT_PROSE.has(trimmed)) return false;
     return /[A-Za-z]{2,}/.test(trimmed) && (trimmed.includes(' ') || trimmed.includes('·') || trimmed.includes('('));
   }
@@ -600,14 +600,14 @@ function applyElementI18n(el: Element, lang: ResolvedLanguage): void {
     let enHtml: string | undefined;
     if (existingHint && (currentHtml === existingHint.lastAppliedHtml || currentHtml === existingHint.enHtml)) {
       enHtml = existingHint.enHtml;
-    } else if (koCatalog[currentHtml] !== undefined) {
+    } else if (Object.hasOwn(koCatalog, currentHtml)) {
       enHtml = currentHtml;
     } else {
       const rev = getKoToEnMap().get(currentHtml);
       if (rev !== undefined) enHtml = rev;
     }
     if (enHtml !== undefined) {
-      const nextHtml = lang === 'ko' ? (koCatalog[enHtml] ?? enHtml) : enHtml;
+      const nextHtml = lang === 'ko' && Object.hasOwn(koCatalog, enHtml) ? koCatalog[enHtml] : enHtml;
       const normalizedNext = normalizeHtmlKey(nextHtml);
       elementHintSource.set(el, { enHtml, lastAppliedHtml: normalizedNext });
       if (currentHtml !== normalizedNext) {

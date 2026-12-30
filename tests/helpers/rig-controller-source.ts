@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import ts from 'typescript-api';
 
-type Controller = 'record-screen' | 'inspection-screen' | 'stage-jobs-screen' | 'stage-draft';
+type Controller = 'record-screen' | 'inspection-screen' | 'stage-jobs-screen' | 'stage-draft' | 'strip-export-controls';
 
 /** The slice fixtures supply lexical variables. Resolve each live port through the
  * mount's actual forwarding getter, leaving literals, local names and keys intact. */
