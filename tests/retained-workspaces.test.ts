@@ -243,7 +243,7 @@ test('owner A → B → A holds the original screen, its mode nodes and draft an
     expect(h.app().querySelector('.mode-switch')).not.toBe(originalModes);
     h.select(0); await until(() => h.chosen() === first);
     expect(h.mounts).toHaveLength(2);
-    expect(h.app()).toBe(a.options.root);
+    expect(h.app() as HTMLElement).toBe(a.options.root);
     expect(h.app().querySelector('.mode-switch')).toBe(originalModes);
     expect(Reflect.get(a.panel,'draft')).toBe(draft);
     expect([a.resumed,b.suspended,b.disposed]).toEqual([1,1,0]);
@@ -292,7 +292,7 @@ test('a delayed completion from an older target revision cannot select it or ove
     superseded.ready();
     await Promise.resolve(); await Promise.resolve();
     expect(h.chosen()).toBe(first);
-    expect(h.app()).toBe(newer.options.root);
+    expect(h.app() as HTMLElement).toBe(newer.options.root);
     expect(h.notice()).toBe(t('WORKSPACE_SOURCE_CHANGED'));
     newer.ready(); await until(() => h.chosen() === second);
     expect(h.notice()).toBe('');
