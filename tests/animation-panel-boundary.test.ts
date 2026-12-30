@@ -110,3 +110,15 @@ test('ruler clamps both extremes to playback and ignores moves after cancel',()=
  pointer(ruler,'pointermove',20);
  expect(f.seeks).toEqual([0,1.6]);
 });
+
+test('stage poses at the origin are inert and missing bones cannot change the draft',()=>{
+ using f=fixture();
+ const before=f.panel.ops().slice();
+ const origin=f.panel.boneWorldMatrix('head');
+ expect(f.panel.poseBoneOnStage('missing','rotate',1,1)).toMatchObject({ok:false,error:expect.stringContaining('ANIMATION_BONE_NO_TRACK')});
+ expect(f.panel.ops()).toEqual(before);
+ expect(f.panel.poseBoneOnStage('head','rotate',origin.x,origin.y)).toMatchObject({ok:true});
+ expect(f.panel.ops()).toEqual(before);
+ expect(f.panel.poseBoneOnStage('head','rotate',origin.x,origin.y+10)).toMatchObject({ok:true});
+ expect(f.panel.ops().length).toBeGreaterThan(before.length);
+});
