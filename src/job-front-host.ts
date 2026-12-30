@@ -19,7 +19,9 @@ export async function startJobHost(options: JobHostOptions): Promise<JobOwnerHos
     const reuseOnly = reuseOnlyDescriptor(options);
     if (reuseOnly && !('value' in reuseOnly)) throw new JobError('JOB_REQUEST_INVALID');
     if (reuseOnly?.value !== undefined) return attachJobHost(snapshotHostOptions(options));
-    const {seeded, ...sessionOptions} = {...options};
+    const {seeded, ...ordinary} = {...options};
+    // Ordinary hosts accept prototype-backed options. Only own reviewer fields bind the session.
+    const sessionOptions = {...ordinary, reviewer: {...ordinary.reviewer}};
     const identity = jobHostIdentity({...sessionOptions, seeded});
     const startup = {...sessionOptions, ...(identity.seeded ? {seeded: {seed: identity.seeded.seed, at: identity.seeded.at}} : {})};
     const session = new JobSession(sessionOptions, undefined, identity.seeded);
