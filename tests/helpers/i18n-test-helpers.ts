@@ -1,6 +1,22 @@
+import { readdir, readFile } from 'node:fs/promises';
 import { enCatalog } from '../../web/catalog-en.ts';
 import { koCatalog } from '../../web/catalog-ko.ts';
 import { CONTEXT_LOWER_KEYS, isExemptElement, tr } from '../../web/i18n.ts';
+
+const shardPattern = /^web\/catalog\/[a-z0-9-]+-(en|ko)\.ts$/;
+
+export async function catalogShards(language: 'en' | 'ko') {
+  const dir = new URL('../../web/catalog/', import.meta.url);
+  return (await readdir(dir)).sort()
+    .filter(name => shardPattern.exec('web/catalog/' + name)?.[1] === language)
+    .map(name => new URL(name, dir));
+}
+
+export async function readCatalogSource(language: 'en' | 'ko') {
+  const barrel = new URL(`../../web/catalog-${language}.ts`, import.meta.url);
+  const files = [barrel, ...await catalogShards(language)];
+  return (await Promise.all(files.map(file => readFile(file, 'utf8')))).join('\n');
+}
 
 interface WebStringExemption {
   readonly file: string;
@@ -392,6 +408,7 @@ export function checkWebHardcodedStrings(
     if (
       relPath === 'web/catalog-en.ts' ||
       relPath === 'web/catalog-ko.ts' ||
+      shardPattern.test(relPath) ||
       relPath === 'web/i18n.ts' ||
       isExemptString(relPath, '*', exemptions)
     ) {
