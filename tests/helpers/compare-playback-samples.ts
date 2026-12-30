@@ -40,7 +40,7 @@ export interface BreakpointMeasurement {
   wrappingItems: string[];
 }
 
-export async function measureComparePlayback(session: InputCdpSession, port: number) {
+export async function measureComparePlayback(session: InputCdpSession, port: number | undefined) {
   const compareResults: BreakpointMeasurement[] = [];
 
   await session.setViewport(1600, 900);

@@ -22,7 +22,7 @@ export interface SingleReviewMeasurement {
   };
 }
 
-export async function measureSinglePlayback(session: InputCdpSession, port: number) {
+export async function measureSinglePlayback(session: InputCdpSession, port: number | undefined) {
   // Measure Single-review page in Animate mode at 1440x900 and 780x900
   const singleResults: SingleReviewMeasurement[] = [];
   await session.setViewport(1440, 900);
