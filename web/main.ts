@@ -3320,6 +3320,7 @@ async function openStageCorrection(request:{part:string;sourceHash:string;buildI
  message(tr('Draft rig · structure evidence only')+tr(` · ${mapping.part} · rig-parts remesh ${request.instrument==='delta'?'--delta':'--mesh'}`));
 }
 
+/** The pair keeps the source and the rebuild record of each pane when tools follow focus. */
 const pairJobsUI=createJobUiState(()=>editSide);
 const pairSinks={a:pairJobsUI.sink('a'),b:pairJobsUI.sink('b')};
 let pairRebuildOwner:PairSide|null=null;

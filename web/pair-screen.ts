@@ -198,7 +198,6 @@ export function bindPairScreen(live:PairContext){
   button,lifecycle,waitForActive,fitCamera,isActive,toolSide,layers,showInspector,managed,
   select,text,input,viewDisposers,onScreenLanguage}=stage;
 
-/** The pair keeps the source and the rebuild record of each pane when tools follow focus. */
 function captureSideBuild(){
  return {inspectedModel:live.inspectedModel,stageSource:live.stageSource,stageModelHash:live.stageModelHash,rebuildStatus:live.rebuildStatus,appliedOnStage:live.appliedOnStage,stageCheck:live.stageCheck,appliedHistory:live.appliedHistory,stripPending:live.stripPending,stripView:live.stripView,
   readoutStage:live.readoutStage,partModel:live.partModel,inspectionSourceState:live.inspectionSourceState,setupChestWorld:live.setupChestWorld,inspectedDocument:live.inspectedDocument,inspectedDocumentReason:live.inspectedDocumentReason,stageDocumentSet:live.stageDocumentSet,
