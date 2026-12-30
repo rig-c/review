@@ -1,3 +1,4 @@
+import {inspectorSource} from './helpers/inspector-source.ts';
 import {controllerSource} from './helpers/rig-controller-source.ts';
 import {enCatalog} from '../web/catalog-en.ts';
 import {koCatalog} from '../web/catalog-ko.ts';
@@ -171,7 +172,7 @@ test('canonical rig content preserves both source sections and all 19 real tool 
  const html=await indexHtml(),inspector=between(html,'<section class="inspector"','</main>');
  expect([...inspector.matchAll(/role="tab"[^>]*data-block-target="([^"]+)"/g)].map(m=>m[1])).toEqual(['selected-part','modeling-tools','chest-regions','mesh-panel','weights','bones-panel','rig-fields','cuts-panel','cloth-panel','animation-dock','motion-tools','sound-panel','environment','physics-panel','idle-tracks','readings','requirements','retarget','report-panel']);
  expect([...inspector.matchAll(/data-inspector-panel="([^"]+)"/g)].map(m=>m[1])).toEqual(['rig','playback']);
- const source=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
+ const source=await readFile(new URL('../web/inspector-panel.ts',import.meta.url),'utf8');
  expect(source).toContain("feedback.removeAttribute('data-inspector-panel')");expect(source).toContain('body.append(feedback);dialog.remove()');expect(source).toContain("row:{tabs,panels:tabs.flatMap(tab=>tab.panels),initialize:true}");
 });
 /** Controls that seek or play the shared playhead. */
@@ -191,7 +192,7 @@ test('review dialog actions move once to the act row alongside Send comments wit
  for(const id of feedbackIds){expect(dialog).toContain(` id="${id}"`);expect(html.split(` id="${id}"`).length).toBe(2);}
  for(const id of ['review-status','save','feedback-start','feedback-end','feedback-range-hint','feedback-target-kind','feedback-target-name','feedback-target-names','feedback-target-hint','feedback-category','correction-path','correction-words','add-proposal'])expect(dialog).not.toContain(` id="${id}"`);
  expect(dialog).not.toContain('for="review-status"');
- const composition=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
+ const composition=await inspectorSource();
  expect(composition).not.toContain('review-status');expect(composition).not.toContain("getElementById('save')");expect(composition).toContain('bottom.actHome.append(act)');expect(composition).toContain('actHome:actHome??heading');expect(composition).toContain('dialog.remove()');
  const main=await mainSource()+controllerSource('inspection-screen','record-screen','stage-jobs-screen','stage-draft','feedback-screen','playback-screen','player-screen');
  expect(main).toContain("rigInspector.row.reveal=()=>");expect(main).not.toContain('dialog.showModal()');expect(main).not.toContain("button('write-review')");
@@ -656,7 +657,7 @@ test('#678 rig caller regions preserve the legacy shell DOM, labels, drawers and
 
 // Execute the shared act with a controlled clock and text sink for the EN/KO headline probes.
 async function bindHeadlineProbe(askHeadline:object,seams:object,options:{waiting?:boolean;commentHost?:()=>boolean;refreshDraftState?:()=>void}={}){
- const source=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
+ const source=await readFile(new URL('../web/inspector-act.ts',import.meta.url),'utf8');
  const declaration='export function bindRigAct(',last='renderAnswerControls,renderDraftState};\n}';
  const start=source.indexOf(declaration),end=source.indexOf(last,start);
  if(start<0||end<=start)throw new Error('RIG_ACT_HEADLINE_SOURCE_ANCHOR');

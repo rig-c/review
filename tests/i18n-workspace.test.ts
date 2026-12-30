@@ -14,7 +14,7 @@ import { TestElement, makeTestDoc } from './helpers/i18n-dom.ts';
 test('#743 live host notices and act status retain English source and render in EN/KO', async () => {
  const sessionSource = await readFile(new URL('../web/job-session-mount.ts', import.meta.url), 'utf8');
  const main = await readFile(new URL('../web/main.ts', import.meta.url), 'utf8');
- const inspector = await readFile(new URL('../web/inspector-blocks.ts', import.meta.url), 'utf8');
+ const inspector = await readFile(new URL('../web/inspector-panel.ts', import.meta.url), 'utf8');
  const transpiler = new Bun.Transpiler({loader: 'ts'});
  const live = sessionSource.indexOf('export async function mountJobScreen(');
  const start = sessionSource.indexOf('    const rigScreen=createJobRigScreen(', live);

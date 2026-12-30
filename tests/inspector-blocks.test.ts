@@ -1,3 +1,4 @@
+import {inspectorSource} from './helpers/inspector-source.ts';
 import {controllerSource} from './helpers/rig-controller-source.ts';
 import { rigWorkspaceMarkup, rigReviewDialogMarkup } from '../src/rig-workspace-markup.ts';
 import {expect,test} from 'bun:test';
@@ -274,7 +275,8 @@ test('no page module reads a block\'s visibility, so nothing pauses or re-measur
  }
  expect(readers).toEqual(Object.keys(known).sort());
  // The tabs module itself no longer observes or scrolls anything.
- const tabs=await webFile('inspector-blocks.ts');for(const word of ['IntersectionObserver','scrollTo(','scrollIntoView','smooth','scrollend','matchMedia'])expect({word,present:tabs.includes(word)}).toEqual({word,present:false});
+ const tabs=await inspectorSource();
+ for(const word of ['IntersectionObserver','scrollTo(','scrollIntoView','smooth','scrollend','matchMedia'])expect({word,present:tabs.includes(word)}).toEqual({word,present:false});
 });
 
 test('the shared workspace binds Inspector sections and persists the active block before restoring scroll',async()=>{
