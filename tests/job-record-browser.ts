@@ -1,255 +1,37 @@
 /** Ordinary Nova browser verification for model-free record mode (job-api@3 / act@4 and act@6) and package normal-entry regression. Run with --lang en or --lang ko. */
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { JOB_ACT_SCHEMA, JOB_API_SCHEMA, JOB_API_V3_SCHEMA, JOB_RECORD_ACT_SCHEMA, JOB_COMMENTS_ACT_SCHEMA, JOB_COMMENT_ONLY_ACT_SCHEMA, JOB_RECORD_READER_ID, parseRecordAct, parseCommentsAct, parseCommentOnlyAct, startJobHost, type JobApiResponseV3, type JobEventV3, type JobOptionContext, type JobPlanContext, type JobPublicationV3, type JobRecordAct, type JobCommentsAct, type JobCommentOnlyAct, type JobRecordPartsIdentity, type JobRecordPublicationReader, type JobRecordReaderInput } from '@rig-c/review/job-host';
-import { readProject } from '../src/interview-project.ts';
-import { enCatalog } from '../web/catalog-en.ts';
-import { koCatalog } from '../web/catalog-ko.ts';
-import { seedHistoricalPicksAct } from './helpers/historical-picks-act.ts';
+import {
+  JOB_API_V3_SCHEMA,
+  JOB_RECORD_ACT_SCHEMA,
+  JOB_COMMENTS_ACT_SCHEMA,
+  JOB_COMMENT_ONLY_ACT_SCHEMA,
+  JOB_RECORD_READER_ID,
+  parseRecordAct,
+  parseCommentsAct,
+  parseCommentOnlyAct,
+  startJobHost,
+  type JobApiResponseV3,
+  type JobEventV3,
+  type JobPublicationV3,
+  type JobRecordAct,
+  type JobCommentsAct,
+  type JobCommentOnlyAct,
+} from '@rig-c/review/job-host';
 import { jobFixture, jobInputHashes } from './helpers/job-api-fixture.ts';
 import { seedHistoricalCheckpointAct } from './helpers/historical-checkpoint-act.ts';
-import { expectRecordActSubmitted } from './helpers/record-act-browser-status.ts';
-import {clickPartsViewControl as click} from './helpers/parts-view-shots.ts';
 import { launchCdpSession, type InputCdpSession } from './parts-explorer-browser.ts';
+import { prepareBrowserRecordArchiveFixture } from './helpers/job-record-browser-archive.ts';
+import { checkRecordOptions } from './helpers/job-record-browser-options.ts';
+import { checkPackageEntry } from './helpers/job-record-browser-package.ts';
 
-const sha256 = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+import { runRecordBrowserPreflightSetupCheck } from './helpers/job-record-browser-preflight.ts';
 
-export interface BrowserRecordArchiveFixture {
-  readonly projectSha: string;
-  readonly closureFiles: { path: string; sha256: string }[];
-  readonly planSteps: { id: string; hash: string }[];
-  readonly readerPhases: { phase: string; kind: string; root: string }[];
-  readonly readRecordPublished: JobRecordPublicationReader;
-}
-
-export async function prepareBrowserRecordArchiveFixture(recordRoot: string): Promise<BrowserRecordArchiveFixture> {
-  await mkdir(recordRoot, { recursive: true });
-  const archivePath = new URL('./fixtures/create-pre-rig/2-rigging-answers.tar.gz', import.meta.url).pathname;
-  const sidecarPath = new URL('./fixtures/create-pre-rig/2-rigging-answers.json', import.meta.url).pathname;
-  const sidecar = JSON.parse(await readFile(sidecarPath, 'utf8')) as {
-    project_sha256: string;
-    files: { path: string; sha256: string }[];
-  };
-  const tarProc = Bun.spawnSync(['tar', '-xzf', archivePath, '-C', recordRoot]);
-  assert.equal(tarProc.exitCode, 0, tarProc.stderr.toString());
-
-  const projectBytes = await readFile(join(recordRoot, 'project.json'));
-  const projectSha = sha256(projectBytes);
-  assert.equal(projectSha, sidecar.project_sha256);
-  const projectDoc = JSON.parse(projectBytes.toString('utf8')) as {
-    inputs: { path: string; sha256: string }[];
-    plan: { steps: { id: string }[] };
-  };
-
-  const closureFiles = [
-    ...sidecar.files.filter(
-      f => !f.path.startsWith('derived/') && !f.path.startsWith('outputs/') && f.path !== 'project.json',
-    ),
-    { path: 'project.json', sha256: projectSha },
-  ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  assert.equal(
-    new Set(closureFiles.map(f => f.path)).size,
-    closureFiles.length,
-    'closureFiles inventory must be duplicate-free',
-  );
-
-  const planSteps = projectDoc.plan.steps.map((step, index) => ({
-    id: step.id,
-    hash: sha256(`synthetic-step-${index}-${step.id}`),
-  }));
-
-  // Explicit synthetic archive-backed reader double (distinct from official installed Create reader/consumer conformance).
-  const syntheticPartsIdentity: JobRecordPartsIdentity = {
-    name: '@rig-c/parts',
-    version: '2.35.0',
-    integrity: `sha256-${sha256('synthetic-archive-reader-double-parts')}`,
-  };
-
-  const readerPhases: { phase: string; kind: string; root: string }[] = [];
-  const readRecordPublished: JobRecordPublicationReader = (async (input: JobRecordReaderInput) => {
-    readerPhases.push({ phase: input.phase, kind: input.result.kind, root: input.root });
-    if (input.result.kind === 'option-set') {
-      const optionContext: JobOptionContext = {
-        label: 'Synthetic archive rigging interview · bones',
-        parts: input.phase === 'retained' ? (input.parts ?? syntheticPartsIdentity) : syntheticPartsIdentity,
-        inputs: projectDoc.inputs.map(({ path, sha256: h }) => ({ path, sha256: h })),
-        files: closureFiles,
-        plan: null,
-        subjects: [{ kind: 'interview-picks', questionId: 'bones', setId: 'chain-bones' }],
-      };
-      return optionContext;
-    }
-    const planContext: JobPlanContext = {
-      label: 'Synthetic archive rigging interview · plan',
-      parts: input.phase === 'retained' ? (input.parts ?? syntheticPartsIdentity) : syntheticPartsIdentity,
-      inputs: projectDoc.inputs.map(({ path, sha256: h }) => ({ path, sha256: h })),
-      files: closureFiles,
-      plan: { steps: planSteps },
-      subjects: [
-        { kind: 'checkpoint', checkpointId: 'seethrough' },
-        { kind: 'signoff', stage: 'rigging-interview' },
-        { kind: 'reopen', stage: 'plan-approved' },
-      ],
-    };
-    return planContext;
-  }) as JobRecordPublicationReader;
-
-  return {
-    projectSha,
-    closureFiles,
-    planSteps,
-    readerPhases,
-    readRecordPublished,
-  };
-}
-
-export async function runRecordBrowserPreflightSetupCheck(): Promise<void> {
-  const preflightScratch = await mkdtemp(join(realpathSync(tmpdir()), 'review-job-record-preflight-'));
-  const preflightRoot = join(preflightScratch, 'record-project');
-  const preflightState = join(preflightScratch, 'record-state');
-  const { projectSha, readRecordPublished } = await prepareBrowserRecordArchiveFixture(preflightRoot);
-  let host: Awaited<ReturnType<typeof startJobHost>> | undefined;
-  try {
-    host = await startJobHost({
-      root: preflightRoot,
-      stateDir: preflightState,
-      fingerprint: 'b'.repeat(64),
-      reviewer: { id: 'declared-record-owner', role: 'owner' },
-      publicationMode: 'record-and-package',
-      readRecordPublished,
-      recordReaderId: JOB_RECORD_READER_ID,
-    });
-    const token = host.session.hostCredentials().agent;
-    const call = async (body: Record<string, unknown>): Promise<JobApiResponseV3> => {
-      const res = await fetch(`${host!.origin}/jobs/${host!.session.jobId}/api`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          schema: JOB_API_V3_SCHEMA,
-          jobId: host!.session.jobId,
-          requestId: randomUUID(),
-          ...body,
-        }),
-      });
-      assert.equal(res.status, 200);
-      const json = (await res.json()) as JobApiResponseV3;
-      assert.equal(json.schema, JOB_API_V3_SCHEMA);
-      assert.equal(json.ok, true);
-      return json;
-    };
-    const pubOpt = await call({
-      verb: 'publish',
-      expectedGeneration: 0,
-      idempotencyKey: 'preflight-publish-option-set',
-      result: { kind: 'option-set', questionId: 'bones', setId: 'chain-bones' },
-      freeze: { kind: 'producer-held', holdId: 'preflight-hold-opt', record: { path: 'project.json', sha256: projectSha } },
-    });
-    if (pubOpt.verb !== 'publish' || !pubOpt.ok) throw new Error('Preflight option-set publish failed');
-    // #1230: the declared picks subject parses on publish, but a fresh picks ask refuses by name.
-    const picksRes = await fetch(`${host!.origin}/jobs/${host!.session.jobId}/api`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        schema: JOB_API_V3_SCHEMA,
-        jobId: host!.session.jobId,
-        requestId: randomUUID(),
-        verb: 'ask',
-        expectedGeneration: pubOpt.generation,
-        idempotencyKey: 'preflight-ask-option-set',
-        publicationId: pubOpt.value.publicationId,
-        subject: { kind: 'interview-picks', questionId: 'bones', setId: 'chain-bones' },
-      }),
-    });
-    assert.equal(picksRes.status, 400);
-    const askOpt = (await picksRes.json()) as JobApiResponseV3;
-    if (askOpt.ok) throw new Error('Preflight option-set picks ask unexpectedly succeeded');
-    assert.equal(askOpt.error.code, 'JOB_REQUEST_INVALID');
-    assert.equal(askOpt.error.message, 'Unknown job verb: ask');
-
-    const pubPlan = await call({
-      verb: 'publish',
-      expectedGeneration: pubOpt.generation,
-      idempotencyKey: 'preflight-publish-plan',
-      result: { kind: 'plan' },
-      freeze: { kind: 'producer-held', holdId: 'preflight-hold-plan', record: { path: 'project.json', sha256: projectSha } },
-    });
-    if (pubPlan.verb !== 'publish' || !pubPlan.ok) throw new Error('Preflight plan publish failed');
-    // #1229: the declared checkpoint subject parses on publish, while a fresh checkpoint ask refuses JOB_REQUEST_INVALID.
-    const cpRes = await fetch(`${host!.origin}/jobs/${host!.session.jobId}/api`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        schema: JOB_API_V3_SCHEMA,
-        jobId: host!.session.jobId,
-        requestId: randomUUID(),
-        verb: 'ask',
-        expectedGeneration: pubPlan.generation,
-        idempotencyKey: 'preflight-ask-checkpoint',
-        publicationId: pubPlan.value.publicationId,
-        subject: { kind: 'checkpoint', checkpointId: 'seethrough' },
-      }),
-    });
-    assert.equal(cpRes.status, 400);
-    const askCp = (await cpRes.json()) as JobApiResponseV3;
-    assert.equal(askCp.schema, JOB_API_V3_SCHEMA);
-    assert.equal(askCp.ok, false);
-    if (askCp.ok) throw new Error('Preflight checkpoint ask unexpectedly succeeded');
-    assert.equal(askCp.error.code, 'JOB_REQUEST_INVALID');
-    assert.equal(askCp.error.message, 'Unknown job verb: ask');
-    const signoffRes = await fetch(`${host!.origin}/jobs/${host!.session.jobId}/api`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        schema: JOB_API_V3_SCHEMA,
-        jobId: host!.session.jobId,
-        requestId: randomUUID(),
-        verb: 'ask',
-        expectedGeneration: pubPlan.generation,
-        idempotencyKey: 'preflight-ask-signoff',
-        publicationId: pubPlan.value.publicationId,
-        subject: { kind: 'signoff', stage: 'rigging-interview' },
-      }),
-    });
-    assert.equal(signoffRes.status, 400);
-    const askSignoff = (await signoffRes.json()) as JobApiResponseV3;
-    assert.equal(askSignoff.schema, JOB_API_V3_SCHEMA);
-    assert.equal(askSignoff.ok, false);
-    if (askSignoff.ok) throw new Error('Preflight signoff ask unexpectedly succeeded');
-    assert.equal(askSignoff.error.code, 'JOB_REQUEST_INVALID');
-    assert.equal(askSignoff.error.message, 'Unknown job verb: ask');
-    const reopenRes = await fetch(`${host!.origin}/jobs/${host!.session.jobId}/api`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        schema: JOB_API_V3_SCHEMA,
-        jobId: host!.session.jobId,
-        requestId: randomUUID(),
-        verb: 'ask',
-        expectedGeneration: pubPlan.generation,
-        idempotencyKey: 'preflight-ask-reopen',
-        publicationId: pubPlan.value.publicationId,
-        subject: { kind: 'reopen', stage: 'plan-approved' },
-      }),
-    });
-    assert.equal(reopenRes.status, 400);
-    const askReopen = (await reopenRes.json()) as JobApiResponseV3;
-    assert.equal(askReopen.schema, JOB_API_V3_SCHEMA);
-    assert.equal(askReopen.ok, false);
-    if (askReopen.ok) throw new Error('Preflight reopen ask unexpectedly succeeded');
-    assert.equal(askReopen.error.code, 'JOB_REQUEST_INVALID');
-    assert.equal(askReopen.error.message, 'Unknown job verb: ask');
-  } finally {
-    try {
-      host?.stop();
-    } finally {
-      await rm(preflightScratch, { recursive: true, force: true });
-    }
-  }
-}
+export { runRecordBrowserPreflightSetupCheck };
 
 async function runJobRecordBrowser(): Promise<void> {
 const argument = (key: string) => {
@@ -259,7 +41,6 @@ const argument = (key: string) => {
 const requestedLanguage = argument('--lang') ?? 'en';
 assert.ok(requestedLanguage === 'en' || requestedLanguage === 'ko');
 const language = requestedLanguage;
-const catalog = language === 'ko' ? koCatalog : enCatalog;
 const output = argument('--out') ?? `evidence/job-record-${language}`;
 await mkdir(output, { recursive: true });
 
@@ -450,189 +231,9 @@ try {
   await page.goto(ownerUrl.href);
   const documentSentinel = await page.evaluate<string>('globalThis.__jobRecordOwnerSentinel = crypto.randomUUID()');
 
-  // 1. Publish model-free option-set via job-api@3; fresh interview-picks ask refuses (#1230) while the page opens in comment mode
-  const pubOpt = await callRecordApi({
-    verb: 'publish',
-    expectedGeneration: 0,
-    idempotencyKey: 'browser-publish-option-set',
-    result: { kind: 'option-set', questionId: 'bones', setId: 'chain-bones' },
-    freeze: {
-      kind: 'producer-held',
-      holdId: 'hold-browser-option-set',
-      record: { path: 'project.json', sha256: projectSha },
-    },
+  const { optionCommentText, existingNote } = await checkRecordOptions({
+    page, wait, language, record, recordHost, callRecordApi, agentToken, projectSha, recordRoot, output,
   });
-  assert.ok(pubOpt.verb === 'publish' && pubOpt.ok);
-  const optionPublication = pubOpt.value as JobPublicationV3;
-  assert.equal(optionPublication.source.subject, 'option-set');
-
-  const askOptRes = await fetch(`${recordHost.origin}/jobs/${recordHost.session.jobId}/api`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${agentToken}` },
-    body: JSON.stringify({
-      schema: JOB_API_V3_SCHEMA,
-      jobId: recordHost.session.jobId,
-      requestId: randomUUID(),
-      verb: 'ask',
-      expectedGeneration: pubOpt.generation,
-      idempotencyKey: 'browser-ask-option-set',
-      publicationId: optionPublication.publicationId,
-      subject: { kind: 'interview-picks', questionId: 'bones', setId: 'chain-bones' },
-    }),
-  });
-  assert.equal(askOptRes.status, 400, '#1230: fresh interview-picks ask returns HTTP 400');
-  const askOpt = (await askOptRes.json()) as JobApiResponseV3;
-  assert.equal(askOpt.ok, false);
-  if (askOpt.ok) throw new Error('Expected interview-picks ask to be refused');
-  assert.equal(askOpt.error.code, 'JOB_REQUEST_INVALID');
-  assert.equal(askOpt.error.message, 'Unknown job verb: ask');
-
-  await wait(
-    `document.body.dataset.ready==='true' &&
-     document.getElementById('package-title')?.textContent===${JSON.stringify(optionPublication.label)} &&
-     !!document.querySelector('#workspace-communication:not([hidden]) #inspector-feedback:not([hidden])') &&
-     !document.getElementById('send-comments')?.hidden`,
-    'option-set displayed in comment mode on normal owner URL',
-  );
-
-  const optionDom = await page.evaluate<{
-    lang: string;
-    headerTitle: string;
-    selectedLang: string;
-    sourceBinding: Record<string, unknown>;
-    stageHidden: boolean;
-    rigCanvasCount: number;
-    formCount: number;
-    headline: string | null;
-  }>(`(async()=>{
-    const sourceBinding = await (await fetch(${JSON.stringify(`/jobs/${recordHost.session.jobId}/publications/${optionPublication.publicationId}/instances/${optionPublication.instanceKey}/api/review`)})).json().then(body=>body.recordSource);
-    const stage = document.getElementById('stage-layout');
-    return {
-      lang: document.documentElement.lang,
-      headerTitle: document.querySelector('#package-title').textContent,
-      selectedLang: document.querySelector('#settings-language').value,
-      sourceBinding,
-      stageHidden: !!stage && (stage.hidden || getComputedStyle(stage).display === 'none'),
-      rigCanvasCount: document.querySelectorAll('#rig-root canvas').length,
-      formCount: document.querySelectorAll('form[data-job-ask]').length,
-      headline: document.getElementById('workspace-ask-headline')?.textContent ?? null,
-    };
-  })()`);
-
-  assert.equal(optionDom.lang, language);
-  assert.equal(optionDom.selectedLang, language);
-  assert.equal(optionDom.headerTitle, optionPublication.label);
-  assert.deepEqual(optionDom.sourceBinding, optionPublication.source);
-  assert.equal(Object.hasOwn(optionDom.sourceBinding, 'package'), false);
-  assert.equal(Object.hasOwn(optionDom.sourceBinding, 'model'), false);
-  assert.equal(Object.hasOwn(optionDom.sourceBinding, 'selector'), false);
-  assert.equal(optionDom.rigCanvasCount, 0);
-  assert.equal(optionDom.formCount, 0, '#1230: option-set renders no ask form');
-  assert.equal(optionDom.headline, catalog["We're looking at the work together. Leave your thoughts as comments."]);
-
-  const optionInstanceBase = `/jobs/${recordHost.session.jobId}/publications/${optionPublication.publicationId}/instances/${optionPublication.instanceKey}`;
-  const optionRoutes = await page.evaluate<{
-    reviewStatus: number;
-    reviewBody: Record<string, unknown>;
-    interviewStatus: number;
-    interviewBody: { questions?: Array<{ set?: { id?: string; question?: string }; images?: {name:string;url:string}[] }> };
-  }>(`(async () => {
-    const [reviewRes, interviewRes] = await Promise.all([
-      fetch(${JSON.stringify(`${optionInstanceBase}/api/review`)}),
-      fetch(${JSON.stringify(`${optionInstanceBase}/api/interview`)}),
-    ]);
-    return {
-      reviewStatus: reviewRes.status,
-      reviewBody: await reviewRes.json(),
-      interviewStatus: interviewRes.status,
-      interviewBody: await interviewRes.json(),
-    };
-  })()`);
-  assert.equal(optionRoutes.reviewStatus, 200, 'fetched api/review payload for option-set publication');
-  assert.equal(Object.hasOwn(optionRoutes.reviewBody, 'manifest'), false);
-  assert.equal(Object.hasOwn(optionRoutes.reviewBody, 'reviewedSource'), false);
-  assert.deepEqual(optionRoutes.reviewBody.recordSource, optionPublication.source);
-  assert.equal(optionRoutes.interviewStatus, 200, 'fetched api/interview payload for option-set publication');
-  assert.ok(Array.isArray(optionRoutes.interviewBody.questions),'captured api/interview questions for option-set publication');
-  const optionQuestion = optionRoutes.interviewBody.questions.find(q => q.set?.id === 'chain-bones' && q.set?.question === 'bones');
-  assert.ok(optionQuestion,'captured the matching chain-bones question');
-  assert.ok(Array.isArray(optionQuestion.images),'captured the matching question image inventory');
-  const optionImages = optionQuestion.images;
-
-  const visiblePainting = `(()=>{const image=document.querySelector('#reference-content img');return image?.complete&&image.naturalWidth>0&&image.getBoundingClientRect().width>0?image.currentSrc:'';})()`;
-  const readOptionPicture = () => page!.evaluate<{painting:string;imageCount:number;imageModes:string[];emptyText:string;emptyVisible:boolean}>(`(()=>{
-    const empty=document.getElementById('rig-empty'),rect=empty.getBoundingClientRect();
-    return {painting:${visiblePainting},imageCount:document.querySelectorAll('#reference-content img').length,
-      imageModes:[...document.querySelectorAll('#view-menu [data-view^="interview-image-"]')].map(button=>button.dataset.view),
-      emptyText:empty.textContent,emptyVisible:rect.width>0&&rect.height>0&&getComputedStyle(empty).visibility==='visible'};
-  })()`);
-  const firstImage = optionImages[0];
-  const expectedPainting = firstImage ? new URL(optionInstanceBase+firstImage.url,recordHost.origin).href : '';
-  if (firstImage) await wait(`${visiblePainting}===${JSON.stringify(expectedPainting)}`,'first retained option-set image visible in main view');
-  const optionPictureBeforeSave = await readOptionPicture();
-  assert.deepEqual(optionPictureBeforeSave.imageModes,optionImages.map((_,index)=>`interview-image-${index}`));
-  assert.equal(optionPictureBeforeSave.painting,expectedPainting);
-  if (!firstImage) {
-    assert.equal(optionPictureBeforeSave.imageCount,0);
-    assert.equal(optionPictureBeforeSave.emptyText,catalog['This request has no picture.']);
-    assert.equal(optionPictureBeforeSave.emptyVisible,true);
-  }
-  const commentShell = await page.evaluate<{dialogOpen:boolean;dialogViewers:number;notes:number}>(`({
-    dialogOpen:!!document.querySelector('dialog[open]'),
-    dialogViewers:document.querySelectorAll('dialog :is(.viewport,.interview-view,.interview-viewport,#reference-content,#rig-viewport,#view-menu)').length,
-    notes:document.querySelectorAll('input[name="note"],textarea[name="note"],.interview-note').length,
-  })`);
-  assert.deepEqual(commentShell,{dialogOpen:false,dialogViewers:0,notes:0});
-
-  // Owner ruling 2026-11-26: historical answers and notes stay readable to agents and the CLI; Review shows no interview answers.
-  const sourceProject=JSON.parse(await readFile(join(recordRoot,'project.json'),'utf8'));
-  const existingNote=sourceProject.interview.waypoints.find((row:{id:string})=>row.id==='bones')?.guide?.choice?.note??'';
-  const projectRead=readProject(recordRoot);
-  assert.equal((projectRead.questions.find(q=>q.set.question==='bones')?.answer?.choice as {note?:string}|undefined)?.note??'',existingNote);
-
-  const optionCommentText = `Option-set comment · ${language}`;
-  await click(page, '[data-comment-general]');
-  await wait(`!!document.querySelector('.stage-comment-composer input')`, 'option-set general composer');
-  await page.evaluate(`(() => {
-    const f = document.querySelector('.stage-comment-composer');
-    f.querySelector('input').value = ${JSON.stringify(optionCommentText)};
-    f.requestSubmit();
-  })()`);
-  await wait(`!document.querySelector('.stage-comment-composer') && !document.getElementById('send-comments').disabled`, 'option-set comment saved');
-  await click(page, '#send-comments');
-  const optionCommentsStatus = await expectRecordActSubmitted(page, wait, language, 'option-set comments submitted');
-  const optionPictureAfterSave = await readOptionPicture();
-  assert.deepEqual(optionPictureAfterSave,optionPictureBeforeSave,'the shared main view keeps the retained picture or blank fallback after save');
-
-  // Seed one pre-refusal historical interview-picks act@6 so consumer fetch-act exercises act@10, historical act@6 and act@4 together.
-  const historicalDisplayed = recordHost.session.ackDisplayed({
-    publicationId: optionPublication.publicationId,
-    pageId: 'historical-picks-page',
-    sourceHash: optionPublication.source.sourceHash,
-  });
-  seedHistoricalPicksAct(recordHost.session, {
-    publicationId: optionPublication.publicationId,
-    pageId: 'historical-picks-page',
-    displayedNonce: historicalDisplayed.displayedNonce,
-    expectedGeneration: recordHost.session.status().generation,
-    submissionId: 'historical-picks-sub',
-    questionId: 'bones',
-    setId: 'chain-bones',
-    optionSetSha256: optionPublication.source.optionSet!.sha256,
-    value: {
-      questionId: 'bones',
-      selections: [
-        { itemId: 'chains', optionId: 'keep', otherText: null },
-        { itemId: 'placement', optionId: 'keep', otherText: null },
-        { itemId: 'length', optionId: 'keep', otherText: null },
-      ],
-      note: existingNote,
-      comments: [],
-    },
-  });
-
-  await writeFile(join(output, `record-option-set-${language}.png`), await page.screenshot());
-  await record('option-set-submitted', { optionDom, optionRoutes, optionCommentsStatus, commentShell, optionPictureBeforeSave, optionPictureAfterSave });
 
   // 2. Publish model-free plan via job-api@3 (still carrying signoff + reopen subjects) and ask checkpoint on the same standing owner window
   const pubPlan = await callRecordApi({
@@ -948,82 +549,7 @@ try {
     readerId: 'synthetic-pkg-reader/1',
   });
 
-  const pkgAgent = pkgHost.session.hostCredentials().agent;
-  const recordSha = sha256(await readFile(join(pkgFixture.root, 'record.json')));
-  const pkgPubRes = await fetch(`${pkgHost.origin}/jobs/${pkgHost.session.jobId}/api`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pkgAgent}` },
-    body: JSON.stringify({
-      schema: JOB_API_SCHEMA,
-      jobId: pkgHost.session.jobId,
-      requestId: randomUUID(),
-      verb: 'publish',
-      expectedGeneration: 0,
-      idempotencyKey: 'pkg-publish-1',
-      result: { path: 'out', selector: { kind: 'rig', version: 1 } },
-      freeze: { kind: 'producer-held', holdId: 'pkg-hold-1', record: { path: 'record.json', sha256: recordSha } },
-    }),
-  });
-  assert.equal(pkgPubRes.status, 200);
-  const pkgPubBody = await pkgPubRes.json();
-  assert.equal(pkgPubBody.schema, JOB_API_SCHEMA);
-  assert.equal(pkgPubBody.ok, true);
-
-  const pkgOwnerUrl = new URL(pkgHost.ownerUrl);
-  pkgOwnerUrl.searchParams.set('lang', language);
-  await page.goto(pkgOwnerUrl.href);
-  await wait(
-    `document.getElementById('package-title')?.textContent===${JSON.stringify(pkgPubBody.value.label)}&&!!document.querySelector('#rig-root canvas')`,
-    'package normal entry rendered with canvas',
-  );
-
-  const pkgDom = await page.evaluate<{
-    headerTitle: string;
-    visibleModelHash: string|null;
-    hasPackageField: boolean;
-    hasModelField: boolean;
-    canvasCount: number;
-  }>(`(async()=>{
-    const source=await (await fetch(${JSON.stringify(`/jobs/${pkgHost.session.jobId}/publications/${pkgPubBody.value.publicationId}/instances/${pkgPubBody.value.instanceKey}/api/review`)})).json();
-    const visible=JSON.parse(document.getElementById('provenance-full').textContent);
-    return {
-      headerTitle: document.querySelector('#package-title').textContent,
-      hasPackageField:source.manifest?.id===${JSON.stringify(pkgPubBody.value.source.package.id)},
-      hasModelField:source.reviewedSource?.rig?.sha256===${JSON.stringify(pkgPubBody.value.source.model.sha256)},
-      visibleModelHash:visible.reviewedSource?.rig?.sha256??null,
-      canvasCount: document.querySelectorAll('#rig-root canvas').length,
-    };
-  })()`);
-  assert.equal(pkgDom.headerTitle, pkgPubBody.value.label);
-  assert.equal(pkgDom.hasPackageField, true);
-  assert.equal(pkgDom.hasModelField, true);
-  assert.equal(pkgDom.visibleModelHash,pkgPubBody.value.source.model.sha256);
-  assert.ok(pkgDom.canvasCount >= 1);
-
-  // #796 / 368ffec shared-screen refusal: no model/reference/pending dialog names JOB_MODEL_MISSING (web/job-rig-screen.ts:54).
-  const emptyPkgRes = await fetch(`${pkgHost.origin}/jobs/${pkgHost.session.jobId}/api`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pkgAgent}` },
-    body: JSON.stringify({
-      schema: JOB_API_SCHEMA,
-      jobId: pkgHost.session.jobId,
-      requestId: randomUUID(),
-      verb: 'publish',
-      expectedGeneration: 1,
-      idempotencyKey: 'pkg-publish-empty',
-      result: { path: 'out-empty', selector: { kind: 'rig', version: 1 } },
-      freeze: { kind: 'producer-held', holdId: 'pkg-hold-empty', record: { path: 'record.json', sha256: recordSha } },
-    }),
-  });
-  assert.equal(emptyPkgRes.status, 200);
-  await wait(
-    `document.querySelector('#workspace-act-row #review-message')?.title.includes('JOB_MODEL_MISSING') ||
-      document.querySelector('#workspace-act-row #review-message')?.textContent?.includes('JOB_MODEL_MISSING')`,
-    'model-less package publication names JOB_MODEL_MISSING',
-  );
-
-  assert.equal(browserExceptions.length, 0, `unexpected browser exceptions: ${JSON.stringify(browserExceptions)}`);
-  await record('package-regression-verified', { pkgDom, actSchema: JOB_ACT_SCHEMA });
+  await checkPackageEntry({ page, wait, language, record, pkgHost, pkgFixture, browserExceptions });
 } catch (error) {
   try {
     await captureFailure(error);
