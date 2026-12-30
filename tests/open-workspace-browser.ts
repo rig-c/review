@@ -1,6 +1,6 @@
 /** #511 ordinary Nova sample. Only synthetic strip-probe copies and normal source CLI launch. */
 import assert from 'node:assert/strict';
-import {createHash, createHmac} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {PNG} from 'pngjs';
 import {enCatalog} from '../web/catalog-en.ts';
 import {koCatalog} from '../web/catalog-ko.ts';
@@ -11,8 +11,8 @@ import {launchCdpSession, type InputCdpSession} from './parts-explorer-browser.t
 import {jobInputHashes} from './helpers/job-api-fixture.ts';
 import {focusCompareSide, PROBE_MP4_BASE64} from './compare-mode-browser.ts';
 import {parseWorkspaceRecord, readPrivate} from '../src/open-workspace-state.ts';
-import {WORKSPACE_TARGET_DOMAIN} from '../src/open-workspace-contract.ts';
-import type {ControlInspection, ControlReceipt} from '../src/control.ts';
+import {workspaceControl} from './helpers/workspace-control.ts';
+import {ownerTargetFunction,type OwnerProbe} from './helpers/workspace-owner-probes.ts';
 import {entryHtml} from '../src/build.ts';
 import type {CompareBinding, CompareResponse} from '../src/compare.ts';
 
@@ -110,72 +110,6 @@ async function wait(check: string | (() => Promise<unknown>), name: string) {
   }
 }
 
-// Fixed owner-test operations; CDP passes all variable inputs by value, never as source.
-const ownerTargetFunction = `async function (tabs,index,probe,first,second,third) {
-  if (document.querySelectorAll(tabs)[index]?.getAttribute('aria-selected')!=='true') return;
-  switch (probe) {
-    case 'rigReady': {
-      const animation=document.querySelector('#animation-select'), canvas=document.querySelector('#rig-root canvas');
-      return !!animation && animation.value===first && document.documentElement.lang===second &&
-        !!canvas && canvas.width>0 && canvas.height>0 && document.querySelector('#player-state')?.textContent===third;
-    }
-    case 'commentArmed':
-      return document.querySelector('#rig-viewport').classList.contains('stage-comment-mode') &&
-        document.querySelector('#workspace-communication').getClientRects().length>0;
-    case 'commentComposer': return !!document.querySelector('.stage-comment-composer input');
-    case 'commentSaved':
-      return !document.querySelector('.stage-comment-composer') &&
-        [...document.querySelectorAll('.stage-comment-summary')].some(node=>node.textContent.includes('Synthetic saved comment'));
-    case 'rigPlaying': return document.querySelector('#play').getAttribute('aria-label')===first;
-    case 'pairReady': {
-      if(document.documentElement.lang!==first)return false;
-      try{
-        const video=document.querySelector('#reference-video'),trace=JSON.parse(document.querySelector('#trace').textContent);
-        return video.readyState>=2 && video.videoWidth>0 && video.videoHeight>0 && !video.seeking &&
-          trace.presentation.status==='drawn' && !!trace.presentation.lastDrawn &&
-          ['a','b'].every(side=>trace.renderers[side].phase==='drawn' &&
-            !!document.querySelector('#'+side+'-root canvas'));
-      }catch{return false;}
-    }
-    case 'pairMode':
-      if (!(document.querySelector('#stage-layout').dataset.workspaceMode===second &&
-        document.querySelector('header .mode-switch [data-mode="'+first+'"]').getAttribute('aria-pressed')==='true' &&
-        document.querySelector('#app > header .mode-switch [data-mode="'+first+'"]:enabled')?.getAttribute('aria-pressed')==='true')) return false;
-      if (third===undefined) return true;
-      // Animate checks the mode and the retained side in the same guarded call.
-      return pairSideIs(third);
-    case 'pairSide': return pairSideIs(first);
-    case 'buildBLabel': {
-      const trace=JSON.parse(document.querySelector('#trace').textContent);
-      const seconds=trace.presentation?.inspection?.b;
-      const frame=trace.reviewFrames?.b ?? trace.rawFloorFrames?.b ?? '—';
-      return {
-        actual:document.querySelector('#b-label').innerText,
-        expected:Number.isFinite(seconds) ? first+' · F'+frame+' · '+seconds.toFixed(3)+' s' : null,
-      };
-    }
-    case 'pairPlaying': return !document.querySelector('#reference-video').paused;
-    case 'rigMetadata': {
-      const response=await fetch(first);
-      if(!response.ok)throw Error('Bound rig metadata HTTP '+response.status);
-      const source=await response.json();
-      return {animation:document.querySelector('#animation-select').value,renderer:document.querySelector('#renderer-state').textContent,
-        canvasCount:document.querySelectorAll('#rig-root canvas').length,sourceHash:source.sourceHash,rigHash:source.reviewedSource.rig.sha256};
-    }
-    case 'pairMetadata': {
-      const response=await fetch(first);
-      if(!response.ok)throw Error('Bound Compare metadata HTTP '+response.status);
-      return response.json();
-    }
-  }
-  function pairSideIs(side) {
-    return document.querySelector('#stage-layout').dataset.editSide===side &&
-      window.rigReviewEditor.pickedSide()===side &&
-      ['reference','a','b'].every(target=>document.querySelector('#'+target+'-pane').getClientRects().length>0);
-  }
-}`;
-type OwnerProbe = 'rigReady' | 'commentArmed' | 'commentComposer' | 'commentSaved' | 'rigPlaying' |
-  'pairReady' | 'pairMode' | 'pairSide' | 'buildBLabel' | 'pairPlaying' | 'rigMetadata' | 'pairMetadata';
 async function ownerProbe<T>(index: number, probe: OwnerProbe, ...values: string[]): Promise<T | undefined> {
   const executionContextId = defaultContexts.get(mainFrameId);
   assert.ok(cdp.send && executionContextId !== undefined, 'CDP main-world context is available');
@@ -339,93 +273,6 @@ async function capturePaint(index: number, canvasSelector = '#rig-root canvas', 
 // Removed embedded atlas oracle: #735 lines 8-11 / #741 replaces stage navigation.
 // Existing main-viewport capturePaint assertions above retain actual source-rendered pixels.
 
-type ControlPage = {pageId: string; revision: number; inspection: ControlInspection};
-function controlArgs(index: number) {
-  return ['control', inputs[index]!, '--animation', 'synthetic-animation-' + (index + 1)];
-}
-async function control(index: number) {
-  const result = await cli(controlArgs(index));
-  const state = JSON.parse(result.stdout) as {sourceHash: string; instanceKey: string; pages: ControlPage[]};
-  assert.ok(state.pages.every(page => !Object.hasOwn(page,'pageToken')), 'CLI exposes only public page identity');
-  return state;
-}
-async function controlPage(index: number) {
-  const deadline = Date.now()+6000;
-  do {
-    const state = await control(index);
-    if (state.pages.length===1 && state.pages[0]!.inspection.ready) return state.pages[0]!;
-    await Bun.sleep(100);
-  } while(Date.now()<deadline);
-  throw new Error('Ready control page missing for target ' + index);
-}
-async function retainedControlRoundTrip() {
-  await choose(0);
-  const a = await controlPage(0);
-  assert.equal(a.inspection.playing,false,'ordinary-switch fixture begins paused');
-  await choose(1);
-  const b = await controlPage(1);
-  assert.equal(b.inspection.playing,false,'hidden-command control begins with B paused');
-  await choose(0);
-  const returned = await controlPage(0);
-  assert.deepEqual(returned, a, 'ordinary A → B → A preserves the complete paused page and revision');
-  await choose(1);
-  assert.ok(await page!.evaluate(selectedAt(1)));
-  assert.ok(a.inspection.capabilities.layers.bones, 'fixture exposes a safe independent layer');
-  const layers = {...a.inspection.layers, bones:!a.inspection.layers.bones};
-  // CLI returns an applied receipt only after the existing dispatch and page ack, including inactive polls.
-  const command = await cli([...controlArgs(0),'--page',a.pageId,'--expected-revision',String(a.revision),
-    '--request-id','hidden-owner-layers','--command',JSON.stringify({type:'layers',...layers})]);
-  const receipt = JSON.parse(command.stdout) as ControlReceipt;
-  assert.equal(receipt.status,'applied');
-  assert.equal(receipt.error,undefined);
-  assert.equal(receipt.pageId,a.pageId);
-  assert.equal(receipt.revision,a.revision+1);
-  assert.deepEqual(receipt.inspection?.layers,layers);
-  assert.ok(await page!.evaluate(selectedAt(1)));
-  assert.deepEqual(await controlPage(1),b,'A command leaves shown B inspection and revision unchanged');
-  await choose(0);
-  const after = await controlPage(0);
-  assert.equal(after.pageId,a.pageId);
-  assert.equal(after.revision,a.revision+1);
-  assert.deepEqual(after.inspection.layers,layers);
-  assert.equal(await inside(0,`document.querySelector('#layer-bones').checked`),layers.bones);
-  await record('inactive-control-receipt',{pageId:a.pageId,bPageId:b.pageId,bUnchanged:true,
-    ordinaryRevision:a.revision,afterRevision:after.revision,status:receipt.status,layers});
-}
-async function independentDirectControl() {
-  const {entry,url} = await targetInfo(0);
-  const owner = new URL(ownerURL);
-  const grant = createHmac('sha256',owner.hash.slice(5))
-    .update(WORKSPACE_TARGET_DOMAIN+'\0'+owner.searchParams.get('workspace')+'\0'+entry.key).digest('hex');
-  url.hash = 'cap='+grant;
-  url.searchParams.set('lang',language);
-  const ownerPage = await controlPage(0);
-  const direct = await launchCdpSession(join(root,'direct-target-browser'),{sendDeadlineMs:12000});
-  let independentId: string | undefined;
-  try {
-    await direct.setViewport(1100,900);
-    await direct.goto(url.href,language);
-    const deadline=Date.now()+8000;
-    do {
-      const state=await control(0);
-      if (state.pages.length===2) {
-        independentId=state.pages.find(candidate=>candidate.pageId!==ownerPage.pageId&&candidate.inspection.ready)?.pageId;
-        if(independentId)break;
-      }
-      await Bun.sleep(100);
-    } while(Date.now()<deadline);
-    assert.ok(independentId,'the direct target has its own public control page identity');
-    assert.notEqual(independentId,ownerPage.pageId);
-    assert.ok(await direct.evaluate(`document.querySelector('#rig-root canvas')?.width>0 && !document.querySelector('.owner-tabs') && !location.hash`));
-    assert.ok(await page!.evaluate(selectedAt(0)));
-    await direct.goto('about:blank');
-  } finally {await direct.close();}
-  const after = await controlPage(0);
-  assert.equal(after.pageId,ownerPage.pageId,'direct close leaves the owner control page available');
-  assert.equal(after.revision,ownerPage.revision);
-  await record('independent-direct-control',{directPageId:independentId,ownerPageId:ownerPage.pageId,ownerRevision:after.revision});
-}
-
 async function stopOwner() {
   const value = await readPrivate(join(stateDir, 'owner-workspace/host.json'));
   if (!value) return;
@@ -557,6 +404,9 @@ try {
   })()`);
   assert.deepEqual(chrome, {duplicateIds:[],tabGroups:1,headers:1});
   await record('owner-tab-chrome', chrome);
+  const {control,retainedControlRoundTrip,independentDirectControl}=workspaceControl({
+    inputs,cli,choose,page,selectedAt,inside,record,targetInfo,ownerURL,language,root
+  });
   await retainedControlRoundTrip();
   await independentDirectControl();
   for (const locale of [language === 'en' ? 'ko' : 'en', language]) {
