@@ -171,7 +171,7 @@ export class AnimationInspectionPanel {
    draftDocument:()=>this.draftDocument(),
    readDraftTrackKeys:index=>this.readDraftTrackKeys(index),
    autoSyncPoseModeFromProperty:property=>this.autoSyncPoseModeFromProperty(property),
-   renderChannels:()=>this.curves.renderChannels(),
+   renderChannels:()=>this.renderChannels(),
   };
   this.dock=new AnimationDock(this,view,ANIMATION_APPLY_ISOLATION_NOTE);
   this.keys=new AnimationKeyInspector(this,view);
@@ -214,7 +214,7 @@ export class AnimationInspectionPanel {
    this.disposers.push(()=>ro.disconnect());
   }
   this.show('timeline');
-  this.dock.renderEditorBar(this.appliedOps);
+  this.renderEditorBar();
  }
 
  stagePoseMode():'rotate'|'translate'{
@@ -358,7 +358,7 @@ export class AnimationInspectionPanel {
   this.selectedKeys=[];
   this.syncEffectiveInspection(false);
   this.dock.renderGateBanner();
-  this.dock.renderEditorBar(this.appliedOps);
+  this.renderEditorBar();
   this.renderSelection();
  }
 
@@ -417,7 +417,7 @@ export class AnimationInspectionPanel {
   }
   this.syncEffectiveInspection(true);
   this.dock.renderGateBanner();
-  this.dock.renderEditorBar(this.appliedOps);
+  this.renderEditorBar();
   this.renderSelection();
  }
 
@@ -442,7 +442,7 @@ export class AnimationInspectionPanel {
   }
   this.syncEffectiveInspection(false);
   this.dock.renderGateBanner();
-  this.dock.renderEditorBar(this.appliedOps);
+  this.renderEditorBar();
   this.renderSelection();
  }
 
@@ -478,7 +478,7 @@ export class AnimationInspectionPanel {
   }
   if(this.selection.value()&&!this.has(this.selection.value()))this.selection.select(null);
   this.dock.renderGateBanner();
-  this.dock.renderEditorBar(this.appliedOps);
+  this.renderEditorBar();
   this.renderTree();
   this.renderSelection();
  }
@@ -625,17 +625,17 @@ export class AnimationInspectionPanel {
  busy(isBusy:boolean){
   this.isBusy=isBusy;
   this.options.host.setAttribute('aria-busy',String(isBusy));
-  this.dock.renderEditorBar(this.appliedOps);
-  this.keys.sync();
+  this.renderEditorBar();
+  this.syncKeyInspectorInPlace();
   this.curves.renderCurve();
  }
 
  markApplied(ops:readonly AnimationSourceOp[],statusText:string,isError=false){
   this.appliedOps=ops.map(o=>structuredClone(o));
   this.syncEffectiveInspection(true);
-  this.dock.renderEditorBar(this.appliedOps);
+  this.renderEditorBar();
   this.timeline.renderTimeline();
-  this.curves.renderChannels();
+  this.renderChannels();
   this.setEditorStatus(statusText,isError);
  }
 
@@ -649,9 +649,9 @@ export class AnimationInspectionPanel {
   if(JSON.stringify(this.appliedOps)!==JSON.stringify(nextApplied)){
    this.appliedOps=nextApplied;
    this.syncEffectiveInspection(true);
-   this.dock.renderEditorBar(this.appliedOps);
+   this.renderEditorBar();
    this.timeline.renderTimeline();
-   this.curves.renderChannels();
+   this.renderChannels();
   }
   const curStatus=sourceTextContent(this.dock.editorStatus).trim();
   if(applied){
@@ -672,7 +672,7 @@ export class AnimationInspectionPanel {
    }
   }
   this.syncEffectiveInspection(true);
-  this.dock.renderEditorBar(this.appliedOps);
+  this.renderEditorBar();
   this.renderSelection();
  }
 
@@ -686,14 +686,14 @@ export class AnimationInspectionPanel {
    this.options.pause?.();
    this.builder!.apply(op);
    this.syncEffectiveInspection(true);
-   this.dock.renderEditorBar(this.appliedOps);
+   this.renderEditorBar();
    if(opts.skipTimelineDomRebuild){
-    this.timeline.syncTimelineKeysInPlace();
-    this.keys.sync();
+    this.syncTimelineKeysInPlace();
+    this.syncKeyInspectorInPlace();
    }else{
     this.timeline.renderTimeline();
    }
-   this.curves.renderChannels();
+   this.renderChannels();
    this.setEditorStatus(`Applied ${op.op} on ${op.animation} track ${op.track} (${this.builder!.ops.length} pending op(s), preview active).`,false);
    return {ok:true,ops:this.builder!.ops};
   }catch(e){
@@ -779,8 +779,8 @@ export class AnimationInspectionPanel {
     this.selectedKey=sel;
     this.selectedKeys=[sel];
     this.autoSyncPoseModeFromProperty(cls.property);
-    this.timeline.syncTimelineKeysInPlace();
-    this.keys.sync();
+    this.syncTimelineKeysInPlace();
+    this.syncKeyInspectorInPlace();
    }
   }
   return res;
@@ -798,8 +798,8 @@ export class AnimationInspectionPanel {
      this.selectedKey={...this.selectedKey,keyIndex:Math.min(keyIndex,rawKeys.length-1)};
      this.selectedKeys=[this.selectedKey];
     }
-    this.timeline.syncTimelineKeysInPlace();
-    this.keys.sync();
+    this.syncTimelineKeysInPlace();
+    this.syncKeyInspectorInPlace();
    }
   }
   return res;
@@ -826,9 +826,9 @@ export class AnimationInspectionPanel {
    this.selectedKey=null;
    this.selectedKeys=[];
    this.syncEffectiveInspection(true);
-   this.dock.renderEditorBar(this.appliedOps);
+   this.renderEditorBar();
    this.timeline.renderTimeline();
-   this.curves.renderChannels();
+   this.renderChannels();
    this.setEditorStatus(`Deleted ${targets.length} selected key(s) (${this.builder!.ops.length} pending op(s)).`,false);
    return {ok:true,ops:this.builder!.ops};
   }catch(e){
@@ -848,10 +848,10 @@ export class AnimationInspectionPanel {
    this.options.pause?.();
    this.builder!.moveSelection(this.animation,selections,deltaTime);
    this.syncEffectiveInspection(true);
-   this.dock.renderEditorBar(this.appliedOps);
-   this.timeline.syncTimelineKeysInPlace();
-   this.keys.sync();
-   this.curves.renderChannels();
+   this.renderEditorBar();
+   this.syncTimelineKeysInPlace();
+   this.syncKeyInspectorInPlace();
+   this.renderChannels();
    this.setEditorStatus(`Moved ${selections.length} selected key(s) by ${formatSeconds(deltaTime)} s (${this.builder!.ops.length} pending op(s)).`,false);
    return {ok:true,ops:this.builder!.ops};
   }catch(e){
@@ -866,9 +866,9 @@ export class AnimationInspectionPanel {
   const undone=this.builder.undo();
   if(!undone)return false;
   this.syncEffectiveInspection(true);
-  this.dock.renderEditorBar(this.appliedOps);
+  this.renderEditorBar();
   this.timeline.renderTimeline();
-  this.curves.renderChannels();
+  this.renderChannels();
   this.setEditorStatus(`Undid last pending op (${this.builder.ops.length} pending op(s) remaining).`,false);
   return true;
  }
@@ -880,9 +880,9 @@ export class AnimationInspectionPanel {
    try{this.builder.apply(op);}catch{break;}
   }
   this.syncEffectiveInspection(true);
-  this.dock.renderEditorBar(this.appliedOps);
+  this.renderEditorBar();
   this.timeline.renderTimeline();
-  this.curves.renderChannels();
+  this.renderChannels();
   this.setEditorStatus('Discarded unapplied animation edits.',false);
  }
 
@@ -894,9 +894,9 @@ export class AnimationInspectionPanel {
   this.selectedKey=null;
   this.selectedKeys=[];
   this.syncEffectiveInspection(true);
-  this.dock.renderEditorBar(this.appliedOps);
+  this.renderEditorBar();
   this.timeline.renderTimeline();
-  this.curves.renderChannels();
+  this.renderChannels();
   this.setEditorStatus('Reset: no pending animation ops.',false);
  }
 
@@ -949,8 +949,8 @@ export class AnimationInspectionPanel {
    this.selectedKey=entry;
    this.autoSyncPoseModeFromProperty(cls.property);
   }
-  this.timeline.syncTimelineKeysInPlace();
-  this.keys.sync();
+  this.syncTimelineKeysInPlace();
+  this.syncKeyInspectorInPlace();
   this.setEditorStatus(`Selected ${this.selectedKeys.length} key(s) across ${new Set(this.selectedKeys.map(s=>s.trackIndex)).size} track(s).`,false);
   return true;
  }
@@ -986,8 +986,8 @@ export class AnimationInspectionPanel {
    const lastCls=clss[this.selectedKey.trackIndex];
    this.autoSyncPoseModeFromProperty(lastCls?.property);
   }
-  this.timeline.syncTimelineKeysInPlace();
-  this.keys.sync();
+  this.syncTimelineKeysInPlace();
+  this.syncKeyInspectorInPlace();
   if(skippedReadonly.size>0){
    this.setEditorStatus(
     `Selected ${next.length} editable key(s); skipped read-only track(s): ${[...skippedReadonly].join(', ')} (ANIMATION_TRACK_READ_ONLY).`,
@@ -1014,13 +1014,13 @@ export class AnimationInspectionPanel {
   if(inspTrack){
    this.track=inspTrack;
    this.channel=0;
-   this.curves.renderChannels();
+   this.renderChannels();
   }
   if(k.t>=0&&k.t<=this.runtimeDuration){
    this.options.seek(k.t);
   }
-  this.timeline.syncTimelineKeysInPlace();
-  this.keys.sync();
+  this.syncTimelineKeysInPlace();
+  this.syncKeyInspectorInPlace();
   return true;
  }
 
@@ -1058,10 +1058,16 @@ export class AnimationInspectionPanel {
  value(){return this.selection.value();}
  show(view:string){this.dock.show(view);}
 
+ // Editing commands request a refresh without depending on individual view controllers.
+ private renderEditorBar(){this.dock.renderEditorBar(this.appliedOps);}
+ private syncTimelineKeysInPlace(){this.timeline.syncTimelineKeysInPlace();}
+ private syncKeyInspectorInPlace(){this.keys.sync();}
+ private renderChannels(){this.curves.renderChannels();}
+
  private renderSelection(){
   const selected=this.selection.value();this.options.host.dataset.selectedKind=selected?.kind??'';this.options.host.dataset.selectedName=selected?.name??'';
   for(const b of this.options.host.querySelectorAll<HTMLButtonElement>('[data-tree-kind]'))b.setAttribute('aria-pressed',String(b.dataset.treeKind===selected?.kind&&b.dataset.treeName===selected?.name));
-  this.timeline.renderTimeline();this.curves.renderChannels();this.redraw();
+  this.timeline.renderTimeline();this.renderChannels();this.redraw();
  }
 
  private renderTree(){
@@ -1267,14 +1273,14 @@ export class AnimationInspectionPanel {
     }
    });
    this.syncEffectiveInspection(true);
-   this.dock.renderEditorBar(this.appliedOps);
+   this.renderEditorBar();
    if(keyCountChanged){
     this.timeline.renderTimeline();
    }else{
-    this.timeline.syncTimelineKeysInPlace();
-    this.keys.sync();
+    this.syncTimelineKeysInPlace();
+    this.syncKeyInspectorInPlace();
    }
-   this.curves.renderChannels();
+   this.renderChannels();
    this.setEditorStatus(
     `Posed bone "${boneName}" (${mode}) at ${formatSeconds(playheadTime)} s (${this.builder.ops.length} pending op(s), preview active).`,
     false,
