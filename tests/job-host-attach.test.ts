@@ -1257,7 +1257,7 @@ test('CP1 request and response envelopes accept exactly 65536 bytes and refuse 6
   expect(refused.status).toBe(413); expect(await refused.json()).toMatchObject({error: {code: 'JOB_BODY_LIMIT'}});
   for (const extra of [0, 1]) {
     const payload = JSON.stringify({ok: true, attachment: expected, pid: process.pid}).padEnd(65536 + extra, ' ');
-    globalThis.fetch = (async () => new Response(payload)) as unknown as typeof fetch;
+    globalThis.fetch = (async () => new Response(payload, {headers: {'Content-Type': 'application/json'}})) as unknown as typeof fetch;
     if (!extra) {const attached = await startJobHost({...options, reuseOnly: {expected}}); hosts.push(attached); expect(attached.attachment).toEqual(expected);}
     else await expect(startJobHost({...options, reuseOnly: {expected}})).rejects.toMatchObject({code: 'JOB_HOST_ATTACH_REFUSED', reason: 'probe', phase: 'probe'});
   }

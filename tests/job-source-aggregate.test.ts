@@ -1,16 +1,14 @@
 import {expect, test} from 'bun:test';
-import {createHash} from 'node:crypto';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {aggregateDigest} from './helpers/job-aggregate-probe.ts';
+import {mkdir, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const childPath = fileURLToPath(new URL('./helpers/job-source-aggregate-child.ts', import.meta.url));
-const sourcePath = fileURLToPath(new URL('../src/job-source.ts', import.meta.url));
-const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 for (const mode of ['referenced', 'retained']) {
   test(`aggregate cap ${mode} control catches the bypass mutant and preserves guarded head`, async () => {
-    const original = hash(await readFile(sourcePath));
+    const original = aggregateDigest();
     for (const variant of ['bypass', 'guarded']) {
       const child = Bun.spawn([process.execPath, childPath, mode, variant], {stdout: 'pipe', stderr: 'pipe'});
       const [stdout, stderr, exit] = await Promise.all([
@@ -24,13 +22,13 @@ for (const mode of ['referenced', 'retained']) {
         await writeFile(name + '.stderr', stderr);
         await writeFile(name + '.exit', String(exit) + '\n');
       }
-      expect(hash(await readFile(sourcePath))).toBe(original);
+      expect(aggregateDigest()).toBe(original);
       const lines = stdout.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
       expect(lines[0]).toMatchObject({stage: 'target-loaded', mode, variant, originalSha256: original,
         loweredLimit: 128 * 1024});
       const result = lines.find(line => line.stage === 'result');
       expect(result).toBeDefined();
-      expect(result.loads).toBe(1);
+      expect(result.loads).toBe(4);
       expect(result.retainedBytes).toBeGreaterThan(128 * 1024);
       if (mode === 'referenced') expect(result.referencedBytes).toBeGreaterThan(128 * 1024);
       else expect(result.referencedBytes).toBeLessThan(128 * 1024);

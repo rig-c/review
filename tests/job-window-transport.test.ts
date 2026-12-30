@@ -50,8 +50,16 @@ test('C4 job browser runtime graph excludes the server manifest and Node imports
     // The job graph reaches the viewport only through the shared composition below.
     expect(graph.files.has(new URL('../web/parts-viewport-provider.ts', import.meta.url).href)).toBe(false);
     expect(graph.files.has(new URL('../web/parts.ts', import.meta.url).href)).toBe(false);
-    const contractSource = await Bun.file(new URL('../src/job-contract.ts', import.meta.url)).text();
-    expect(transpiler.scan(transpiler.transformSync(contractSource)).imports).toEqual([]);
+    // Only contract re-exports may load at runtime. Each target must still be dependency-free.
+    const contract = new URL('../src/job-contract.ts', import.meta.url);
+    const contractSource = await Bun.file(contract).text();
+    const targets = transpiler.scan(transpiler.transformSync(contractSource)).imports;
+    expect(targets.length).toBeGreaterThan(0);
+    for (const {path} of targets) {
+        expect(path).toMatch(/^\.\/job-contract-[a-z-]+\.ts$/);
+        const source = await Bun.file(new URL(path, contract)).text();
+        expect(transpiler.scan(transpiler.transformSync(source)).imports).toEqual([]);
+    }
     assertBrowserBoundary(graph);
     const mutant = await runtimeGraph("\nvoid import('../src/manifest.ts');");
     expect(mutant.files.has(manifest)).toBe(true);

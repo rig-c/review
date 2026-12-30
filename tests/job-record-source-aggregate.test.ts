@@ -1,16 +1,14 @@
 import { expect, test } from 'bun:test';
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import {aggregateDigest} from './helpers/job-aggregate-probe.ts';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SYNTHETIC_RECORD_FIXTURE_MARKER } from './helpers/job-record-fixture.ts';
 
 const childPath = fileURLToPath(new URL('./helpers/job-record-source-aggregate-child.ts', import.meta.url));
-const sourcePath = fileURLToPath(new URL('../src/job-source.ts', import.meta.url));
-const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 test('[SYNTHETIC] record aggregate cap control catches the planted bypass mutant and refuses over-limit closure with JOB_SOURCE_UNRETAINABLE', async () => {
-  const original = hash(await readFile(sourcePath));
+  const original = aggregateDigest();
   for (const variant of ['bypass', 'guarded'] as const) {
     const child = Bun.spawn([process.execPath, childPath, variant], { stdout: 'pipe', stderr: 'pipe' });
     const [stdout, stderr, exit] = await Promise.all([
@@ -27,7 +25,7 @@ test('[SYNTHETIC] record aggregate cap control catches the planted bypass mutant
       await writeFile(name + '.stderr', stderr);
       await writeFile(name + '.exit', String(exit) + '\n');
     }
-    expect(hash(await readFile(sourcePath))).toBe(original);
+    expect(aggregateDigest()).toBe(original);
     const lines = stdout
       .trim()
       .split('\n')
@@ -43,7 +41,7 @@ test('[SYNTHETIC] record aggregate cap control catches the planted bypass mutant
     const result = lines.find(line => line.stage === 'result');
     expect(result).toBeDefined();
     expect(result.marker).toBe(SYNTHETIC_RECORD_FIXTURE_MARKER);
-    expect(result.loads).toBe(1);
+    expect(result.loads).toBe(4);
     expect(result.baselineBytes).toBeLessThan(128 * 1024);
     expect(result.retainedBytes).toBeGreaterThan(128 * 1024);
     expect(lines.at(-1)).toEqual({

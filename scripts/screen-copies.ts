@@ -18,6 +18,7 @@ export interface PatternMatcher {
   pattern: RegExp;
   /** Limit to these paths; default is every scanned file. */
   files?: readonly string[];
+  paths?: RegExp;
   /** Skip these paths (the shared module that owns the original). */
   except?: readonly string[];
   /** Count only inside CSS rules whose selector matches this expression. */
@@ -81,7 +82,7 @@ export const ROWS: readonly CopyRow[] = [
   }},
   {name: 'Bun.serve files exact set', step: '801', ceiling: 2, exactSet: {
     paths: /^src\/.*\.ts$/u, pattern: /\bBun\.serve\s*(?:<[^;{}]*>)?\s*\(/gu,
-    expected: ['src/server.ts', 'src/job-front.ts'],
+    expected: ['src/server.ts', 'src/job-front-host.ts'],
     plantIn: 'src/planted.ts', plant: 'Bun.serve({});',
   }},
   {name: 'import.meta.main scripts exact set', step: '801', ceiling: 10, exactSet: {
@@ -100,8 +101,8 @@ export const ROWS: readonly CopyRow[] = [
   {name: 'entry HTML web/interview.html', step: '4', ceiling: 0, files: ['web/interview.html']},
   {name: 'entry HTML web/owner-workspace.html', step: '6', ceiling: 0, files: ['web/owner-workspace.html']},
   {name: 'entry HTML files besides web/index.html', step: '2-6', ceiling: 0, fileGlob: {pattern: /^web\/[^/]+\.html$/u, except: ['web/index.html']}},
-  {name: 'inline HTML document in src/job-front.ts', step: '5', ceiling: 0, matchers: [
-    {pattern: /<!doctype html/giu, files: ['src/job-front.ts'], plant: "\nconst planted = '<!doctype html>';\n", plantIn: 'src/job-front.ts'},
+  {name: 'inline HTML document in job front modules', step: '5', ceiling: 0, matchers: [
+    {pattern: /<!doctype html/giu, paths: /^src\/job-front(?:-.*)?\.ts$/u, plant: "\nconst planted = '<!doctype html>';\n", plantIn: 'src/job-front-routes.ts'},
   ]},
   layoutRow('legacyPartsStep2', '2', 0),
   identifierRow('legacyPartsStep2', '5', 0, 'web/workspace-ui.ts', ['web/workspace-ui.ts']),
@@ -191,6 +192,7 @@ export function countRow(row: CopyRow, sources: Sources): number {
   for (const matcher of row.matchers ?? []) {
     for (const [path, text] of sources) {
       if (path.startsWith('scripts/')) continue;
+      if (matcher.paths && !matcher.paths.test(path)) continue;
       if (matcher.files && !matcher.files.includes(path)) continue;
       if (matcher.except?.includes(path)) continue;
       count += countMatches(text, matcher);

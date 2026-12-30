@@ -3,45 +3,20 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {aggregateDigest, installAggregateProbe} from './job-aggregate-probe.ts';
 import {PNG} from 'pngjs';
 
 const mode = Bun.argv[2];
 const variant = Bun.argv[3];
 assert.ok(mode === 'referenced' || mode === 'retained');
 assert.ok(variant === 'guarded' || variant === 'bypass');
-const sourcePath = fileURLToPath(new URL('../../src/job-source.ts', import.meta.url));
 const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-const original = await readFile(sourcePath, 'utf8');
-const originalSha256 = hash(original);
 const limit = 128 * 1024;
-let loads = 0;
-let transformedSha256 = '';
-Bun.plugin({name: 'aggregate-limit-child-only', setup(builder) {
-  builder.onLoad({filter: /\/src\/job-source\.ts$/}, ({path}) => {
-    assert.equal(path, sourcePath);
-    loads++;
-    const declaration = 'const maxSourceBytes = 256 * 1024 * 1024;';
-    assert.equal(original.split(declaration).length, 2);
-    let contents = original.replace(declaration, `const maxSourceBytes = ${limit};`);
-    if (variant === 'bypass') {
-      for (const predicate of ['total > maxSourceBytes', 'size > maxSourceBytes']) {
-        assert.equal(contents.split(predicate).length, 2);
-        contents = contents.replace(predicate, 'false');
-      }
-    }
-    assert.ok(contents.includes('const maxFileBytes = 64 * 1024 * 1024;'));
-    assert.ok(contents.includes('width > Math.floor(maxFileBytes / 4 / height)'));
-    transformedSha256 = hash(contents);
-    console.log(JSON.stringify({stage: 'target-loaded', mode, variant, sourcePath,
-      originalSha256, transformedSha256, loweredLimit: limit}));
-    return {contents, loader: 'ts'};
-  });
-}});
+const loadedTargets = installAggregateProbe(mode, variant);
 
 // Dynamic import is deliberately after registration. This helper reaches JobSession's normal API.
 const {jobFixture, jobInputHashes} = await import('./job-api-fixture.ts');
-assert.equal(loads, 1, 'AGGREGATE_TARGET_NOT_LOADED');
+const {originalSha256, transformedSha256, loads} = loadedTargets();
 const f = await jobFixture();
 try {
   const png = new PNG({width: 128, height: 128});
@@ -99,7 +74,7 @@ try {
   assert.equal(headUnchanged, true, 'AGGREGATE_HEAD_CHANGED');
 } finally {
   await f.close();
-  const restoredSha256 = hash(await readFile(sourcePath));
+  const restoredSha256 = aggregateDigest();
   console.log(JSON.stringify({stage: 'source-unchanged', originalSha256, restoredSha256}));
   assert.equal(restoredSha256, originalSha256);
 }
