@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { prepareJobForms, type JobPreparedInspection } from '../web/job-session.ts';
+import { prepareJobForms } from '../web/job-session.ts';
 import { type PendingAskV3 } from '../src/job-contract.ts';
 import { fixturePublication, fixtureAct, harness } from './helpers/job-window-fixture.ts';
 import { t } from '../web/i18n.ts';
