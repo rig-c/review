@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {createHash} from 'node:crypto';
-import {mkdir,mkdtemp,readdir,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,readFile,realpath,rm,symlink,writeFile} from 'node:fs/promises';
 import {join,relative} from 'node:path';
 import {tmpdir} from 'node:os';
 import {loadReview} from '../src/manifest.ts';
@@ -8,7 +8,7 @@ import {assertReviewUnchanged} from '../src/reference.ts';
 import {startServer} from '../src/server.ts';
 import {frontRoute} from '../src/front.ts';
 import {compileArgs,firstRefusal,MODELING_PRODUCER_NOT_INSTALLED,remeshArgs,resolveProducer,REMESH_SINCE,versionAtLeast} from '../src/producer.ts';
-import {buildPlan,createRebuilds,designationId,producerInputs,rebuildDir,meshEntryText,parseRebuildRequest,RebuildError} from '../src/rebuild.ts';
+import {boundedStripConcurrency,defaultStripConcurrency,buildPlan,createRebuilds,designationId,producerInputs,rebuildDir,meshEntryText,parseRebuildRequest,RebuildError} from '../src/rebuild.ts';
 import {appliedRecord,patchAppliedRecord,type PatchJobView,designatedRegions,outcomeLine,patchOutcomeLine,pickPart,runRebuild,runRebuildApply,runRebuildUndo,runReadingsRequest,seedFields,type AnyJobView,type AppliedHistoryView,type PatchRequestBody,type RebuildJobView,type RebuildRefusal} from '../web/rebuild-client.ts';
 import type {ReadingsJobView} from '../web/readings-panel.ts';
 import {chestRowId,type ChestFieldValue} from '../web/chest-regions-tool.ts';
@@ -834,3 +834,57 @@ console.log('rigc: wrote '+path.join(out,'skeleton.model.json'));
   await rm(root,{recursive:true,force:true});
  }
 },20_000);
+
+test('#1436 strip worker bounds',()=>{
+ expect([NaN,Infinity,-5,99].map(n=>boundedStripConcurrency(n))).toEqual([defaultStripConcurrency(),defaultStripConcurrency(),1,4]);
+});
+
+for(const probe of ['stale config','redirected rebuild root','missing page','partial JSON','producer','compiler'] as const){
+ test('#1436 '+probe,async()=>{
+  const {root,state,pkg}=await fixture();
+  try{
+   await install(root,'1.42.0');
+   const p=await loadReview(pkg);
+   const runner=createRebuilds(p,{stateDir:state,starts:[root],unchanged:()=>assertReviewUnchanged(p),bones:p.feedbackCatalog.bones});
+   const request={part:'topwear',regions:[bust],configHash:await configHash(pkg)};
+   const apply=async()=>{
+    const result=await runner.start(request);
+    const {id}=result.body as {id:string};
+    for(let i=0;runner.busy()&&i<300;i++)await Bun.sleep(20);
+    expect(runner.busy()).toBe(false);
+    return runner.read(id);
+   };
+   if(probe==='stale config'){
+    await expect(runner.start({...request,configHash:'0'.repeat(64)})).rejects.toThrow('REBUILD_CONFIG_STALE');
+    expect(runner.latest()).toBeNull();
+    return;
+   }
+   if(probe==='redirected rebuild root'){
+    const outside=join(root,'outside');
+    await mkdir(outside);
+    await mkdir(state);
+    await symlink(outside,join(state,'rebuild'));
+    await expect(apply()).rejects.toThrow('REBUILD_STATE_REDIRECTED');
+    expect(await readdir(outside)).toEqual([]);
+    return;
+   }
+   const first=await apply();
+   expect(first).toMatchObject({status:'built',reused:false});
+   const dir=rebuildDir(state,p.sourceHash,first.id),result=join(dir,'result.json');
+   if(probe==='producer'||probe==='compiler'){
+    const saved=JSON.parse(await readFile(result,'utf8'));
+    saved[probe].version='0.0.0';
+    await writeFile(result,JSON.stringify(saved));
+    await expect(apply()).rejects.toThrow('REBUILD_TOOL_MISMATCH');
+    expect((await runner.history()).depth).toBe(1);
+    return;
+   }
+   if(probe==='missing page')await rm(join(dir,'build/skeleton.png'));
+   else await writeFile(result,'{"schema":');
+   const repaired=await apply();
+   expect(repaired).toMatchObject({id:first.id,status:'built',reused:false,build:first.build});
+   expect(await readFile(join(dir,'build/skeleton.png'),'utf8')).toBe('png');
+   expect((await apply()).reused).toBe(true);
+  }finally{await rm(root,{recursive:true,force:true});}
+ },15000);
+}
