@@ -16,7 +16,7 @@ export function assertStoredSchemas(data: JobData, jobId: string): void {
   if (data?.apiSchema !== JOB_API_SCHEMA || data.actSchema !== JOB_ACT_SCHEMA) {
     throw new JobError('JOB_SOURCE_UNRETAINABLE', 'JOB_STORED_SCHEMA_MISMATCH');
   }
-  if (![data.publications, data.asks, data.acts, data.replays, data.pages].every(isPlainObject) ||
+  if (![data.publications, data.asks, data.acts, data.replays].every(isPlainObject) ||
       !Array.isArray(data.events) || (data.head !== null && (typeof data.head !== 'string' ||
         !Object.hasOwn(data.publications, data.head)))) throw new JobError('JOB_STORAGE_FAILED');
   assertStoredEvidence(data, jobId);

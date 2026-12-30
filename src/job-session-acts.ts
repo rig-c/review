@@ -11,7 +11,7 @@ import {
   parseChestLandmarksAct, parseCommentOnlyAct, requestDigest, sameCapability,
 } from './job-api.ts';
 import {asCode} from './job-api-common.ts';
-import {snapshotData} from './value-checks.ts';
+import {isPlainObject, snapshotData} from './value-checks.ts';
 import {
   assertJobSourceCurrent, assertRetainedSnapshotIntact, isRetainedRecordSource,
   loadRetainedJobReview, verifyJobRecordSourceFresh, type JobRetainedSourceV3,
@@ -50,6 +50,12 @@ export function readActExport(ctx: SessionContext, actId: string, png: boolean):
   return Buffer.from(png ? stored.png : stored.actBytes);
 }
 
+// Public event and act reads are independent of the private display receipt store.
+function displayPages(data: JobData) {
+  if (!isPlainObject(data.pages)) throw new JobError('JOB_STORAGE_FAILED');
+  return data.pages;
+}
+
 export function ackDisplayed(ctx: SessionContext, raw: JobDisplayAcknowledgment): JobDisplayReceipt {
   const current = ctx.current();
   if (!current.active) throw new JobError('JOB_CLOSED');
@@ -64,7 +70,7 @@ export function ackDisplayed(ctx: SessionContext, raw: JobDisplayAcknowledgment)
       throw new JobError('JOB_DISPLAY_MISMATCH');
     }
     receipt = {publicationId, pageId, displayedNonce: randomBytes(32).toString('hex')};
-    fresh.data.pages[pageId] = receipt;
+    displayPages(fresh.data)[pageId] = receipt;
     return {data: fresh.data};
   }, undefined, sameSemanticRevision(current));
   return receipt!;
@@ -102,10 +108,9 @@ async function validatePartsPins(read: ReadPublication, fingerprint: string,
   });
 }
 
-function displayed(current: StoredJob<JobData>, input: JobDisplayReceipt & {expectedGeneration: number}): void {
+function displayed(current: StoredJob<JobData>, input: JobDisplayReceipt): void {
   active(current, current.data.generation);
-  if (input.expectedGeneration > current.data.generation) throw new JobError('JOB_GENERATION_STALE');
-  const page = ownEntry(current.data.pages, input.pageId);
+  const page = ownEntry(displayPages(current.data), input.pageId);
   if (!page || page.pageId !== input.pageId || page.publicationId !== input.publicationId ||
       typeof page.displayedNonce !== 'string' || !sameCapability(input.displayedNonce, page.displayedNonce)) {
     throw new JobError('JOB_DISPLAY_MISMATCH');
@@ -165,6 +170,7 @@ export async function commitUIAct(ctx: SessionContext, mode: JobPublicationMode,
     // UI captures an observed generation. Unrelated asks may advance it while
     // this same ask/source/publication/nonce stays valid. Agent mutation CAS
     // remains global. Future UI generations cannot describe a displayed state.
+    if (fresh.active && input.expectedGeneration > fresh.data.generation) throw new JobError('JOB_GENERATION_STALE');
     displayed(fresh, input);
     if (input.kind === 'comments') {
       // #1226: answers no ask and supersedes none; the receipt above is the binding.
