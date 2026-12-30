@@ -59,7 +59,7 @@ import type {bindPairScreen} from './pair-screen.ts';
 export interface ReviewResponse { scene?:SceneInspection; direction?:DirectionInspection; recordSource?:RecordSource; setsHash?:string; referenceHashes?:Record<string,string>; initialAnimation?:string|null; manifest: ReviewManifest; referenceBinding?:ReferenceBinding; explicitReference?:{id:string;name:string;sha256:string;url:string}; sourcePainting?:{id:string;path:string;sha256:string;url:string}; sourceHash: string; reviewedSource: ReviewedSource; report: ReportSeeds | null; feedbackCatalog: FeedbackCatalog; assetsBase: string; capabilities: { interview?:true; preRig?:true; playback: boolean; modeling: false; motion: false; feedback: boolean; audio: boolean } }
 
 type StagePorts = Pick<RigStageContext,
- 'managed' | 'paired' | 'editSide' | 'pairPlayers' | 'toolSide' | 'lifecycle' | 'disposed' | 'isActive' |
+ 'managed' | 'pairData' | 'paired' | 'editSide' | 'pairPlayers' | 'toolSide' | 'lifecycle' | 'disposed' | 'isActive' |
  'waitForActive' | 'onScreenLanguage' | 'screenDom' | 'el' | 'input' | 'select' | 'button' | 'text' |
  'option' | 'errorText' | 'host' | 'partsOnly' | 'partsCanvas' | 'previousBuildView' | 'selectedSceneCamera'
  | 'heldSceneCamera' | 'fitCamera' | 'playing' | 'duration' | 'view' | 'referenceInput' | 'effectiveView' |
@@ -121,7 +121,9 @@ export interface RigScreenPorts extends StagePorts, PairPorts {
  session: ReviewSession;
  dirty: boolean;
  readonly saving: boolean;
- readonly stripBusy: boolean;
+ stripBusy: boolean;
+ readonly feedbackAnimation:()=>string|null;
+ readonly pairReview:ReturnType<typeof import('./pair-review.ts').bindPairReview>|null;
  persistence: PersistenceConnection|null;
  readonly submittedBaseline: ReviewSession|null;
  draftConflict: boolean;
