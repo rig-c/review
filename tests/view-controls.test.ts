@@ -383,7 +383,7 @@ test('#496 one framing box encloses declared stage and initial drawn bounds in r
 async function singleControlReadbackHarness(h:ReturnType<typeof rigFramingHarness>) {
  const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
  const start=source.indexOf('function controlState()'),end=source.indexOf('async function inspectControlTime(',start);
- const sharedStart=source.indexOf('function applyControlLayers('),sharedEnd=source.indexOf('function pairControlState()',sharedStart);
+ const sharedStart=source.indexOf('function applyControlLayers('),sharedEnd=source.indexOf('const pairScreen=bindPairScreen(',sharedStart);
  expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start);
  expect(sharedStart).toBeGreaterThan(0);expect(sharedEnd).toBeGreaterThan(sharedStart);
  const script=`function open(viewport,source){
@@ -714,7 +714,7 @@ test('#709 a job rig subject keeps idle looping after a restored inspection; the
   // The open path in main.ts gates the automatic idle preview on this decision, with the job host as `hosted`.
   const main = await Bun.file(new URL('../web/main.ts', import.meta.url)).text();
   expect(main.match(/if\(idlePreviewOnOpen\(restored,!!host\)&&canRepeatIdle\(\)&&automaticIdlePreview\(/g)?.length).toBe(1);
-  const standalone=main.slice(0,main.indexOf('async function startOrderedPair('));
+  const standalone=main;
   expect(standalone.includes('if(!restored&&canRepeatIdle()')).toBe(false);
 });
 

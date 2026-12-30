@@ -12,6 +12,7 @@ import { composeStageAdjust } from '../web/preview.ts';
 import { type RebuildStatusView } from '../web/rebuild-client.ts';
 
 const workspaceSource = await readFile(new URL('../web/main.ts', import.meta.url), 'utf8');
+const pairSource = await readFile(new URL('../web/pair-screen.ts', import.meta.url), 'utf8');
 const transpiler = new Bun.Transpiler({ loader: 'ts' });
 
 function sliceBetween(source: string, startMarker: string, endMarker: string): string {
@@ -166,7 +167,7 @@ test('#1304: Compare populateChestBones keeps selected and disabled-seeded row b
   const chestCode = transpiler.transformSync(
     sliceBetween(workspaceSource, 'function populateChestBones(', 'function editExportSource('),
   );
-  expect(sliceBetween(workspaceSource,'function setEditSide(', 'let pairGesture:').includes('populateChestBones();')).toBe(true);
+  expect(sliceBetween(pairSource,'function setEditSide(', 'let pairGesture:').includes('populateChestBones();')).toBe(true);
   const nodes = new Map<string, MockElement>();
   const getEl = (id: string): MockElement => {
     let found = nodes.get(id);
@@ -272,7 +273,7 @@ test('#1305: Compare refreshPhysics tells the Idle panel why a side without a pr
   const physicsCode = transpiler.transformSync(
     sliceBetween(workspaceSource, 'function refreshPhysics()', 'let stageDocumentSet='),
   );
-  expect(sliceBetween(workspaceSource,'function setEditSide(', 'let pairGesture:').includes('refreshPhysics();')).toBe(true);
+  expect(sliceBetween(pairSource,'function setEditSide(', 'let pairGesture:').includes('refreshPhysics();')).toBe(true);
   const makeFns = new Function('scope', `with (scope) { ${physicsCode}; return { refreshPhysics }; }`);
 
   let state: any;
@@ -340,13 +341,13 @@ test('#1305: Compare refreshPhysics tells the Idle panel why a side without a pr
 
 test('#1363 C2: a paused Animate A→B switch transfers Environment before presenting the held pose', () => {
   const code = transpiler.transformSync([
-    sliceBetween(workspaceSource, 'const pairMode=', 'const pairBinding='),
+    sliceBetween(pairSource, 'const pairMode=', 'const pairBinding='),
     sliceBetween(workspaceSource, 'const toolSide=', 'const pairToolBusy='),
-    sliceBetween(workspaceSource, 'function setEditSide(', 'let pairGesture:'),
+    sliceBetween(pairSource, 'function setEditSide(', 'let pairGesture:'),
     sliceBetween(workspaceSource, 'function applyEnvironment(', 'const environmentPanel='),
     sliceBetween(workspaceSource, 'function setAdjust(', '/** #106:'),
   ].join('\n'));
-  const makeSwitch = new Function('scope', `with (scope) { ${code}; return setEditSide; }`);
+  const makeSwitch = new Function('scope', `const live=scope; with (scope) { ${code}; return setEditSide; }`);
 
   type Side = 'a' | 'b';
   type World = ReturnType<typeof environmentFor>;
@@ -405,7 +406,7 @@ test('#1363 C2: a paused Animate A→B switch transfers Environment before prese
     ...environment, wind, environmentFor, renderEnvironment, composeStageAdjust,
     paired: true, screenDom:{}, inputRoot:{}, selectedInspector: () => 'playback', pairTransport, video,
     editSide: 'a', editRevision: 0, switchingSide: false, pairGesture: null, pairStepped: false, time: 0,
-    pairPlayers, player: pairPlayers.a, pairData: { b: { feedbackCatalog: {} } }, data: null,
+    pairPlayers, player: pairPlayers.a, setData(value: unknown) { this.data = value; }, pairData: { b: { feedbackCatalog: {} } }, data: null as unknown,
     sideBuilds: { a: {}, b: {} }, sideInputs: {}, defaultSideInputs: {}, sideAnimation: {},
     pairAssets: {}, assets: null, pairOverlays: {}, overlays: null, pairScales: { b: 1 },
     viewport: { state: { rigScale: 1 } }, pairTurnAdjust: {},

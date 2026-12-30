@@ -30,18 +30,20 @@ export interface CompareCameraHarness {
  startInspection():Promise<void>;resize():void;inspectionEvents:string[];
 }
 export async function openCompareCamera(initialFit=true,drawnBounds?:PoseBounds):Promise<CompareCameraHarness>{
- const source=await readFile(new URL('../../web/main.ts',import.meta.url),'utf8');
+ const source=await readFile(new URL('../../web/pair-screen.ts',import.meta.url),'utf8');
+ const main=await readFile(new URL('../../web/main.ts',import.meta.url),'utf8');
+ const shared=main.slice(main.indexOf('function applyControlLayers('),main.indexOf('const pairScreen=bindPairScreen('));
  const slice=(from:string,to:string)=>{const a=source.indexOf(from),b=source.indexOf(to,a);if(a<0||b<a)throw new Error('ordered viewport boundary missing: '+from);return source.slice(a,b);};
  const orderedLayout=slice('function renderOrderedLayout(', 'function refreshPairMode(');
- const adapters=slice('async function restorePairBookmark(', 'function pairControlState(')+slice('async function applyPairControl(', 'function pairCommentRefusal(');
- const setup=slice(' viewport.state.activeCamera=player?initialSide:', '  const restored=await connectPairPersistence();');
- const layout=setup.indexOf('renderOrderedLayout();'),seek=setup.indexOf('await pairTransport.seekTo(0);');
+ const adapters=shared+slice('async function restorePairBookmark(', 'function pairControlState(')+slice('async function applyPairControl(', 'function pairCommentRefusal(');
+ const setup=slice(' viewport.state.activeCamera=live.player?initialSide:', '  const restored=await connectPairPersistence();');
+ const layout=setup.indexOf('renderOrderedLayout();'),seek=setup.indexOf('await live.pairTransport.seekTo(0);');
  if(layout<0||seek<layout)throw Error('pair layout must occur before the initial held seek');
- const startup=setup.slice(layout,setup.indexOf(' if(pairTransport.ready)'))+setup.slice(seek);
+ const startup=setup.slice(layout,setup.indexOf(' if(live.pairTransport.ready)'))+setup.slice(seek);
  const script=`function open(deps) {
   const {bindRigStageViewport,createViewportState,presentRenderOrderedLayout,makeNode,initialFit,drawnBounds,cameraSignature,restoredZoom,restoreTransaction,requireCommonTime}=deps;
   const viewportState=createViewportState(), paired=true, managed=false, inputRoot={}, pairScales={a:1,b:1};
-  let hiddenControlPlayback=false;
+  const live={get editSide(){return editSide;},hiddenControlPlayback:false};
   const waitForActive=async()=>{};
   viewportState.cameras={a:{zoom:1,center:null},b:{zoom:1,center:null},reference:{zoom:1,center:null}};
   viewportState.activeCamera='a';
@@ -72,6 +74,7 @@ export async function openCompareCamera(initialFit=true,drawnBounds?:PoseBounds)
   viewport.renderNumericView=()=>{};
   const {fitCamera,paneFrame,setCameraSync,updateCamera,fitActiveCamera,zoomCamera,panCamera}=viewport;
   const pairBookmark=()=>({schema:'rig-review-inspection/1',binding:pairBinding(),animation:'idle',time:pairTransport.time,theme:'dark',layers:{images:true,meshes:false,bones:false},selection:{reference:'reference',mode,side:editSide,part:selected},view:viewport.numericView()});
+  Object.assign(live,{player,pairData,pairReview,pairTransport,turnPad,appearance,parts,comments});
   ${orderedLayout}
   ${adapters}
   if(initialFit)fitCamera();

@@ -78,7 +78,7 @@ test('actual single restore adapter rejects unavailable selections before mutati
 
 async function openFormCoordinator(saved:LocalInspectionDraft,explicit:InspectionBookmark|null,options:{storage?:MemoryStorage;factory?:IDBFactory|null}={}){
  const source=await readFile(new URL('../web/inspection-persistence.ts',import.meta.url),'utf8');
- const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8'),pair=await readFile(new URL('../web/pair-transport.ts',import.meta.url),'utf8');
+ const main=await readFile(new URL('../web/pair-screen.ts',import.meta.url),'utf8'),pair=await readFile(new URL('../web/pair-transport.ts',import.meta.url),'utf8');
  const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replace(/^import .*\n/gm,'').replaceAll('export const','const');
  const inputs=source.slice(source.indexOf('export function captureInputs('),source.indexOf('function parseInputs(')).replaceAll('export function','function');
  const connect=source.slice(source.indexOf('export async function connectInspectionPersistence')).replace('export async function','async function');
@@ -283,7 +283,7 @@ async function openDraftReopenScenario(opts:{
 }
 
 test('independent owner designations of the same source restore the same legacy draft in place',async()=>{
- const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+await readFile(new URL('../web/pair-screen.ts',import.meta.url),'utf8');
  const connections=main.split('\n').filter(line=>line.includes('persistence=await connectInspectionPersistence('));
  expect(connections.some(line=>line.includes("scope:'single:'+data.manifest.id+':'+data.sourceHash"))).toBe(true);
  expect(connections.some(line=>line.includes("scope:'compare:'+source.a.manifest.id+':'+source.a.sourceHash+':'+source.b.manifest.id+':'+source.b.sourceHash"))).toBe(true);
