@@ -6,11 +6,10 @@ import type {RecordSource} from '../src/job-contract.ts';
 import type {InterviewSubjectEntry} from '../src/joined-project.ts';
 import {mountJobScreen,mediaReady,jobSubmissionRefusal} from './job-session.ts';
 import {mountOwnerWorkspace} from './owner-workspace.ts';
-import type {CompareResponse,CompareSide} from '../src/compare.ts';
-import type {CompareSession} from '../src/compare-session.ts';
+import type {CompareResponse} from '../src/compare.ts';
 import {bindPairTransport,type PairSide} from './pair-transport.ts';
 import {bindPairReview,mountPairReview} from './pair-review.ts';
-import {compareSeekStep,type CompareTrace} from '../src/compare-playhead.ts';
+import {compareSeekStep} from '../src/compare-playhead.ts';
 import {partsIssueComments,parsePartsIssue,assertPartsIssueBinding,type PartsIssue} from '../src/parts-comment.ts';
 import type {JobRigMeshHost,JobRigMeshScreen} from './job-rig-screen.ts';
 import {settleAnimationFrames} from './workspace-layout.ts';
@@ -21,12 +20,12 @@ import type {DirectionInspection} from '../src/direction-inspection.ts';
 import {parseStageComment,parsePictureCommentLabel,feedbackContextComments,feedbackItemComments,projectComments,projectCommentLabels,timeOnlyBasis,requireFeedbackFrames,isTimeOnlyFeedback,type StageComment} from '../src/stage-comment.ts';
 import {
  attachStageCommentList,bindCommentDetailFocus,bindStageComments,clearPairCommentDetails,disablePartsCommentDetails,
- hideProposalFields,pairCommentRows,renderCheckpointCommentDetail,renderCommentProposals,renderCommentProvenance,
+ hideProposalFields,renderCheckpointCommentDetail,renderCommentProposals,renderCommentProvenance,
  renderFeedbackDetails,renderPartsCommentProvenance,renderPartsCommentSource,rigStageCommentRefusal,setStageCommentCount,
  showRecordCommentPanel,stageCommentElements,stageCommentGeneral,stageCommentPicture,syncCommentCorrectionStage,
  type CommentRow,type CommentPose,
 } from './stage-comments.ts';
-import {discoverTurnDials,sharedTurnDials} from '../src/turn-pad.ts';
+import {discoverTurnDials} from '../src/turn-pad.ts';
 import {bindTurnPad,type TurnPad} from './turn-pad.ts';
 import {PartExplorer,loadPartModel,partBounds,partCatalog,type PartEntry} from './part-selection.ts';
 import {AnimationInspectionPanel} from './animation-inspection.ts';
@@ -35,7 +34,7 @@ import {PartThumbnails,pageRegionTable} from './part-thumbnails.ts';
 import { CanvasRenderer, loadModel, RigPlayer, type BoneAdjust, type ModelAssets, type PoseBounds } from '@rig-c/play';
 import {bindSceneCamera,sceneCameraProjection,ComposedTakeError,SCENE_CAMERA_REPORT_MAX_BYTES,type BoundSceneCamera,type SceneCameraFrame} from '@rig-c/play/composed-take';
 import {type CameraTarget} from './viewport-controller.ts';
-import {pairedViewportId,setView as presentSetView,chooseInspectionView as presentChooseInspectionView,layoutEligibility as presentLayoutEligibility,renderLayout as presentRenderLayout,movePairHandles as presentMovePairHandles,bindPairFocus as presentBindPairFocus,renderOrderedLayout as presentRenderOrderedLayout,pairPaneLabels as presentPairPaneLabels,bindRigNavigation,mountRigStagePanes,bindRigStageViewport} from './viewport-pair.ts';
+import {pairedViewportId,setView as presentSetView,chooseInspectionView as presentChooseInspectionView,layoutEligibility as presentLayoutEligibility,renderLayout as presentRenderLayout,bindRigNavigation,mountRigStagePanes,bindRigStageViewport} from './viewport-pair.ts';
 import {createPreviousBuildView,leavePreviousBuild as presentLeavePreviousBuild} from './previous-build-view.ts';
 import {rendererStatus} from './renderer-status.ts';
 import {panelMake,inspectionViewSwitch,bindAppearance,syncStageLayout,bindInspectorTabs,initialIdleAnimation,automaticIdlePreview,idlePreviewOnOpen,bookmarkCameraKept,describeLayerToggles,unitScaleMessage as presentUnitScaleMessage,bindRigReferenceControls,bindRigSubjectControls,bindPartsViewControls,bindPartsNavigation,mountRigViewControls,describeNativeScale} from './view-controls.ts';
@@ -100,6 +99,7 @@ import type {PatchOp} from '../src/config-patch.ts';
 import {setReferenceInput as presentSetReferenceInput,holdVideoReference as presentHoldVideoReference,readPose,readSequence,renderSequenceFrame as presentRenderSequenceFrame,showReference as presentShowReference,showCheckpointPair as presentShowCheckpointPair,syncCheckpointPair as presentSyncCheckpointPair,mountCheckpointPair as presentMountCheckpointPair,syncQuestionImage as presentSyncQuestionImage,checkpointPairLabels,type CheckpointPairMode,type CheckpointPairState,type PoseSequence,type RecordPicture} from './reference-pane.ts';
 import {currentAuthoredProjection as presentCurrentAuthoredProjection,rigProject as presentRigProject} from './rig-viewport-provider.ts';
 import {type RigStageContext,type AuthoredRigFrame,type RigDifferenceView} from './rig-stage-context.ts';
+import {bindPairScreen} from './pair-screen.ts';
 
 /** Mount the existing composition again for a live publication; each instance owns its source-bound state. */
 export function mountRigScreen(options?:{root:HTMLElement;url:URL;access:InstanceAccess}):{dispose():void;suspend():void;resume():Promise<void>;ready:Promise<void>} {
@@ -253,7 +253,7 @@ const stage:RigStageContext={
  showReference,referenceUrl,holdVideoReference,renderSequenceFrame,
  showCheckpointPair,syncCheckpointPair,inspectionBookmark,
  leavePreviousBuild,leaveRigDifference,pause,renderTransport,
- pairAssets,pairOverlays,pairPlayers,pairScales,setEditSide,toolSide,
+ pairAssets,pairOverlays,pairPlayers,pairScales,setEditSide:side=>setEditSide(side),toolSide,
  controls,partsCanvas,
  get viewDisposers(){return viewDisposers;},
  get viewport(){return viewport;},
@@ -294,8 +294,8 @@ const stage:RigStageContext={
  get meshPanel(){return meshPanel;},
  get overlays(){return overlays;},
  get pairData(){return pairData;},
- get pairGesture(){return pairGesture;},
- set pairGesture(value){pairGesture=value;},
+ get pairGesture(){return pairScreen.pairGesture;},
+ set pairGesture(value){pairScreen.pairGesture=value;},
  get pairMode(){return pairMode;},
  get pairTransport(){return pairTransport;},
  get parts(){return parts;},
@@ -1869,7 +1869,7 @@ function suspendScreen():void {
   persistence?.suspend();comments?.suspend();partsSubject?.suspendComments();turnPad?.suspend();
   resumeGate=new Promise(resolve=>{releaseResume=resolve;});
   if(editorWindow.rigReviewEditor===publicEditor)delete editorWindow.rigReviewEditor;
-  suspendedPreview=false;pairGesture=null;++activation;
+  suspendedPreview=false;pairScreen.pairGesture=null;++activation;
   screenRoot.inert=true;
  }else{persistence?.dispose();persistence=null;}
  suspended=true;cancelAnimationFrame(frameHandle);
@@ -2492,7 +2492,7 @@ publicEditor={
  physics:{rows:()=>physicsPanel?.rows()??[],chains:()=>physicsPanel?.chains()??[],edits:()=>physicsPanel?.edits()??[],preview:()=>physicsPreview.read(),clearPreview:()=>physicsPanel?.clearPreview(),set:(name:string,field:Parameters<PhysicsPanel['set']>[1],value:number)=>physicsPanel?.set(name,field,value),ramp:(id:string,field:Parameters<PhysicsPanel['set']>[1],root:number,tip:number)=>physicsPanel?.ramp(id,field,root,tip),select:(name:string)=>physicsPanel?.select(name),apply:()=>applyPhysics(physicsPanel?.edits().map(e=>({op:e.op,path:e.path,value:e.value,name:e.name}))??[]),reset:()=>resetPhysicsBuild()},
  /** Inspection only: one slot's posed world geometry on the drawn frame (what the stage drew), for comparing against `rigc render --geometry`. */
  posed:(slot:string)=>{const frame=heldSceneCamera()?.pose??player?.posedFrame();const found=frame?.order.find(item=>item.slot===slot);return found?JSON.parse(JSON.stringify(found,(key,value)=>key==='bitmap'||key==='image'||key==='page'?undefined:value)):null;},
- ...(paired?{pickedSide:()=>editSide,pickSide:setEditSide,mode:pairModeForEditor}:{}),
+ ...(paired?{pickedSide:()=>editSide,pickSide:(side:PairSide)=>setEditSide(side),mode:pairModeForEditor}:{}),
  bone:(name:string,side?:PairSide)=>{const current=side&&paired?pairPlayers[side]:player;return current?JSON.parse(JSON.stringify(current.bone(name))):null;},
  /** Inspection only (#100): Edit Mesh's setup-space source (crop px per vertex, unrounded) and its drawn vertices as page client pixels. */
  meshEdit:()=>{
@@ -3320,372 +3320,12 @@ async function openStageCorrection(request:{part:string;sourceHash:string;buildI
  message(tr('Draft rig · structure evidence only')+tr(` · ${mapping.part} · rig-parts remesh ${request.instrument==='delta'?'--delta':'--mesh'}`));
 }
 
-/** The pair keeps the source and the rebuild record of each pane when tools follow focus. */
-function captureSideBuild(){
- return {inspectedModel,stageSource,stageModelHash,rebuildStatus,appliedOnStage,stageCheck,appliedHistory,stripPending,stripView,
-  readoutStage,partModel,inspectionSourceState,setupChestWorld,inspectedDocument,inspectedDocumentReason,stageDocumentSet,
-  chestFormPart,readingsJob,stageClock};
-}
-type SideBuild=ReturnType<typeof captureSideBuild>;
-const sideBuilds:Partial<Record<PairSide,SideBuild>>={};
-const sideInputs:Partial<Record<PairSide,ReturnType<typeof captureInputs>>>={};
-let defaultSideInputs:ReturnType<typeof captureInputs>={};
-const sideAnimation:Partial<Record<PairSide,ReturnType<AnimationInspectionPanel['exportSideState']>>>={};
-const pairTurnAdjust:Partial<Record<PairSide,BoneAdjust|null>>={};
 const pairJobsUI=createJobUiState(()=>editSide);
 const pairSinks={a:pairJobsUI.sink('a'),b:pairJobsUI.sink('b')};
 let pairRebuildOwner:PairSide|null=null;
 const rigEnvironmentCheck=bindStageEnvironmentCheck(),rigDensityStrip=bindStageDensityStrip();
 const pairEnvironmentChecks={a:bindStageEnvironmentCheck('a'),b:bindStageEnvironmentCheck('b')};
 const pairDensityStrips={a:bindStageDensityStrip('a'),b:bindStageDensityStrip('b')};
-const bindPairFolds=(side:PairSide)=>bindMeshFolds(pairSinks[side],()=>pairData!.animation,runReadings,()=>meshPanel);
-const pairFolds={a:bindPairFolds('a'),b:bindPairFolds('b')};
-
-const pairRequirementsCatalog:Partial<Record<PairSide,Parameters<RequirementsPanel['load']>[0]>>={};
-const pairRequirements=Object.fromEntries((['a','b'] as const).map(side=>[side,
- bindRequirementsCatalog({root:screenDom,api,path:pairSidePrefix(side)+'/requirements',ui:pairSinks[side],panel:()=>requirementsPanel,
-  save:catalog=>{pairRequirementsCatalog[side]=catalog;}})
-])) as Record<PairSide,typeof loadRigRequirements>;
-const pairHandoffs=Object.fromEntries((['a','b'] as const).map(side=>[side,handoffRefresh.bind({
- api,path:pairSidePrefix(side)+'/rebuild',ui:pairSinks[side],
- read:()=>readSideJobState(side).rebuildStatus,save:next=>{if(side===editSide)rebuildStatus=next;else if(sideBuilds[side])sideBuilds[side]!.rebuildStatus=next;},
-})])) as Record<PairSide,typeof singleHandoff>;
-const pairMode=()=>selectedInspector(screenDom)==='rig'?'setup' as const:selectedInspector(screenDom)==='playback'?'animate' as const:'compare' as const;
-const pairBinding=():InspectionBinding=>({mode:'compare',sourceHash:pairData!.sourceHash,
- rigs:[pairData!.a.reviewedSource.rig?.sha256??null,pairData!.b.reviewedSource.rig?.sha256??null]});
-
-function restoreSideBuild(state:SideBuild):void {
- ({inspectedModel,stageSource,stageModelHash,rebuildStatus,appliedOnStage,stageCheck,appliedHistory,stripPending,stripView,
-  readoutStage,partModel,inspectionSourceState,setupChestWorld,inspectedDocument,inspectedDocumentReason,stageDocumentSet,
-  chestFormPart,readingsJob,stageClock}=state);
-}
-function readSideJobState(side:PairSide):StageJobScreen['state'] {
- return side===editSide?rigStageJobState:sideBuilds[side]!;
-}
-async function loadPairRebuildStatus(side:PairSide):Promise<RebuildStatusView|null> {
- try {
-  const status=await api<RebuildStatusView>(pairSidePrefix(side)+'/rebuild');
-  if(side===editSide){rebuildStatus=status;showRebuildStatus(status);}
-  else if(sideBuilds[side])sideBuilds[side]!.rebuildStatus=status;
-  return status;
- }catch(error){
-  if(side===editSide){
-   rebuildStatus=null;
-   const reason=`REBUILD_STATUS_UNAVAILABLE: ${errorText(error)}`;chestEditor?.notify(reason,true);animationPanel?.loadSource(null,reason);
-  }else if(sideBuilds[side])sideBuilds[side]!.rebuildStatus=null;
-  return null;
- }
-}
-const pairStageJobs=Object.fromEntries((['a','b'] as const).map(side=>{
- const ui=pairSinks[side];
- const selected=()=>editSide===side;
- const state=new Proxy({} as StageJobScreen['state'],{
-  get:(_state,key)=>Reflect.get(readSideJobState(side),key),
-  set:(_state,key,value)=>Reflect.set(readSideJobState(side),key,value),
- });
- const setBusy=(value:boolean)=>{
-  rebuildBusy=value;pairRebuildOwner=value?side:null;
-  ui.projectBusy('rebuild',value,busy=>chestEditor?.rebuildState({busy,applied:!!appliedOnStage}));
-  ui.render(renderApplied);comments?.refresh();
-  if(!value)void refreshPairApplied(side);
- };
- const screen:StageJobScreen={
-  ...rigStageJobs,state,path:pairSidePrefix(side)+'/rebuild',draft:undefined,selected,buildLetter:side==='a'?'A':'B',
-  loadStatus:()=>loadPairRebuildStatus(side),setBusy,setScopedBusy:setBusy,
-  world:()=>selected()?stageWorld():null,schedule:()=>selected()&&useWorld()?worldFor(checkAnimation()):null,
-  swap:({url,prefix,hash},world,clip)=>swapOrderedRig(side,url,prefix,hash,world,clip),
-  target:(next,stripId)=>({url:new URL(access.route(next.url),screenUrl.href).href,
-   prefix:access.route(stripId?`/compare-density-strip/${side}/${stripId}/${next.id}/`:`/compare-rebuild/${side}/${next.id}/`),hash:next.hash}),
-  changed:change=>updateDensityPending(state,change,()=>refreshDensityStrip(side)),
-  message:(value,error)=>ui.outcome('message',()=>message(value,error),()=>message('Inspecting both rigs at the actual reference video time.')),
-  chest:()=>selected()?chestEditor:null,mesh:()=>selected()?meshPanel:null,retarget:()=>selected()?retargetPanel:null,
-  animation:()=>selected()?animationPanel:null,
-  inactive:(ops,status,clearSelection)=>{
-   const cached=sideAnimation[side];if(!cached)return;
-   if(ops)cached.appliedOps=ops.map(op=>structuredClone(op));
-   if(status)cached.editorStatus=status;
-   if(clearSelection){cached.selectedKey=null;cached.selectedKeys=[];}
-  },
-  rememberAnimation:()=>{if(selected()&&animationPanel)sideAnimation[side]=animationPanel.exportSideState();},
-  chestOutput:()=>({
-   progress:write=>ui.transient('chest',write,()=>chestEditor?.notify('',false)),
-   notice:(value,error,lines)=>ui.outcome('chest',()=>chestEditor?.notify(value,error,lines),()=>chestEditor?.notify('',false)),
-   message:(value,error)=>ui.outcome('message',()=>message(value,error),()=>message('Inspecting both rigs at the actual reference video time.')),
-  }),
-  writeDraft:()=>{if(selected())writeRebuildDraft(el('rebuild-applied'),state.appliedOnStage);},
-  undoStatus:(value,error)=>ui.outcome('undo',()=>appliedStatus(value,error),()=>appliedStatus('')),
-  finishUndo:job=>ui.render(()=>renderAppliedBlocks(job)),
-  undoReadouts:(cuts,cloth)=>ui.render(()=>{cutsPanel?.shown(cuts);clothPanel?.shown(cloth);}),
-  redrawUndo:()=>ui.render(()=>redrawOverlay(true)),
-  restoreUndoRetarget:undefined,setRetargetClock:undefined,selectRetargetPlayback:undefined,
-  finishReset:()=>{if(selected())writeRebuildDraft(el('rebuild-applied'),null);},
-  resetForAnimation:()=>stageResetRebuild(screen,screen.world(),ui),
- };
- return [side,screen];
-})) as Record<PairSide,StageJobScreen>;
-async function refreshPairApplied(side:PairSide):Promise<void> {
- try{
-  const history=await api<AppliedHistoryView>(pairSidePrefix(side)+'/rebuild/history');
-  const state=readSideJobState(side);if(!state)return;
-  state.appliedHistory=history;if(side===editSide)renderApplied();
- }catch{return;}
-}
-function pairSideData(side:CompareSide):ReviewResponse {
- return {...side,capabilities:{playback:true,modeling:false,motion:false,feedback:true,audio:false}};
-}
-function movePairHandles():void {return presentMovePairHandles(stage);}
-function captureEditorInputs():ReturnType<typeof captureInputs>{
- const fields={...captureInputs(el('inspector-rig')),...captureInputs(el('inspector-playback'))};
- for(const id of ['scrub','time-input','frame-basis','frame-input','reference-audio','animation-select','rebuild-applied',
-  'environment-applied','environment-use','wind-base','wind-breeze','wind-repeat','wind-gust-peak','wind-gust-duration','gravity'])delete fields[id];
- return fields;
-}
-function projectPairParts():void {
- const mode=pairMode(),side=editSide,label=side.toUpperCase();
- parts?.setVisibleSide(mode==='compare'?null:side);
- parts?.setStatusHint(mode==='compare'||readOnly?null:t('Setup and Animate tools target Build {0} ({1}): Apply rebuilds only Build {2} in scratch; supplied source art and compiled packages on disk are never modified.',
-  [label,pairData![side].manifest.title,label],'en'));
-}
-function setEditSide(next:PairSide):void {
- if(next===editSide||switchingSide||!sideBuilds[next]||pairGesture!==null)return;
- const previous=editSide,definition=pairData![next];
- pairJobsUI.leave(previous);
- const oldPlayer=player;
- sideBuilds[previous]=captureSideBuild();
- sideInputs[previous]=captureEditorInputs();
- if(animationPanel)sideAnimation[previous]=animationPanel.exportSideState();
- switchingSide=true;
- try {
-  physicsPanel?.clearPreview();
-  if(oldPlayer){oldPlayer.adjust=pairTurnAdjust[previous]??null;oldPlayer.environment(null);}
-  editSide=next;editRevision++;el('stage-layout').dataset.editSide=next;el('stage-layout').dataset.pickedSide=next;
-  data=pairSideData(definition);restoreSideBuild(sideBuilds[next]!);
-  player=pairPlayers[next]??null;assets=pairAssets[next]??null;overlays=pairOverlays[next]??null;
-  viewport.state.rigScale=pairScales[next];movePairHandles();pairStepped=false;
-  idleAdjust=dialAdjust=animAdjust=null;turnAdjust=pairTurnAdjust[next]??null;
-  const part=parts?.value();
-  if(part&&part.side!==next)parts?.select(definition.feedbackCatalog.slots?.includes(part.slot)?{side:next,slot:part.slot,mode:part.mode}:null);
-  restoreInputs(defaultSideInputs,undefined,inputRoot);populateChestBones();
-  const cached=sideAnimation[next]??null;
-  if(cached&&partModel&&cached.document!==partModel){cached.document=null;cached.baseInspection=null;}
-  animationPanel?.importSideState(cached);
-  if(rebuildStatus)showRebuildStatus(rebuildStatus);
-  else if(!cached)animationPanel?.setSourceLoading();
-  const inputs=sideInputs[next];if(inputs)restoreInputs(inputs,undefined,inputRoot);
-  refreshPhysics();refreshAnimationInspection();meshEditor?.selectionChanged();weightsView?.refresh();updateChestMapping();
-  physicsPanel?.restore();bonesPanel?.restore();cutsPanel?.restore();clothPanel?.restore();idlePanel?.restore();rigFieldsPanel?.restore();meshPanel?.restore();
-  readingsPanel?.catalog(definition.feedbackCatalog.slots??[],definition.feedbackCatalog.bones??[]);
-  if(readingsJob)readingsPanel?.lines(readingsJob);renderReadingTicks(true);
-  const requirements=pairRequirementsCatalog[next];if(requirements)requirementsPanel?.load(requirements,requirements.reason);
-  else void loadRequirements();
-  writeRebuildDraft(el('rebuild-applied'),appliedOnStage);renderApplied();renderStrip();void refreshDensityStrip(next);
- }finally{switchingSide=false;}
- projectPairParts();
- if(oldPlayer?.current&&!pairTransport?.playing){oldPlayer.seek(pairTransport?.time??time);oldPlayer.draw();parts?.present(previous);}
- applyEnvironment();
- setAdjust(pairMode()!=='compare'&&environmentApplied());redrawOverlay(true);pairJobsUI.enter(next);persistence?.save();
-}
-let pairGesture:number|null=null;
-function bindPairFocus():void {return presentBindPairFocus(stage);}
-function renderOrderedLayout():void {return presentRenderOrderedLayout(stage);}
-let pairWorldActive=false;
-function refreshPairMode():void {
- const mode=pairMode(),transport=pairTransport;
- button('play').hidden=mode!=='animate';
- const worldActive=mode!=='compare',boundaryChanged=pairWorldActive!==worldActive;
- pairWorldActive=worldActive;
- if(boundaryChanged){
-  pairStepped=false;
-  if(player){
-   player.environment(null);
-   player.adjust=worldActive?composeStageAdjust(idleAdjust,dialAdjust,turnAdjust,animAdjust):turnAdjust;
-   if(worldActive)applyEnvironment();else renderEnvironment();
-   const held=transport?.time;
-   if(player.current&&!transport?.playing&&held!=null){
-    player.seek(held);player.draw();parts?.present(editSide);
-   }
-  }
- }
- projectPairParts();refreshAnimationInspection();
- if(boundaryChanged){presentOrderedPose();redrawOverlay(true);}
- if(boundaryChanged&&mode==='compare'&&transport?.trace&&!el('message').classList.contains('error')){
-  message('Inspecting both rigs at the actual reference video time.');
- }
- persistence?.save();
-}
-function pairPaneLabels(trace:CompareTrace|null):void {return presentPairPaneLabels(stage, trace);}
-function releasePairThumbnails(side:PairSide):void {
- pairThumbnails[side]?.dispose();
- delete pairThumbnails[side];
-}
-function setPairPartCatalog(side:PairSide,rig:RigPlayer,loaded:ModelAssets,catalog:Awaited<ReturnType<typeof loadPartModel>>|{error:unknown}):void {
- releasePairThumbnails(side);
- if(!parts)return;
- if('error' in catalog){parts.refuseCatalog(side,catalog.error);return;}
- const thumbnails=new PartThumbnails(pageRegionTable(catalog.model),loaded.pageImages);
- pairThumbnails[side]=thumbnails;
- parts.register(side,catalog.entries,rig,thumbnails);
-}
-async function loadOrderedRig(side:PairSide,value:CompareSide):Promise<number> {
- const prefix=access.route(value.assetsBase),hash=value.reviewedSource.rig?.sha256,model=value.manifest.model;
- if(!model||!hash)throw new Error(`${side.toUpperCase()}: compiled model Not supplied`);
- if(value.assetsBase!==`/compare-assets/${side}/`)throw new Error(`Unexpected ${side} assets base`);
- const url=new URL(assetUrl(model,prefix),screenUrl.href).href;
- const {rig,loaded,inputs,staging,duration}=await prepareOrderedRig(side,url,prefix,hash,pairData!.animation);
- el(side+'-root').append(staging);
- pairPlayers[side]=rig;pairAssets[side]=loaded;
- const state=sideBuilds[side]={...captureSideBuild(),inspectedModel:{url,prefix,sha256:hash},stageModelHash:hash,setupChestWorld:readSetupChest(rig)};
- const [catalog,document,rebuild]=await Promise.allSettled([
-  loadPartModel(url,hash,value.feedbackCatalog.slots??[],inputs.fetch),loadModelDocument(url,hash,inputs.fetch),
-  api<RebuildStatusView>(pairSidePrefix(side)+'/rebuild'),
- ]);
- if(disposed)throw new DOMException('Reference seek aborted','AbortError');
- if(catalog.status==='fulfilled'){
-  state.partModel=catalog.value.model;state.inspectionSourceState='ready';
- }else state.inspectionSourceState='failed';
- setPairPartCatalog(side,rig,loaded,catalog.status==='fulfilled'?catalog.value:{error:catalog.reason});
- if(document.status==='fulfilled'&&document.value.ok)state.inspectedDocument=document.value.document;
- if(rebuild.status==='fulfilled')state.rebuildStatus=rebuild.value;
- el(side+'-empty').hidden=true;return duration;
-}
-async function prepareOrderedRig(side:PairSide,url:string,prefix:string,hash:string,animation:string,at=0,scratch=false){
- const inputs=stageLoadInputs(url,hash,lifecycle.signal);
- const loaded=await loadModel({modelUrl:url,...inputs,resolvePage:(name,base)=>{
-  const page=new URL(name,base);if(page.origin!==screenUrl.origin||!page.pathname.startsWith(prefix))throw new Error(`${side}: model page escapes its package`);
-  return page.href;
- }});
- if(disposed){loaded.dispose();throw new DOMException('Reference seek aborted','AbortError');}
- const clip=loaded.animations.find(item=>item.name===animation)??(scratch?loaded.animations.find(item=>item.name===pairData!.animation)??loaded.animations[0]:undefined);
- if(!clip&&!scratch){loaded.dispose();throw new Error(`${side.toUpperCase()}: animation "${animation}" Not supplied`);}
- const staging=panelMake('div');
- const rig=createInspectionPlayer(staging,loaded);
- try{rig.environment(null);if(clip){rig.play(clip.name,{loop:false});rig.pause();if(at>0)rig.seek(Math.min(at,clip.duration));}else rig.clear();rig.draw();}
- catch(error){rig.dispose();loaded.dispose();throw error;}
- return {rig,loaded,inputs,staging,duration:clip?.duration??0};
-}
-async function swapOrderedRig(side:PairSide,url:string,prefix:string,hash:string,world?:StageWorld|null,clip?:string):Promise<void> {
- const transport=pairTransport!,resume=transport.playing,at=transport.time??0,resumeGeneration=activation;
- await transport.pause(true);
- const prepared=await prepareOrderedRig(side,url,prefix,hash,clip??pairData!.animation,at,true);
- const {rig,loaded,inputs,staging}=prepared;
- const slots=pairData![side].feedbackCatalog.slots??[];
- const catalog=await loadPartModel(url,hash,slots,inputs.fetch).catch((error:unknown)=>({error}));
- try{await waitForActive();}catch(error){rig.dispose();loaded.dispose();throw error;}
- if(transport.playing)await transport.pause(true);
- const finalTime=transport.time??at;
- const selected=editSide===side;
- if(selected){
-  physicsPanel?.clearPreview();
-  rig.adjust=composeStageAdjust(idleAdjust,dialAdjust,turnAdjust,animAdjust);
-  if(world&&world.applied){const snapshot=createWindModel();snapshot.resume(world.wind);rig.environment(environmentFor(snapshot.read(),world.gravity));}
- }else rig.adjust=pairTurnAdjust[side]??null;
- try{if(rig.current)rig.seek(Math.min(finalTime,prepared.duration));rig.draw();}catch(error){rig.dispose();loaded.dispose();throw error;}
- const root=el(side+'-root');
- pairPlayers[side]?.dispose();pairAssets[side]?.dispose();root.replaceChildren(staging);
- pairPlayers[side]=rig;pairAssets[side]=loaded;
- const state=selected?captureSideBuild():sideBuilds[side]!;
- state.stageSource={url,prefix,hash};state.stageModelHash=hash;
- state.setupChestWorld=readSetupChest(rig);state.partModel='error' in catalog?null:catalog.model;
- state.inspectionSourceState='error' in catalog?'failed':'ready';state.stageDocumentSet=!!state.partModel;
- if(selected){restoreSideBuild(state);player=rig;assets=loaded;}
- else sideBuilds[side]=state;
- setPairPartCatalog(side,rig,loaded,catalog);
- parts?.present(side);
- if(selected){
-  refreshAnimationInspection();weightsView?.refresh();meshEditor?.selectionChanged();updateChestMapping();
-  if(state.partModel)idlePanel?.model(boneSetup(state.partModel));
- }
- fitCamera();redrawOverlay(true);
- if(resume&&isActive()&&resumeGeneration===activation)void transport.play().catch(error=>message(errorText(error),true));
-}
-function presentOrderedPose():void {
- time=pairTransport?.time??0;
- animationPanel?.update(time,duration);
- animationPanel?.capture(player??null,parts?.frame(toolSide()));
-}
-let pairStepped=false;
-function stepOrderedRig(side:PairSide,rig:RigPlayer,mode:'present'|'settle'|'seek',to:number):void {
- const active=pairMode()!=='compare'&&side===editSide;
- if(!active){rig.adjust=pairTurnAdjust[side]??null;rig.environment(null);rig.seek(to);return;}
- const steps=Math.floor(to/compareSeekStep);
- let end=0;
- for(let i=0;i<steps;i++)end+=compareSeekStep;
- const remainder=to-end;
- if(remainder>0)end+=remainder;
- if((mode==='settle'||mode==='present'&&(environmentApplied()||joltQueue.length>0||pairStepped))&&end>=rig.time-1e-9){
-  if(mode==='present')pairStepped=true;
-  rig.resume();
-  const advance=(step:number)=>{stepEnvironment(step);rig.advance(step);};
-  try{
-   for(let i=0;i<=steps&&rig.time+compareSeekStep<end;i++)advance(compareSeekStep);
-   for(let i=0;i<=steps&&rig.time>0&&rig.time<end/2;i++)advance(Math.min(compareSeekStep,end/2));
-   if(end>rig.time)advance(end-rig.time);
-  }finally{rig.pause();}
- }else{pairStepped=false;applyEnvironment();rig.seek(to);}
-}
-function configurePairTurn():void {
- const a=pairData!.a.feedbackCatalog.turnDials??[],b=pairData!.b.feedbackCatalog.turnDials??[],dials=sharedTurnDials(a,b);
- if(!dials.length)return;
- const host=panelMake('div',{id:'turn-pad-host'});el('stage-layout').before(host);
- turnPad=bindTurnPad({active:isActive,host,stages:[el('a-viewport'),el('b-viewport')],dials,blocked:()=>!pairTransport?.ready||pairTransport.seeking||!!persistence?.restoring(),
-  draw:state=>{
-   try{for(const [side,source] of [['a',a],['b',b]] as const){
-    const rig=pairPlayers[side];if(!rig)continue;
-    pairTurnAdjust[side]=state.adjust(source.filter(dial=>dials.some(shared=>shared.axis===dial.axis)));
-    rig.adjust=side===editSide?composeStageAdjust(idleAdjust,dialAdjust,pairTurnAdjust[side]??null,animAdjust):pairTurnAdjust[side]??null;
-    if(side===editSide)turnAdjust=pairTurnAdjust[side]??null;
-    rig.draw();parts?.present(side);
-   }redrawOverlay(true);}catch(error){pairTransport?.fail(error);throw error;}
-  },save:()=>persistence?.save(),error:value=>message(value,true)});
- host.append(panelMake('p',{className:'hint'},'Both panes share the same values over the intersection of their declared ranges. Axes absent on either side are not offered.'));
-}
-function pairBookmark():InspectionBookmark {
- const source=pairData!,turn=turnPad?.snapshot();
- return {schema:'rig-review-inspection/1',binding:pairBinding(),animation:source.animation,time:pairTransport?.time??null,
-  theme:appearance?.get()??'system',layers:{images:layers.images,meshes:layers.mesh,bones:layers.bones},view:viewport.numericView(),
-  selection:{...(turn?{turn}:{}),part:parts?.value()??null,reference:source.reference.sha256,
-   inspector:pairMode()==='compare'?'view':selectedInspector(screenDom),mode:pairMode(),side:editSide}};
-}
-async function restorePairBookmark(bookmark:InspectionBookmark,signal:AbortSignal):Promise<void> {
- const source=pairData!,transport=pairTransport!;
- const apply=async(value:InspectionBookmark,signal:AbortSignal)=>{
-  viewport.state.cameraRestoring=true;
-  try {
-   const {selection}=value;
-   if(selection.side==='a'||selection.side==='b')setEditSide(selection.side);
-   const mode=selection.mode??(selection.inspector==='rig'?'setup':selection.inspector==='playback'?'animate':'compare');
-   showInspector(mode==='setup'?'rig':mode==='animate'?'playback':'compare',false);
-   turnPad?.restore(selection.turn);parts?.select(selection.part??null);
-   if(value.time!==null){
-    await transport.seekTo(value.time,null,null,false,selection.mode===undefined?signal:undefined);
-    if(signal.aborted||!transport.trace)throw new Error('Saved reference inspection could not settle');
-   }
-   appearance?.set(value.theme);applyPairLayers(value.layers);
-   for(const target of ['a','b','reference'] as const){
-    const camera=value.view.cameras[target],frame=paneFrame(target,true);
-    if(camera&&frame)viewport.writeCamera(target,{zoom:restoredZoom(camera,frame.baseScale,frame.width,frame.height),center:{...camera.center}});
-   }
-   viewport.state.cameraSync=value.view.cameraSync??false;
-   viewport.state.activeCamera=value.view.activeCamera==='b'||value.view.activeCamera==='reference'?value.view.activeCamera:'a';
-   if(selection.part)parts?.assertIdentity(selection.part);
-   fitCamera();redrawOverlay(false);await transport.pause();
-  }finally{viewport.state.cameraRestoring=false;}
- };
- await restoreTransaction(async()=>{
-  if(bookmark.selection.turn){if(!turnPad)throw new Error('TURN_UNAVAILABLE');turnPad.state.validate(bookmark.selection.turn);}
-  parts?.validate(bookmark.selection.part);
-  if(bookmark.animation!==source.animation||bookmark.selection.reference!==source.reference.sha256)throw new Error('Saved comparison animation/reference requires a different source binding');
-  if(bookmark.time!==null)transport.requireTime(bookmark.time);
-  for(const target of ['a','b','reference'] as const)if(bookmark.view.cameras[target]&&!paneFrame(target,true))throw new Error('Saved '+target+' camera is unavailable');
-  if(bookmark.view.cameras.rig)throw new Error('Saved single-rig camera is unavailable in comparison');
-  if(signal.aborted)throw new Error('Inspection restore superseded');
- },()=>({bookmark:pairBookmark(),inputs:captureInputs(inputRoot)}),()=>apply(bookmark,signal),async previous=>{
-  await apply(previous.bookmark,new AbortController().signal);restoreInputs(previous.inputs,undefined,inputRoot);transport.restoreAudio();
- });
-}
-function applyPairLayers(value:{images:boolean;meshes:boolean;bones:boolean}):void {
- applyControlLayers(value);
-}
 function applyControlLayers(value:{images:boolean;meshes:boolean;bones:boolean}):void {
  Object.assign(layers,{images:value.images,mesh:value.meshes,bones:value.bones});
  input('layer-images').checked=layers.images;input('layer-mesh').checked=layers.mesh;input('layer-bones').checked=layers.bones;
@@ -3706,201 +3346,94 @@ function dispatchSharedControl(command:ControlCommand,signal:AbortSignal,draftBu
   default:return false;
  }
 }
-function pairControlState():ControlInspection {
- const transport=pairTransport!,review=pairReview!,both=!!pairPlayers.a&&!!pairPlayers.b;
- const css=(target:'a'|'b'|'reference')=>{
-  const frame=paneFrame(target,true);if(!frame)return {zoom:1,pan:{x:0,y:0}};
-  const view=cameraSignature(viewport.paneCamera(target),frame);
-  return {zoom:view.zoom,pan:{x:view.pan.x*frame.width,y:view.pan.y*frame.height}};
- };
- return {part:parts?.value()??null,partGeneration:parts?.observation()?.generation??null,view:viewport.numericView(),
-  theme:appearance?.get()??'system',layout:'auto',effectiveLayout:el('stage-layout').dataset.orientation==='vertical'?'column':'row',
-  cameras:{rig:css('a'),a:css('a'),b:css('b'),reference:css('reference')},animation:pairData!.animation,
-  time:transport.trace?.reference??null,playing:transport.playing,loop:canRepeatIdle()?'idle':'off',
-  layers:{images:!!pairPlayers.a&&layers.images,meshes:!!pairPlayers.a&&layers.mesh,bones:!!pairPlayers.a&&layers.bones},
-  ready:transport.ready,seeking:transport.seeking||!!persistence?.restoring(),dirty:!!comments?.draft()||review.dirty,
-  busy:review.saving||stripBusy||pairToolBusy()||!!persistence?.restoring(),
-  feedbackEligible:!persistence?.restoring()&&transport.eligibility.feedback&&!!transport.feedbackTrace&&!pairCommentRefusal(),
-  comparison:controlComparison(transport.eligibility),
-  capabilities:{camera:both,referenceCamera:!!video&&video.readyState>=1,animation:false,time:transport.ready,
-   playback:transport.ready&&transport.eligibility.playback,layers:{images:both,meshes:both,bones:both}}};
-}
-async function applyPairControl(command:ControlCommand,signal:AbortSignal):Promise<void> {
- const transport=pairTransport!,review=pairReview!;
- if(dispatchSharedControl(command,signal,()=>!!comments?.draft()||review.dirty||review.saving||stripBusy,!!pairPlayers.a&&!!pairPlayers.b))return;
- switch(command.type){
-  case 'animation':if(command.name!==pairData!.animation)throw new Error('CONTROL_REBIND_REQUIRED');return;
-  case 'camera':
-  case 'fit':{
-   const target=command.target==='rig'?'a':command.target,frame=paneFrame(target);
-   if(!frame)throw new Error('CONTROL_CAMERA_UNAVAILABLE');
-   const view=command.type==='fit'?{zoom:1,pan:{x:0,y:0}}:{zoom:command.zoom,pan:{x:command.pan.x/frame.width,y:command.pan.y/frame.height}};
-   updateCamera(target,view,command.target==='rig'?['a','b']:undefined);return;
-  }
-  case 'playback':
-   if(command.value==='play'){await transport.play(signal);if(managed&&!isActive())hiddenControlPlayback=transport.playing;}
-   else{hiddenControlPlayback=false;await transport.pause(true);}
-   return;
-  case 'time':
-   hiddenControlPlayback=false;transport.requireTime(command.seconds);await transport.seekTo(command.seconds);
-   if(signal.aborted||!transport.trace)throw new Error('CONTROL_REFERENCE_UNAVAILABLE');
- }
-}
-const PAIR_APPLIED_COMMENT_REFUSAL='COMMENT_APPLIED_BUILD_UNSUPPORTED: return to the inspected source before commenting on this applied scratch build';
-let pairAppliedCommentRefusalRevision=0;
-function pairCommentRefusal():string|null {
- const other=sideBuilds[editSide==='a'?'b':'a'];
- if(appliedOnStage||other?.appliedOnStage)return PAIR_APPLIED_COMMENT_REFUSAL;
- if(other?.stripPending)return commentPreviewRefusal('Density strip candidate');
- return commentCaptureRefusal();
-}
-function beginPairInspectionStatus():(value:string)=>void {
- const refusalRevision=pairAppliedCommentRefusalRevision;
- return value=>{
-  if(refusalRevision!==pairAppliedCommentRefusalRevision&&sourceTextContent(el('message'))===PAIR_APPLIED_COMMENT_REFUSAL&&pairCommentRefusal()===PAIR_APPLIED_COMMENT_REFUSAL)return;
-  message(value);
- };
-}
-function bindPairComments():void {
- const source=pairData!,transport=pairTransport!,review=pairReview!;
- comments=bindStageComments({...stageCommentElements(inputRoot,el,button('stage-comment'),isActive,openReview),
-  viewports:{a:el('a-viewport'),b:el('b-viewport'),reference:el('reference-viewport')},
-  pose:view=>{
-   const trace=transport.feedbackTrace;if(view==='rig'||!trace)return null;
-   const side=view==='b'?'b':'a',camera=viewport.numericView().cameras[view],pane=el(view+'-viewport');
-   if(!camera||pane.clientWidth<=0||pane.clientHeight<=0)return null;
-   const frame=view==='reference'?null:transport.frame(side),index=frame??transport.decodedFrame(),renderer=pairPlayers[side]?.renderer;
-   return {mode:pairMode(),capture:{pane,root:view==='reference'?undefined:el(side+'-root'),images:view==='reference'||layers.images,
-    canvas:view!=='reference'&&renderer instanceof CanvasRenderer?renderer.canvas:undefined,
-    backend:renderer instanceof CanvasRenderer?renderer.backendActive:renderer?.meshBackendActive??'canvas2d'},
-    camera,frame:index===null?null:{index,basis:frame===null?'reference':'producer'},time:trace.reference,animation:source.animation,
-    turn:turnPad?.snapshot()??null,sourceHash:source[side].sourceHash,
-    modelHash:view==='reference'?null:source[side].reviewedSource.rig?.sha256??null,
-    referenceHash:source.reference.sha256,referenceId:source.reference.sha256,rig:source[side].manifest.id,side,
-    ...(view==='reference'?{media:video??undefined}:{posed:parts?.frame(side),assets:pairAssets[side]})};
-  },
-  compareRangeLastFrame:(side,animation)=>feedbackLastFrame(source[side].feedbackCatalog,animation),
-  pause:async()=>{await transport.pause(true);const turn=turnPad?.snapshot();if(turn)turnPad?.restore({...turn,held:true},false);else if(turnPad?.state?.releasing)turnPad.restore(undefined);},
-  bookmark:pairBookmark,restore:value=>restorePairBookmark(parseBookmark(value,pairBinding()),new AbortController().signal),
-  ...pairCommentRows(review),
-  error:value=>{
-   if(value.startsWith('COMMENT_APPLIED_BUILD_UNSUPPORTED:'))pairAppliedCommentRefusalRevision++;
-   message(value,true);
-  },refusal:pairCommentRefusal,
-  shortcutBlocked:()=>!!meshEditor?.active(),blocked:()=>review.saving||transport.seeking||!!persistence?.restoring()||!transport.ready||pairToolBusy(),
- });
-}
-async function connectPairPersistence():Promise<boolean> {
- const source=pairData!,review=pairReview!,transport=pairTransport!;
- persistence=await connectInspectionPersistence({...persistenceOptions,scope:'compare:'+source.a.manifest.id+':'+source.a.sourceHash+':'+source.b.manifest.id+':'+source.b.sourceHash,
-  binding:pairBinding(),baseline:review.baseline,session:()=>review.session,reviewDirty:()=>review.dirty,restoreSession:review.restore,
-  bookmark:pairBookmark,restoreBookmark:restorePairBookmark,
-  ui:()=>({inspectorScroll:workspace?.scroll()??'{}',frameBasis:select('frame-basis').value,pickedSide:editSide,workspaceMode:pairMode(),...activeBlocksUI(inspectorBlocks?.state()??{})}),
-  restoreUI:ui=>{
-   if(ui.pickedSide==='a'||ui.pickedSide==='b')setEditSide(ui.pickedSide);
-   if(ui.workspaceMode)showInspector(ui.workspaceMode==='setup'?'rig':ui.workspaceMode==='animate'?'playback':'compare',false);
-   if(ui.frameBasis==='a'||ui.frameBasis==='b')select('frame-basis').value=ui.frameBasis;
-   transport.frameControls();inspectorBlocks?.restore(restoreActiveBlocksUI(ui));workspace?.restoreScroll(ui.inspectorScroll);
-  },afterInputs:()=>{transport.restoreAudio();renderChest();restoreEnvironment();},
-  onConflict:value=>{draftConflict=value;review.renderPairSubmissionState();},onStatus:value=>text('review-draft-state',value),
- });
- return persistence.restored;
-}
-async function startOrderedPair():Promise<void> {
- const [source,initial,writes]=await Promise.all([api<CompareResponse>('/api/compare'),api<CompareSession>('/api/compare/session'),api<{capabilityRequired:boolean;control?:boolean}>('/api/access')]);
- await waitForActive();
- if(source.id!==initial.id||source.sourceHash!==initial.sourceHash||JSON.stringify(source.binding)!==JSON.stringify(initial.binding))
-  throw new Error('Comparison and submission session refer to different source identities. Reopen the review.');
- pairData=source;data=pairSideData(source.a);animation=source.animation;
- readOnly=readOnlyReason(access,writes.capabilityRequired);actReadOnly=readOnly;
- text('package-title',source.title);text('revision',`${source.animation} · A/B order and reference video hash are fixed`);
- setScreenTitle(source.title+' · rig review compare');
- el('player-state').hidden=true;el('renderer-state').hidden=true;el('layout-state').hidden=true;
- const reference=video!;
- reference.tabIndex=0;
- el('reference-content').before(reference);
- reference.addEventListener('loadedmetadata',()=>{
-  referenceSize={width:reference.videoWidth,height:reference.videoHeight};
-  fitCamera();
- },{signal:lifecycle.signal});
- bind();bindAnimationInspection();defaultSideInputs=captureEditorInputs();bindPairFocus();showInspector('compare',false);
- parts=new PartExplorer(el('workspace-left'),el('selected-part'),previous=>{
-  if(switchingSide)return;
-  const part=parts?.value(),side=part?.side;
-  if(!viewport.state.cameraRestoring&&(side==='a'||side==='b')){
-   setEditSide(side);viewport.activateCamera(side);
-   if(selectedInspector(screenDom)!=='playback')showInspector('rig');
-  }
-  presentOrderedPose();animationPanel?.fromParts(part?.slot??null);meshPanel?.select(part?.slot??null);
-  meshEditor?.selectionChanged();weightsView?.refresh();requirementsPanel?.selectionChanged();renderDropNotices();
-  if(!viewport.state.cameraRestoring&&(previous?.side!==side||previous?.slot!==part?.slot))cameraAction(()=>fitActiveCamera());
-  redrawOverlay(true);persistence?.save();
- });
- pairTransport=bindPairTransport({data:source,access,video:reference,signal:lifecycle.signal,...(managed?{active:mayRender,visible:isActive,url:screenUrl}:{}),el,input,select,button,api,text,message,players:pairPlayers,
-  beginInspectionStatus:beginPairInspectionStatus,
-  player:(side,mode)=>{
-   const rig=pairPlayers[side]!;
-   return {get time(){return rig.time;},pause:()=>rig.pause(),seek:to=>stepOrderedRig(side,rig,mode,to),
-    draw:()=>{rig.draw();parts?.present(side);}};
-  },
-  seekMode:(to,continuing)=>{
-   if(pairMode()==='compare'){pairStepped=false;return 'seek';}
-   if(!continuing&&pairStepped&&player&&to>=player.time-1e-9&&to-player.time<=.25){pairStepped=false;return 'settle';}
-   pairStepped=false;clipMoved(continuing?{kind:'replay'}:{kind:'seek',to});return 'seek';
-  },
-  repeat:canRepeatIdle,presented:presentOrderedPose,redraw:redrawOverlay,labels:pairPaneLabels,
-  clear:()=>{for(const overlay of Object.values(pairOverlays))overlay.clear();},
- });
- pairReview=bindPairReview({data:source,initial,el,button,sendComments,api,text,message,download,
-  readOnly:()=>readOnly,conflicting:()=>draftConflict,refreshComments:()=>comments?.refresh(),saveDraft:()=>persistence?.save(),
-  submitted:value=>persistence?.submitted(value),
- });
- updateStripControls();
- const result=await Promise.allSettled([pairTransport.loadReference(),loadOrderedRig('a',source.a),loadOrderedRig('b',source.b)] as const);
- await waitForActive();
- await pairTransport.resume();
- pairTransport.initialize(result);duration=pairTransport.end??0;
- const endTime=duration.toFixed(4);
- // Reserve the longest tabular time readout even when a seek briefly clears it.
- el('time').style.inlineSize=`${2*endTime.length+5}ch`;
- const initialSide=pairPlayers.a?'a':pairPlayers.b?'b':'a';
- editSide=initialSide;player=pairPlayers[initialSide]??null;assets=pairAssets[initialSide]??null;data=pairSideData(source[initialSide]);
- overlays=pairOverlays[initialSide]??null;
- if(sideBuilds[initialSide])restoreSideBuild(sideBuilds[initialSide]!);
- el('stage-layout').dataset.editSide=initialSide;el('stage-layout').dataset.pickedSide=initialSide;
- viewport.state.activeCamera=player?initialSide:'reference';
- pairPaneLabels(null);viewDisposers.push(onScreenLanguage(()=>pairPaneLabels(pairTransport?.trace??null)));renderOrderedLayout();movePairHandles();
- if(pairTransport.ready){
-  configurePairTurn();
-  for(const id of ['layer-images','layer-mesh','layer-bones',...environmentInputs])el<HTMLInputElement>(id).disabled=false;
-  populateChestBones();updateChestMapping();if(rebuildStatus)showRebuildStatus(rebuildStatus);
-  readingsPanel?.catalog(data.feedbackCatalog.slots??[],data.feedbackCatalog.bones??[]);
-  syncEnvironmentInputs();refreshPhysics();refreshAnimationInspection();refreshPairMode();void loadRequirements();void refreshDensityStrip();void refreshApplied();
-  await pairTransport.seekTo(0);
-  await waitForActive();
-  const restored=await connectPairPersistence();
-  await waitForActive();
-  bindPairComments();
-  renderIdle();
-  input('idle-repeat').onchange=()=>{renderIdle();if(canRepeatIdle())void playPreview();};
-  if(!restored&&canRepeatIdle())void playPreview();
- }else {
-  const state=pairTransport.eligibility;
-  for(const [index,target] of ['reference','a','b'].entries()){
-   const load=result[index];if(load?.status==='rejected')text(target+'-empty',errorText(load.reason));
-  }
-  if(player)text(initialSide+'-renderer',rendererStatus(player.renderer,'succeeded').label);
-  const unavailable=t('Comparison unavailable · {0}{1}',[state.reasons.compare??'',''],'en');
-  text('domain',unavailable);
-  message(unavailable,true);
- }
- if(pairTransport.ready)markScreenReady();
- if(readOnly)message(readOnly,true);
- if(!readOnly&&writes.control!==false){
-  bindScreenControl({sourceHash:source.sourceHash,mode:'compare',route:access.route,headers:()=>access.headers(),
-   observe:pairControlState,apply:applyPairControl,onStatus:value=>text('control-state',value)});
- }
-}
+
+const pairScreen=bindPairScreen({
+  pairSinks,runReadings,api,pairSidePrefix,handoffRefresh,
+  rigStageJobState,showRebuildStatus,renderApplied,rigStageJobs,stageWorld,useWorld,worldFor,
+  checkAnimation,screenUrl,refreshDensityStrip,appliedStatus,renderAppliedBlocks,stage,pairJobsUI,
+  viewport,inputRoot,populateChestBones,refreshPhysics,refreshAnimationInspection,updateChestMapping,
+  renderReadingTicks,loadRequirements,renderStrip,applyEnvironment,setAdjust,environmentApplied,
+  renderEnvironment,pairThumbnails,assetUrl,readSetupChest,stageLoadInputs,createInspectionPlayer,
+  boneSetup,stepEnvironment,paneFrame,applyControlLayers,canRepeatIdle,pairToolBusy,dispatchSharedControl,
+  updateCamera,commentPreviewRefusal,commentCaptureRefusal,openReview,persistenceOptions,
+  renderChest,restoreEnvironment,setScreenTitle,bind,bindAnimationInspection,renderDropNotices,
+  cameraAction,fitActiveCamera,mayRender,clipMoved,sendComments,download,updateStripControls,
+  environmentInputs,syncEnvironmentInputs,refreshApplied,renderIdle,playPreview,markScreenReady,
+  bindScreenControl,
+ get inspectedModel(){return inspectedModel;},set inspectedModel(value){inspectedModel=value;},
+ get stageSource(){return stageSource;},set stageSource(value){stageSource=value;},
+ get stageModelHash(){return stageModelHash;},set stageModelHash(value){stageModelHash=value;},
+ get rebuildStatus(){return rebuildStatus;},set rebuildStatus(value){rebuildStatus=value;},
+ get appliedOnStage(){return appliedOnStage;},set appliedOnStage(value){appliedOnStage=value;},
+ get stageCheck(){return stageCheck;},set stageCheck(value){stageCheck=value;},
+ get appliedHistory(){return appliedHistory;},set appliedHistory(value){appliedHistory=value;},
+ get stripPending(){return stripPending;},set stripPending(value){stripPending=value;},
+ get stripView(){return stripView;},set stripView(value){stripView=value;},
+ get readoutStage(){return readoutStage;},set readoutStage(value){readoutStage=value;},
+ get partModel(){return partModel;},set partModel(value){partModel=value;},
+ get inspectionSourceState(){return inspectionSourceState;},set inspectionSourceState(value){inspectionSourceState=value;},
+ get setupChestWorld(){return setupChestWorld;},set setupChestWorld(value){setupChestWorld=value;},
+ get inspectedDocument(){return inspectedDocument;},set inspectedDocument(value){inspectedDocument=value;},
+ get inspectedDocumentReason(){return inspectedDocumentReason;},set inspectedDocumentReason(value){inspectedDocumentReason=value;},
+ get stageDocumentSet(){return stageDocumentSet;},set stageDocumentSet(value){stageDocumentSet=value;},
+ get chestFormPart(){return chestFormPart;},set chestFormPart(value){chestFormPart=value;},
+ get readingsJob(){return readingsJob;},set readingsJob(value){readingsJob=value;},
+ get stageClock(){return stageClock;},set stageClock(value){stageClock=value;},
+ get pairData(){return pairData;},set pairData(value){pairData=value;},
+ get meshPanel(){return meshPanel;},
+ get requirementsPanel(){return requirementsPanel;},
+ get editSide(){return editSide;},set editSide(value){editSide=value;},
+ get chestEditor(){return chestEditor;},
+ get animationPanel(){return animationPanel;},
+ get rebuildBusy(){return rebuildBusy;},set rebuildBusy(value){rebuildBusy=value;},
+ get pairRebuildOwner(){return pairRebuildOwner;},set pairRebuildOwner(value){pairRebuildOwner=value;},
+ get comments(){return comments;},set comments(value){comments=value;},
+ get access(){return access;},
+ get retargetPanel(){return retargetPanel;},
+ get cutsPanel(){return cutsPanel;},
+ get clothPanel(){return clothPanel;},
+ get parts(){return parts;},set parts(value){parts=value;},
+ get readOnly(){return readOnly;},set readOnly(value){readOnly=value;},
+ get switchingSide(){return switchingSide;},set switchingSide(value){switchingSide=value;},
+ get player(){return player;},set player(value){player=value;},
+ get physicsPanel(){return physicsPanel;},
+ get editRevision(){return editRevision;},set editRevision(value){editRevision=value;},
+ setData:value=>{data=value;},
+ get assets(){return assets;},set assets(value){assets=value;},
+ get overlays(){return overlays;},set overlays(value){overlays=value;},
+ get idleAdjust(){return idleAdjust;},set idleAdjust(value){idleAdjust=value;},
+ get dialAdjust(){return dialAdjust;},set dialAdjust(value){dialAdjust=value;},
+ get animAdjust(){return animAdjust;},set animAdjust(value){animAdjust=value;},
+ get turnAdjust(){return turnAdjust;},set turnAdjust(value){turnAdjust=value;},
+ get meshEditor(){return meshEditor;},
+ get weightsView(){return weightsView;},
+ get bonesPanel(){return bonesPanel;},
+ get idlePanel(){return idlePanel;},
+ get rigFieldsPanel(){return rigFieldsPanel;},
+ get readingsPanel(){return readingsPanel;},
+ get pairTransport(){return pairTransport;},set pairTransport(value){pairTransport=value;},
+ get time(){return time;},set time(value){time=value;},
+ get persistence(){return persistence;},set persistence(value){persistence=value;},
+ get disposed(){return disposed;},
+ get activation(){return activation;},
+ get duration(){return duration;},set duration(value){duration=value;},
+ get joltQueue(){return joltQueue;},
+ get turnPad(){return turnPad;},set turnPad(value){turnPad=value;},
+ get appearance(){return appearance;},
+ get pairReview(){return pairReview;},set pairReview(value){pairReview=value;},
+ get stripBusy(){return stripBusy;},
+ get video(){return video;},
+ get hiddenControlPlayback(){return hiddenControlPlayback;},set hiddenControlPlayback(value){hiddenControlPlayback=value;},
+ get workspace(){return workspace;},
+ get inspectorBlocks(){return inspectorBlocks;},
+ get draftConflict(){return draftConflict;},set draftConflict(value){draftConflict=value;},
+ get animation(){return animation;},set animation(value){animation=value;},
+ get actReadOnly(){return actReadOnly;},set actReadOnly(value){actReadOnly=value;},
+ get referenceSize(){return referenceSize;},set referenceSize(value){referenceSize=value;},
+});
+const {setEditSide,pairMode,startOrderedPair,releasePairThumbnails,refreshPairMode,readSideJobState,
+  loadPairRebuildStatus,pairHandoffs,refreshPairApplied,pairStageJobs,sideBuilds,pairRequirements,
+  pairFolds}=pairScreen;
 if(isActive())editorWindow.rigReviewEditor=publicEditor;
 const ready=start().then(async()=>{
  if(!managed||disposed)return;

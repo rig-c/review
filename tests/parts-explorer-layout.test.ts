@@ -84,7 +84,7 @@ test('Change 1, 2, 3, 4: the shared stylesheet enforces fixed tools, scrolling l
 
 
 test('Change 2: ordered rigs register side-specific thumbnails through the shared parts explorer', async () => {
-  const main = readFileSync(new URL('../web/main.ts', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../web/pair-screen.ts', import.meta.url), 'utf8');
   const catalogStart = main.indexOf('function releasePairThumbnails(');
   const loadStart = main.indexOf('async function loadOrderedRig(', catalogStart);
   const swapStart = main.indexOf('async function swapOrderedRig(', loadStart);
@@ -266,8 +266,8 @@ test('Change 2: ordered rigs register side-specific thumbnails through the share
     const fakeImageB = { tag: 'img-b' } as unknown as CanvasImageSource;
     const pairThumbnails: Partial<Record<'a' | 'b', PartThumbnails>> = {};
     const catalogCode = new Bun.Transpiler({loader: 'ts'}).transformSync(main.slice(catalogStart, loadStart));
-    const {setPairPartCatalog, releasePairThumbnails} = new Function('parts', 'pairThumbnails', 'PartThumbnails', 'pageRegionTable',
-      catalogCode + ';return {setPairPartCatalog, releasePairThumbnails};')(explorer, pairThumbnails, PartThumbnails, pageRegionTable);
+    const {setPairPartCatalog, releasePairThumbnails} = new Function('live', 'pairThumbnails', 'PartThumbnails', 'pageRegionTable',
+      catalogCode + ';return {setPairPartCatalog, releasePairThumbnails};')({parts:explorer}, pairThumbnails, PartThumbnails, pageRegionTable);
 
     const makePlayer = (pageName: string): PartPlayer => {
       const frame: PosedFrame = {

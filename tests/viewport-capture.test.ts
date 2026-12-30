@@ -23,7 +23,7 @@ test('fractionally placed viewport crop matches actual page device pixels withou
  }
 });
 for(const mode of ['compare','main'])test(`${mode} comment hold preserves the already displayed pose and overlays without replaying a paused inspection`,async()=>{
- const source=readFileSync(new URL('../web/main.ts',import.meta.url),'utf8');
+ const source=readFileSync(new URL(mode==='compare'?'../web/pair-screen.ts':'../web/main.ts',import.meta.url),'utf8');
  const adapter=source.indexOf(mode==='compare'?'function bindPairComments()':'function setupComments()');
  expect(adapter).toBeGreaterThanOrEqual(0);
  const body=source.slice(adapter).match(/pause:async\(\)=>\{(.*?)\},\s*bookmark:/s)?.[1];expect(body).toBeDefined();
@@ -43,7 +43,7 @@ for(const mode of ['compare','main'])test(`${mode} comment hold preserves the al
   context.seekTo=context.inspectControlTime=async()=>{drawnBoneY+=10;};
   if(transportPause)context.transport={pause:transportPause(context)};
   context.turnPad={snapshot:()=>({held,values:{yaw:7.25}}),restore:(snapshot:any,redraw=true)=>{held=snapshot.held;if(redraw)drawnBoneY+=10;}};
-  const hold=new Function('context',`with(context){return async()=>{${body}}}`)(context);await hold();
+  const hold=new Function('context',`const live=context;with(context){return async()=>{${body}}}`)(context);await hold();
   expect(context.video.paused).toBe(true);expect(held).toBe(true);expect(camera).toEqual({x:2,y:3,zoom:1.5});
   // A still view is evidence already: replaying it changes history-dependent bone/overlay pixels.
   if(!running||authored)expect(drawnBoneY).toBe(40);

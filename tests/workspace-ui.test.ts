@@ -192,7 +192,7 @@ test('review dialog actions move once to the act row alongside Send comments wit
  expect(dialog).not.toContain('for="review-status"');
  const composition=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
  expect(composition).not.toContain('review-status');expect(composition).not.toContain("getElementById('save')");expect(composition).toContain('bottom.actHome.append(act)');expect(composition).toContain('actHome:actHome??heading');expect(composition).toContain('dialog.remove()');
- const source=await mainSource(),main=source.slice(0,source.indexOf('async function connectPairPersistence('));
+ const main=await mainSource();
  expect(main).toContain("rigInspector.row.reveal=()=>");expect(main).not.toContain('dialog.showModal()');expect(main).not.toContain("button('write-review')");
  expect(main).toContain("onStatus:value=>{draftStatus=value;renderDraftState();}");expect(main).toContain('rigAct.renderDraftState(recordSubmission);');expect(composition).toContain('actBar.setSaveState(');for(const id of ['review-draft-state','draft-state'])expect(main+composition).not.toMatch(new RegExp(`text\\('${id}'|el\\('${id}'\\)\\.(title|textContent)`));expect(main).toContain("text('review-message', value);");
  for(const gone of ["button('export')","button('export-markdown')","select('review-status')","button('save')"])expect(main).not.toContain(gone);
@@ -361,7 +361,7 @@ test('authored keys take the stage slot while the Inspector stays docked in at m
 
 
 test('#666 actual compare bookmark restores the edit side and mode through the shared workspace without explicit reveal',async()=>{
- const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const source=await mainSource()+await readFile(new URL('../web/pair-screen.ts',import.meta.url),'utf8');
  const a=source.indexOf('async function restorePairBookmark('),b=source.indexOf('function applyPairLayers(',a);
  if(a<0||b<a)throw Error('ordered pair bookmark adapter missing');
  const trace:string[]=[],state={cameraRestoring:false,cameraSync:false,activeCamera:'a'};
@@ -373,7 +373,7 @@ test('#666 actual compare bookmark restores the edit side and mode through the s
   paneFrame:()=>null,applyPairLayers(){},fitCamera(){},redrawOverlay(){},
   restoreTransaction:async(validate:()=>Promise<void>,_previous:unknown,apply:()=>Promise<void>)=>{await validate();await apply();},
  };
- const apply=new Function('scope','with(scope){'+new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(a,b))+';return restorePairBookmark;}')(scope);
+ const apply=new Function('scope','const live=scope;with(scope){'+new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(a,b))+';return restorePairBookmark;}')(scope);
  await apply({animation:'inspect',selection:{inspector:'playback',side:'b',mode:'animate',reference:'ref'},time:null,theme:'dark',layers:{images:true,meshes:false,bones:true},view:{cameras:{}}},new AbortController().signal);
  expect(trace).toEqual(['side:b','mode:playback:false']);expect(state.cameraRestoring).toBe(false);
  const bind=source.slice(source.indexOf('function bindInspector('),source.indexOf('function openReview('));
