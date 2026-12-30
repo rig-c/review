@@ -11,7 +11,24 @@ function commentsAct(): any {
   return {...old, schema: 'rig-review/act@6', value: {...value, comments: [] as JobComment[]}};
 }
 
-export {commentsAct};
+function packagePicksCommentsAct() {
+  const {source, ...envelope} = commentsAct();
+  const sha256 = 'a'.repeat(64);
+  const crop = {path: `comment-crops/${sha256}.png`, sha256, width: 2, height: 3};
+  return {...envelope, source: {...source, optionSet: {id: 'set-one', sha256}}, kind: 'interview-picks', value: {
+    questionId: 'question-one', note: '  Survey note\r\n', selections: [
+      {itemId: 'palette', optionId: 'other', otherText: '한글\r\n  '},
+      {itemId: 'framing', optionId: 'wide', otherText: null},
+    ],
+    comments: [
+      {text: '  첫 번째\r\n'},
+      {text: 'Second\t ', anchor: {name: 'reference.png'}},
+      {text: 'e\u0301\nThird', anchor: {name: 'reference.png', imageRegion: {x: 1, y: 2, width: 2, height: 3}, crop, nativeCrop: crop}},
+    ],
+  }};
+}
+
+export {commentsAct, packagePicksCommentsAct};
 
 export function useActFixture() {
   useTemporaryReviewState();

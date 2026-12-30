@@ -2,10 +2,11 @@
 import {CHEST_CIRCLE_LIMITS, type ChestCircle, type CropWorldMapping} from '../src/chest-regions.ts';
 import type {RigPoint} from '../src/chest-landmarks.ts';
 import {chestRowId, type ChestFieldReader} from './chest-regions-tool.ts';
-import type {OverlayPoint, OverlayProject} from './rig-overlays.ts';
+import type {CameraPoint} from './camera-view.ts';
+import type {StageProject} from './stage-pick.ts';
 import type {LandmarkKey} from './rebuild-client-landmarks.ts';
 
-const finitePoint = (p: OverlayPoint) => Number.isFinite(p.x) && Number.isFinite(p.y);
+const finitePoint = (p: CameraPoint) => Number.isFinite(p.x) && Number.isFinite(p.y);
 export type BustSide='r'|'l';
 export type BustMode='move'|'r'|'band';
 const sideTag=(side:BustSide)=>side==='r'?'R':'L';
@@ -62,11 +63,11 @@ export function circleFields(row:number,circle:Partial<BustShape>):Record<string
 }
 export const bustLabel=(side:BustSide,c:BustShape)=>c.ry===undefined?`${sideTag(side)} (${Math.round(c.cx)},${Math.round(c.cy)}) r:${Math.round(c.r)} b:${Math.round(c.band)}`:`${sideTag(side)} (${Math.round(c.cx)},${Math.round(c.cy)}) r:${Math.round(c.r)}×${Math.round(c.ry)} b:${Math.round(c.band)}`;
 
-export interface ProjectedBust {side:BustSide;center:OverlayPoint;pxR:number;pxBand:number;/** #315: an ellipse's vertical semi-axis in canvas px. */pxRy?:number}
+export interface ProjectedBust {side:BustSide;center:CameraPoint;pxR:number;pxBand:number;/** #315: an ellipse's vertical semi-axis in canvas px. */pxRy?:number}
 /** Canvas distance from the centre to the core's edge toward p: pxR for a circle, the ellipse's radius along p for an ellipse. */
 const edgeAlong=(c:ProjectedBust,dx:number,dy:number)=>{if(c.pxRy===undefined)return c.pxR;const d=Math.hypot(dx,dy);if(!d)return Math.min(c.pxR,c.pxRy);return c.pxR*c.pxRy/Math.hypot(c.pxRy*dx/d,c.pxR*dy/d);};
 /** The example's hit order: core handle or core edge → r, band handles or outer edge → band, anywhere inside the outer band disc → move (#307). */
-export function hitBustHandle(circles:readonly ProjectedBust[],p:OverlayPoint):{side:BustSide;mode:BustMode}|null {
+export function hitBustHandle(circles:readonly ProjectedBust[],p:CameraPoint):{side:BustSide;mode:BustMode}|null {
  for(const c of circles){
   const toR=Math.hypot(p.x-(c.center.x+c.pxR),p.y-c.center.y),toBand=Math.min(Math.hypot(p.x-c.center.x,p.y-(c.center.y-c.pxBand)),Math.hypot(p.x-c.center.x,p.y-(c.center.y+c.pxBand))),toCenter=Math.hypot(p.x-c.center.x,p.y-c.center.y);
   const core=edgeAlong(c,p.x-c.center.x,p.y-c.center.y),outer=core+(c.pxBand-(c.pxRy??c.pxR));
@@ -82,9 +83,9 @@ export function hitBustHandle(circles:readonly ProjectedBust[],p:OverlayPoint):{
  return best?{side:best.side,mode:'move'}:null;
 }
 export const limit=(value:number,[low,high]:readonly [number,number])=>Math.max(low,Math.min(high,value));
-export interface BustDrag {side:BustSide;mode:BustMode;start:OverlayPoint;centre:OverlayPoint;from:BustShape}
+export interface BustDrag {side:BustSide;mode:BustMode;start:CameraPoint;centre:CameraPoint;from:BustShape}
 /** Pointer (canvas px) → source px through the camera scale (canvas px per source px), rounded as the example does; an ellipse follows the BustShape rule. */
-export function dragBust(drag:BustDrag,p:OverlayPoint,scale:number):BustShape {
+export function dragBust(drag:BustDrag,p:CameraPoint,scale:number):BustShape {
  const from=drag.from;if(!(scale>0)||!Number.isFinite(scale)||!finitePoint(p)||!finitePoint(drag.start)||!finitePoint(drag.centre))return {...from};
  if(drag.mode==='move'){const cx=Math.round(from.cx+(p.x-drag.start.x)/scale),cy=Math.round(from.cy+(p.y-drag.start.y)/scale);return {...from,cx,cy,...(from.clip===undefined?{}:{clip:grid(from.clip+cx-from.cx)})};}
  const distance=Math.hypot(p.x-drag.centre.x,p.y-drag.centre.y)/scale;
@@ -110,7 +111,7 @@ export const mirrorBust=(right:ChestCircle,left:Pick<ChestCircle,'cx'>):ChestCir
  * Canvas px → crop px through the camera projection and the crop → world mapping, both affine: each is read off three
  * points and inverted. Null when either is degenerate.
  */
-export function canvasToCrop(project:OverlayProject,toWorld:(x:number,y:number)=>{x:number;y:number},p:OverlayPoint):RigPoint|null {
+export function canvasToCrop(project:StageProject,toWorld:(x:number,y:number)=>{x:number;y:number},p:CameraPoint):RigPoint|null {
  const invert=(f:(x:number,y:number)=>{x:number;y:number},q:{x:number;y:number})=>{
   const o=f(0,0),ex=f(1,0),ey=f(0,1),a=ex.x-o.x,b=ey.x-o.x,c=ex.y-o.y,d=ey.y-o.y,det=a*d-b*c;
   if(!Number.isFinite(det)||Math.abs(det)<1e-12)return null;
@@ -121,7 +122,7 @@ export function canvasToCrop(project:OverlayProject,toWorld:(x:number,y:number)=
  const crop=invert(toWorld,world);return crop?[crop.x,crop.y]:null;
 }
 /** The marker under the pointer (canvas px), within 10 px. */
-export function hitLandmark(markers:readonly {key:LandmarkKey;at:OverlayPoint}[],p:OverlayPoint):LandmarkKey|null {
+export function hitLandmark(markers:readonly {key:LandmarkKey;at:CameraPoint}[],p:CameraPoint):LandmarkKey|null {
  let best:LandmarkKey|null=null,distance=10;
  for(const m of markers){const d=Math.hypot(p.x-m.at.x,p.y-m.at.y);if(d<=distance){best=m.key;distance=d;}}
  return best;

@@ -2,7 +2,7 @@ import { seedHistoricalVerdictAsk } from './helpers/historical-verdict-ask.ts';
 import { expect, test } from 'bun:test';
 import { seedHistoricalCheckpointAct, seedHistoricalCheckpointAsk } from './helpers/historical-checkpoint-act.ts';
 import { parseCommentsAct } from '../src/job-host.ts';
-import { commentsAct, useActFixture } from './helpers/job-act-fixture.ts';
+import { commentsAct, packagePicksCommentsAct, useActFixture } from './helpers/job-act-fixture.ts';
 
 const fixture = useActFixture();
 

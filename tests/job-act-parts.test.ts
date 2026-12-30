@@ -11,7 +11,7 @@ import { commentPartsIssues, parsePartsIssue, partsIssueComments } from '../src/
 import { jobHash, parseCommentOnlyAct } from '../src/job-api.ts';
 import { PNG } from 'pngjs';
 import { parseCommentsAct, projectComments } from '../src/job-host.ts';
-import { useActFixture } from './helpers/job-act-fixture.ts';
+import { packagePicksCommentsAct, useActFixture } from './helpers/job-act-fixture.ts';
 
 const fixture = useActFixture();
 

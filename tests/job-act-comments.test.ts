@@ -4,7 +4,7 @@ import { jobHash } from '../src/job-api.ts';
 import { parseCommentsAct, parseContextCommentsAct, projectComments, parseRecordAct } from '../src/job-host.ts';
 import { legacyFeedbackComments } from '../src/feedback-export.ts';
 import legacyComments from './fixtures/comments-contract-legacy.json';
-import { commentsAct, useActFixture } from './helpers/job-act-fixture.ts';
+import { commentsAct, packagePicksCommentsAct, useActFixture } from './helpers/job-act-fixture.ts';
 
 const fixture = useActFixture();
 
@@ -118,23 +118,6 @@ test('#646 question-answer-anchor-excluded: no question/ask feedback arm is inve
     expect(() => parseCommentsAct({...act, value: {...act.value, comments: [{text: 'Answer text', anchor}]}})).toThrow('JOB_ACT_INVALID');
   }
 });
-
-function packagePicksCommentsAct() {
-  const {source, ...envelope} = commentsAct();
-  const sha256 = 'a'.repeat(64);
-  const crop = {path: `comment-crops/${sha256}.png`, sha256, width: 2, height: 3};
-  return {...envelope, source: {...source, optionSet: {id: 'set-one', sha256}}, kind: 'interview-picks', value: {
-    questionId: 'question-one', note: '  Survey note\r\n', selections: [
-      {itemId: 'palette', optionId: 'other', otherText: '한글\r\n  '},
-      {itemId: 'framing', optionId: 'wide', otherText: null},
-    ],
-    comments: [
-      {text: '  첫 번째\r\n'},
-      {text: 'Second\t ', anchor: {name: 'reference.png'}},
-      {text: 'e\u0301\nThird', anchor: {name: 'reference.png', imageRegion: {x: 1, y: 2, width: 2, height: 3}, crop, nativeCrop: crop}},
-    ],
-  }};
-}
 
 test('#646 act@6 decodes package picks with exact comment text, order and image anchors', () => {
   const input = packagePicksCommentsAct();

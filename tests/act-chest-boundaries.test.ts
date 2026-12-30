@@ -14,7 +14,7 @@ const submission = {
 
 for (const name of ['constructor', '__proto__', 'toString']) {
   test(`UI submissions reject own ${name} and refuse it as a kind`, () => {
-    expect(parseUISubmission(submission)).toEqual(submission);
+    expect<unknown>(parseUISubmission(submission)).toEqual(submission);
     expect(() => parseUISubmission({...submission, [name]: true})).toThrow('JOB_REQUEST_INVALID');
     expect(() => parseUISubmission({...submission, kind: name})).toThrow('JOB_ACT_INVALID');
   });
