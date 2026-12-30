@@ -1,7 +1,6 @@
 import {isAbsolute, posix} from 'node:path';
-import {exactObject, parseFileRow} from './job-api.ts';
+import {exactObject, parseFileRow} from './job-api-common.ts';
 import {JOB_PREVIOUS_BUILD_SCHEMA, type JobFileIdentity, type JobPreviousBuild} from './job-contract.ts';
-import {readCheckpointEvidenceBytes} from './job-checkpoint-evidence.ts';
 import {JobError, jobPathTextLimit} from './job-validation.ts';
 import {packagePath, string} from './manifest-path.ts';
 import {fail} from './report.ts';
@@ -76,16 +75,6 @@ export function parsePreviousBuild(raw: unknown): JobPreviousBuild {
   return build;
 }
 
-export function readPreviousBuildFile(root: string, file: {path: string; sha256: string | null}, bytesRead?: number): Buffer {
-  return readCheckpointEvidenceBytes(root, file, previousBuildByteLimit - (bytesRead ?? 0), (failure, size) => {
-    if (failure === 'limit') {
-      const bound = bytesRead === undefined ? 'asset bytes' : 'closure bytes through asset';
-      return previousBuildLimit(bound, (bytesRead ?? 0) + size, previousBuildByteLimit, file.path);
-    }
-    return previousBuildFileError(file.path, failure === 'hash' ? 'hash mismatch' : 'asset unavailable or outside package');
-  });
-}
-
 export function modelPagePaths(modelPath: string, model: Record<string, unknown>, sealedPlayback = false): string[] {
   if (model.spec !== 'rigc-compiled/3') fail('model.spec', 'rigc-compiled/3, produced by a gated rigc build');
   if (!Array.isArray(model.pages)) fail('model.pages', 'array');
@@ -118,18 +107,4 @@ export function previousModelPages(path: string, bytes: Buffer, strict = false):
     if (error instanceof JobError && error.code === previousBuildInvalid) throw error;
     throw previousBuildFileError(path, 'invalid compiled model or runtime page');
   }
-}
-
-export function admitPreviousBuild(root: string, build: JobPreviousBuild): void {
-  let bytesRead = 0;
-  const read = (file: JobFileIdentity) => {
-    const bytes = readPreviousBuildFile(root, file, bytesRead);
-    bytesRead += bytes.length;
-    return bytes;
-  };
-  const paths = previousModelPages(build.model.path, read(build.model));
-  if (paths.length !== build.pages.length || build.pages.some(page => !paths.includes(page.path)))
-    throw previousBuildFileError(build.model.path, 'runtime pages differ from declared closure');
-  read(build.atlas);
-  for (const page of build.pages) read(page);
 }

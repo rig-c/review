@@ -23,14 +23,14 @@ import { object } from './value-checks.ts';
 
 import {packagePath, string} from './manifest-path.ts';
 import {
-  admitPreviousBuild, modelPagePaths, parsePreviousBuild, previousBuildFileError, previousBuildFiles,
-  previousBuildInvalid, previousBuildLimit, previousModelPages, readPreviousBuildFile,
+  previousBuildByteLimit, modelPagePaths, parsePreviousBuild, previousBuildFileError, previousBuildFiles,
+  previousBuildInvalid, previousBuildLimit, previousModelPages,
 } from './manifest-previous-build.ts';
 
 export {packagePath, string} from './manifest-path.ts';
 export {
-  admitPreviousBuild, parsePreviousBuild, previousBuildByteLimit, previousBuildFileError,
-  previousBuildFiles, previousBuildLimit, readPreviousBuildFile,
+  parsePreviousBuild, previousBuildByteLimit, previousBuildFileError,
+  previousBuildFiles, previousBuildLimit,
 } from './manifest-previous-build.ts';
 export { object } from './value-checks.ts';
 export { parsePanelComposition } from './job-contract.ts';
@@ -91,6 +91,30 @@ export async function safeFile(root: string, path: string): Promise<string> {
   packagePath(path); const full = await realpath(resolve(root, path)); const rel = relative(root, full);
   if (!rel || rel.startsWith('..' + '/') || rel === '..' || isAbsolute(rel)) fail(path, 'file inside package (symlinks may not escape)');
   if (!(await stat(full)).isFile()) fail(path, 'regular file'); return full;
+}
+
+export function readPreviousBuildFile(root: string, file: {path: string; sha256: string | null}, bytesRead?: number): Buffer {
+  return readCheckpointEvidenceBytes(root, file, previousBuildByteLimit - (bytesRead ?? 0), (failure, size) => {
+    if (failure === 'limit') {
+      const bound = bytesRead === undefined ? 'asset bytes' : 'closure bytes through asset';
+      return previousBuildLimit(bound, (bytesRead ?? 0) + size, previousBuildByteLimit, file.path);
+    }
+    return previousBuildFileError(file.path, failure === 'hash' ? 'hash mismatch' : 'asset unavailable or outside package');
+  });
+}
+
+export function admitPreviousBuild(root: string, build: JobPreviousBuild): void {
+  let bytesRead = 0;
+  const read = (file: JobFileIdentity) => {
+    const bytes = readPreviousBuildFile(root, file, bytesRead);
+    bytesRead += bytes.length;
+    return bytes;
+  };
+  const paths = previousModelPages(build.model.path, read(build.model));
+  if (paths.length !== build.pages.length || build.pages.some(page => !paths.includes(page.path)))
+    throw previousBuildFileError(build.model.path, 'runtime pages differ from declared closure');
+  read(build.atlas);
+  for (const page of build.pages) read(page);
 }
 
 export function parseManifest(input: unknown): ReviewManifest {
