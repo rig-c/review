@@ -145,7 +145,7 @@ test('#1249 the comment row attaches settled Made correction evidence to the ori
   const {readFile}=await import('node:fs/promises');
   const {parseFeedback}=await import('../src/session.ts');
   const main=controllerSource('feedback-screen','record-screen');
-  const comments=await readFile(new URL('../web/stage-comments.ts',import.meta.url),'utf8');
+  const comments=await readFile(new URL('../web/stage-comment-details.ts',import.meta.url),'utf8');
   const rowStart=comments.indexOf('function hasPinnedComment('),rowEnd=comments.indexOf('type CommentPicture=',rowStart);
   const actionStart=main.indexOf('function renderCommentDetails('),actionEnd=main.indexOf('function download(',actionStart);
   const guardStart=main.indexOf('function commentCaptureRefusal():'),guardEnd=main.indexOf('function sealedReferenceCamera(',guardStart);

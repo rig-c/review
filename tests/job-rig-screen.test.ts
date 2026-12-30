@@ -241,7 +241,7 @@ test('#798 direction comments restore cannot override the inspection draft verdi
 
 test('#798 and #1143 direction keep Comments and gate the angle tool while preserving the rig inspector',async()=>{
  const main=await Bun.file(new URL('../web/main.ts',import.meta.url)).text()+controllerSource('record-screen');
- const commentsSource=await Bun.file(new URL('../web/stage-comments.ts',import.meta.url)).text();
+ const commentsSource=await Bun.file(new URL('../web/stage-comment-details.ts',import.meta.url)).text();
  const start=main.indexOf('function showRecordComments('),end=main.indexOf('/** Publications without a picture',start);
  const detailsStart=commentsSource.indexOf('export function hideProposalFields('),detailsEnd=commentsSource.indexOf('export function setStageCommentCount(',detailsStart);
  expect(start).toBeGreaterThanOrEqual(0);expect(end).toBeGreaterThan(start);

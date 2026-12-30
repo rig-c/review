@@ -82,7 +82,8 @@ function object(value: unknown): Record<string, unknown> {
 export function parseDesignation(value: unknown): WorkspaceDesignation {
   const row = object(value), inputs = object(row.inputs);
   if (Object.keys(row).some(key => !['key', 'contentHash', 'inputs', 'cwd', 'viewOnly'].includes(key)) ||
-      !capabilityPattern.test(String(row.key)) || !capabilityPattern.test(String(row.contentHash)) ||
+      typeof row.key !== 'string' || !capabilityPattern.test(row.key) ||
+      typeof row.contentHash !== 'string' || !capabilityPattern.test(row.contentHash) ||
       typeof row.cwd !== 'string' || row.cwd.length > 4096 || !isAbsolute(row.cwd) || typeof row.viewOnly !== 'boolean') {
     throw workspaceError('WORKSPACE_REQUEST_INVALID');
   }

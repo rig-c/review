@@ -9,7 +9,7 @@ import type { Feedback } from '../src/session.ts';
 
 test('Bar 6 reviewer-text surfaces: renderProposals, renderFeedback, stage-comments, checkpoint notes, and finding inputs keep catalogue-matching reviewer text byte-identical in ko while old-code controls fail',async()=>{
  const mainSource=controllerSource('feedback-screen');
- const stageSource=await readFile(new URL('../web/stage-comments.ts',import.meta.url),'utf8');
+ const stageSource=await readFile(new URL('../web/stage-comment-details.ts',import.meta.url),'utf8');
  const compareSource=await readFile(new URL('../web/pair-review.ts',import.meta.url),'utf8');
  const controls=(await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8')).split('export type ThemePreference')[0]!.replace(/^import .*\n/gm,'').replaceAll('export const','const');
 
