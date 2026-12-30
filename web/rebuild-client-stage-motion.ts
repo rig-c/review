@@ -71,6 +71,11 @@ export async function stageApplyRetarget(screen:StageJobScreen,body:{
  * the pending op list as they were and shows the producer/compiler refusal verbatim.
  */
 export async function stageApplyAnimation(screen:StageJobScreen,ops:readonly AnimationSourceOp[]):Promise<AnimationJobView|RebuildRefusal|null> {
+ // A pending Compare request can finish after the shared panel has switched sides.
+ const reportError=(text:string)=>{
+  if(screen.selected())screen.animation()?.setEditorStatus(text,true);
+  else screen.inactive?.(undefined,{text,error:true});
+ };
  if(screen.busy()){screen.animation()?.setEditorStatus('REBUILD_BUSY: an Apply is still running',true);return null;}
  const readOnly=screen.readOnly();
  if(readOnly){screen.animation()?.setEditorStatus(readOnly,true);return null;}
@@ -79,18 +84,18 @@ export async function stageApplyAnimation(screen:StageJobScreen,ops:readonly Ani
  const status=state.rebuildStatus??await screen.loadStatus();
  if(!status?.inputs){
   const reason=status?.reason??'REBUILD_STATUS_UNAVAILABLE';
-  if(screen.selected())screen.animation()?.setEditorStatus(reason,true);
+  reportError(reason);
   return null;
  }
  const animSource=status.animations;
  if(!animSource?.available||!animSource.sha256){
   const reason=animSource?.reason??'ANIMATION_SOURCE_MISSING: config.json does not declare an "animations_from" motion spec file.';
-  if(screen.selected())screen.animation()?.setEditorStatus(reason,true);
+  reportError(reason);
   return null;
  }
  const scheduled=screen.schedule();
  if(scheduled&&'error' in scheduled){
-  if(screen.selected())screen.animation()?.setEditorStatus(scheduled.error,true);
+  reportError(scheduled.error);
   screen.message(scheduled.error,true);
   return {status:'refused',error:scheduled.error,producerLine:scheduled.error};
  }
@@ -101,8 +106,10 @@ export async function stageApplyAnimation(screen:StageJobScreen,ops:readonly Ani
  };
  const world=screen.world();
  screen.setBusy(true);
+ // Compare shares one panel. Its side-scoped accessor returns null after a switch.
+ const panel=screen.animation();
  if(screen.selected()){
-  screen.animation()?.busy(true);
+  panel?.busy(true);
   screen.animation()?.setEditorStatus(screen.animationApplyText(animSource.path??'animations_from',ops.length),false);
  }
  try{
@@ -111,7 +118,7 @@ export async function stageApplyAnimation(screen:StageJobScreen,ops:readonly Ani
    onLine:line=>{if(screen.selected())screen.animation()?.setEditorStatus(line.trim()||'…',false);},
   });
   if(!next){
-   if(screen.selected())screen.animation()?.setEditorStatus(outcome.text,true);
+   reportError(outcome.text);
    screen.message(outcome.text,true);
    return result;
   }
@@ -129,12 +136,12 @@ export async function stageApplyAnimation(screen:StageJobScreen,ops:readonly Ani
   return result;
  }catch(error){
   const text=`REBUILD_FAILED: ${stageBuildErrorText(error)}`;
-  if(screen.selected())screen.animation()?.setEditorStatus(text,true);
+  reportError(text);
   screen.message(text,true);
   return {status:'refused',error:text,producerLine:null};
  }finally{
   screen.setBusy(false);
-  screen.animation()?.busy(false);
+  panel?.busy(false);
  }
 }
 
@@ -143,10 +150,11 @@ export async function stageResetAnimation(screen:StageJobScreen):Promise<void> {
  screen.animation()?.resetEdits();
  screen.beforeAnimationReset?.();
  if(screen.state.appliedOnStage){
-  screen.animation()?.busy(true);
+  const panel=screen.animation();
+  panel?.busy(true);
   try{await screen.resetForAnimation();}
   finally{
-   screen.animation()?.busy(false);
+   panel?.busy(false);
    if(screen.selected())screen.animation()?.resetEdits();
    else screen.inactive?.([],undefined,true);
   }

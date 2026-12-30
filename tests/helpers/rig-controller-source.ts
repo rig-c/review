@@ -1,13 +1,17 @@
 import {readFileSync} from 'node:fs';
 import ts from 'typescript-api';
 
-type Controller = 'record-screen' | 'inspection-screen' | 'stage-jobs-screen' | 'stage-draft' | 'strip-export-controls';
+type Controller = 'player-screen' | 'playback-screen' | 'feedback-screen'
+ | 'record-screen' | 'inspection-screen' | 'stage-jobs-screen' | 'stage-draft' | 'strip-export-controls';
 
 /** The slice fixtures supply lexical variables. Resolve each live port through the
  * mount's actual forwarding getter, leaving literals, local names and keys intact. */
 export function controllerSource(...controllers:Controller[]):string {
  const main=readFileSync(new URL('../../web/main.ts',import.meta.url),'utf8');
- const ports=main.slice(main.indexOf('const ports:RigScreenPorts={'),main.indexOf('}=bindStageDraft(ports)'));
+ const startPorts=main.indexOf('const ports:RigScreenPorts={');
+ const endPorts=main.indexOf('\n};',startPorts);
+ if(startPorts<0||endPorts<startPorts)throw Error('Missing rig screen ports');
+ const ports=main.slice(startPorts,endPorts);
  return controllers.map(name=>{
   const source=readFileSync(new URL('../../web/'+name+'.ts',import.meta.url),'utf8');
   const file=ts.createSourceFile(name+'.ts',source,ts.ScriptTarget.Latest,true);

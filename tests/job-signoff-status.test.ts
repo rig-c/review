@@ -20,23 +20,25 @@ import {rigActBindingSource} from './helpers/rig-act-binding.ts';
 // comment-act and act-bar renderers. The surrounding viewport has no role here.
 const main = ts.createSourceFile('main.ts', readFileSync(new URL('../web/main.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
 const mount = main.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'mountRigScreen')!;
+const feedback = ts.createSourceFile('feedback-screen.ts',controllerSource('feedback-screen'),ts.ScriptTarget.Latest,true);
 const record = ts.createSourceFile('record-screen.ts',controllerSource('record-screen'),ts.ScriptTarget.Latest,true);
 const renderers = ['message', 'commentHost', 'sentAloneRows', 'isSentAlone', 'markSentAlone', 'unsentComments',
   'renderDraftState', 'renderRecordForms'];
 const snippets = renderers.map(name => {
-  const renderer = [...mount.body!.statements,...record.statements].find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
+  const renderer = [...mount.body!.statements,...feedback.statements,...record.statements].find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
   if (!renderer) throw new Error(`Missing production renderer: ${name}`);
   return renderer.getText();
 });
 for (const varName of ['commentBinding', 'hasUnsentComments', 'hasUnsentContent']) {
-  const variable = mount.body!.statements.find(node => ts.isVariableStatement(node) &&
+  const variable = feedback.statements.find(node => ts.isVariableStatement(node) &&
     node.declarationList.declarations.some(({name}) => ts.isIdentifier(name) && name.text === varName));
-  if (variable) snippets.push(variable.getText(main));
+  if (!variable) throw new Error(`Missing production binding: ${varName}`);
+  snippets.push(variable.getText(feedback));
 }
-const sendCommentsClick = mount.body!.statements.find(node => ts.isExpressionStatement(node) && node.getText(main).startsWith('sendComments.onclick='));
+const sendCommentsClick = feedback.statements.find(node => ts.isExpressionStatement(node) && node.getText(feedback).startsWith('sendComments.onclick='));
 if (!sendCommentsClick) throw new Error('Missing production sendComments.onclick');
-snippets.push(sendCommentsClick.getText(main));
-snippets.push(rigActBindingSource(main.text));
+snippets.push(sendCommentsClick.getText(feedback));
+snippets.push(rigActBindingSource(feedback.text));
 const startRecord = record.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'startRecord')!;
 const attachment = startRecord.body!.statements.find(node => ts.isIfStatement(node) && node.getText(record).includes('host!.attach('))!;
 const dock = mount.body!.statements.find(node => ts.isVariableStatement(node) && node.getText(main).startsWith('const communicationDock='));

@@ -4,6 +4,7 @@
  * (web/stage-pick.ts) are bound to one stage, the way the inspection binds them to the rig viewport, and the impulse is
  * the real `dragImpulse`. Only the DOM is substituted.
  */
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import type {PosedFrame} from '@rig-c/play';
@@ -105,5 +106,5 @@ test('#331: the rig view carries its player, the comparison carries both sides, 
  expect(pair).toContain("for(const side of ['a','b'] as const){const impulse=dragImpulse(dx,dy,stage.pairScales[side]);if(impulse)stage.pairPlayers[side]?.moved(impulse);}");
  // The retired Drag to trail toggle left no second drag handler behind.
  const controls=await readFile(new URL('../web/view-controls.ts',import.meta.url),'utf8');
- for(const source of [main,entry,pair,controls,await readFile(new URL('../web/index.html',import.meta.url),'utf8')])expect(source).not.toContain('drag-trail');
+ for(const source of [main,entry,controllerSource('player-screen','playback-screen','feedback-screen'),pair,controls,await readFile(new URL('../web/index.html',import.meta.url),'utf8')])expect(source).not.toContain('drag-trail');
 });

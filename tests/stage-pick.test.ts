@@ -121,5 +121,10 @@ test('#330: the stage hit test is called from web/stage-pick.ts only, and the in
   if(/\bpickedSlot\(/.test(source.replace(/export function pickedSlot\(/,'')))callers.push(name);
  }
  expect(callers).toEqual(['stage-pick.ts']);
- expect(await readFile(new URL('animation-inspection.ts',dir),'utf8')).toContain('bindStagePick(');
+ const panel=await readFile(new URL('animation-inspection.ts',dir),'utf8');
+ expect(panel).toContain("from './animation-panel-stage.ts'");
+ expect(panel).toContain('new AnimationStage(');
+ const stage=await readFile(new URL('animation-panel-stage.ts',dir),'utf8');
+ expect(stage).toContain("from './stage-pick.ts'");
+ expect(stage).toContain('bindStagePick(');
 });

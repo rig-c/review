@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -23,7 +24,7 @@ const expected = {
 
 const fractionalTake = { duration: 10 / 3, loop: false };
 async function frameTransportRenderer() {
-  const main = await Bun.file(new URL('../web/main.ts', import.meta.url)).text();
+  const main = controllerSource('playback-screen');
   const inspector = await Bun.file(new URL('../web/inspector-blocks.ts', import.meta.url)).text();
   const start = main.indexOf('function renderFrameTransport(): void {');
   const end = main.indexOf('function activeTransportClock()', start);
@@ -200,7 +201,7 @@ test('the single-package API binds declared attachment sets and direction to the
 });
 
 test('joined Made correction refusal uses the direction catalog ID in both languages', async () => {
-  const main = await readFile(new URL('../web/main.ts', import.meta.url), 'utf8');
+  const main = controllerSource('feedback-screen');
   const start = main.indexOf('function correctionSelection(');
   const selection = main.slice(start, main.indexOf('function download(', start));
   const refusal = /if \(stage === 'direction-review' && joined\) \{\s*if \(path === 'made'\) throw new Error\(t\('([^']+)'\)\)/.exec(selection);

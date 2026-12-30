@@ -44,14 +44,14 @@ test.each([
 });
 
 test('#1316 the Rig and Comments refusals name the renderer or the actual numeric limit in EN and KO', () => {
-  const main = readFileSync(new URL('../web/main.ts', import.meta.url), 'utf8')+controllerSource('record-screen');
+  const main = controllerSource('player-screen','record-screen');
   const extract = (start: string, end: string) => {
     const first = main.indexOf(start), last = main.indexOf(end, first);
     expect(first).toBeGreaterThanOrEqual(0);
     expect(last).toBeGreaterThan(first);
     return new Bun.Transpiler({loader: 'ts'}).transformSync(main.slice(first, last));
   };
-  const rigGuard = extract('const renderer=player.renderer;\n   if(!(renderer instanceof CanvasRenderer))', 'const drawn={player,frame,projection:');
+  const rigGuard = extract('const renderer=player.renderer;\n   if(!(renderer instanceof CanvasRenderer))', 'const drawn={player:player,frame,projection:');
   const refusal = extract('function sceneCameraError(', 'async function loadSceneCamera(') +
     extract('function commentCaptureRefusal(', '/** #1048:');
   const pane = {clientWidth: 100, clientHeight: 100, clientLeft: 0, clientTop: 0,
@@ -87,7 +87,7 @@ test('#1316 the Rig and Comments refusals name the renderer or the actual numeri
 });
 
 test('#1316 browser refuses an oversized streamed report before hashing or binding', async () => {
-  const main = readFileSync(new URL('../web/main.ts', import.meta.url), 'utf8');
+  const main = controllerSource('player-screen');
   const start = main.indexOf('async function loadSceneCamera('), end = main.indexOf('function configurePartSets(', start);
   expect(start).toBeGreaterThanOrEqual(0);
   expect(end).toBeGreaterThan(start);

@@ -1,13 +1,21 @@
 import type {AnimationInspectionPanel} from './animation-inspection.ts';
 import type {AnimationView} from './animation-panel-view.ts';
+import {isMotionNumber} from '../src/animation-ops-curves.ts';
 import {cleanMotionNumber} from '../src/animation-ops.ts';
 import {actionButton as button} from './view-controls.ts';
 
 type View=Pick<AnimationView,'at'|'isBusy'|'options'|'selectedKey'>;
-type Actions=Pick<AnimationInspectionPanel,'gateInfo'|'tracksInfo'|'insertKey'|'selectedKeyInfo'|'selectedKeysInfo'|'moveSelection'|'setKeyTime'|'setKeyValue'|'deleteSelection'|'deleteKey'>;
+type Actions=Pick<AnimationInspectionPanel,'setEditorStatus'|'gateInfo'|'tracksInfo'|'insertKey'|'selectedKeyInfo'|'selectedKeysInfo'|'moveSelection'|'setKeyTime'|'setKeyValue'|'deleteSelection'|'deleteKey'>;
 
 export class AnimationKeyInspector {
  constructor(private readonly panel:Actions,private readonly view:View){}
+
+ private readNumber(input:HTMLInputElement){
+  const value=input.value.trim()?Number(input.value):NaN;
+  if(isMotionNumber(value))return value;
+  this.panel.setEditorStatus(`ANIMATION_NUMBER_NONFINITE: ${value}`,true);
+  return null;
+ }
 
  /**
   * Fixed-height single-row Key Bar. Both the insert controls and the selected-key fields
@@ -59,7 +67,8 @@ export class AnimationKeyInspector {
 
   const addBtn=button('+ Add key',()=>{
    const tIdx=Number(trackSel.value);
-   const tVal=Number(timeIn.value);
+   const tVal=this.readNumber(timeIn);
+   if(tVal===null)return;
    this.panel.insertKey(tIdx,tVal);
   });
   addBtn.dataset.insertKey='';
@@ -187,7 +196,8 @@ export class AnimationKeyInspector {
    timeInput.disabled=this.view.isBusy;
    if(document.activeElement!==timeInput)timeInput.value=String(cleanMotionNumber(info.time));
    timeInput.onchange=()=>{
-    const nextT=Number(timeInput.value);
+    const nextT=this.readNumber(timeInput);
+    if(nextT===null)return;
     if(multi.length>1){
      const delta=cleanMotionNumber(nextT-info.time);
      this.panel.moveSelection(multi.map(s=>({track:s.trackIndex,key:s.keyIndex})),delta);
@@ -208,7 +218,8 @@ export class AnimationKeyInspector {
      chIn.disabled=this.view.isBusy;
      if(document.activeElement!==chIn)chIn.value=String(ch.value);
      chIn.onchange=()=>{
-      const nextV=Number(chIn.value);
+      const nextV=this.readNumber(chIn);
+      if(nextV===null)return;
       this.panel.setKeyValue(info.trackIndex,info.keyIndex,ch.index,nextV);
      };
     });
@@ -227,7 +238,8 @@ export class AnimationKeyInspector {
      chInput.dataset.channelField=ch.field;
      chInput.value=String(ch.value);
      chInput.onchange=()=>{
-      const nextV=Number(chInput.value);
+      const nextV=this.readNumber(chInput);
+      if(nextV===null)return;
       this.panel.setKeyValue(info.trackIndex,info.keyIndex,ch.index,nextV);
      };
      chWrap.append(chInput);

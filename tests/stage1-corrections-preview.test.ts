@@ -128,7 +128,7 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
    },
   });
 
-  const mainSource=await readFile('web/main.ts','utf8')+controllerSource('stage-jobs-screen','stage-draft');
+  const mainSource=await readFile('web/main.ts','utf8')+controllerSource('player-screen','playback-screen','stage-jobs-screen','stage-draft');
   const sliceBetween=(start:string,end:string,includeEnd=false)=>{
    const a=mainSource.indexOf(start),b=mainSource.indexOf(end,a);
    if(a<0||b<a)throw new Error(`Missing slice ${start} .. ${end}`);
@@ -149,7 +149,8 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
    sliceBetween('let partModel:unknown=null;','const viewDisposers:(()=>void)[]=[];',true).replace('let inspectorTabs:ReturnType<typeof bindInspectorTabs>|null=null;','let inspectorTabs=stageInspectorTabs;'),
    sliceBetween('\nconst layers=','let referenceSize:'),
    sliceBetween('function setView(','function setReferenceInput('),
-   sliceBetween('function drawRig(','function chooseAnimation('),
+   sliceBetween('function drawRig(','function configureTurnPad('),
+   sliceBetween('function candidateTake(','function chooseAnimation('),
    sliceBetween('function stageLoadInputs(','async function initPlayer('),
    sliceBetween('function showInspector(','function bindInspector('),
    sliceBetween('function chestEvaluation(','const environmentInputs='),

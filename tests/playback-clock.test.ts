@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {RigPlayer} from '@rig-c/play';
@@ -82,7 +83,7 @@ test('a wrapping frame sounds the cues before the clip end and after the wrap',(
 });
 
 test('the loop wrap re-holds the video reference as the replaced seek(0) did',async()=>{
- const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const main=controllerSource('playback-screen');
  const wrap=main.slice(main.indexOf('if (next.wrapped) {'),main.indexOf('if (player && player.current && next.steps.length)'));
  expect(wrap).toContain("clipMoved({ kind: 'replay' })");
  expect(wrap).toContain('holdVideoReference(video, referenceGeneration)');
@@ -116,7 +117,7 @@ test('#559 successor preserves full-precision seek and paused samples at the pla
 });
 
 test('#559 successor uses the shared immediate-seek input binding without a deferred change handler',async()=>{
- const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+ const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('playback-screen');
  const inspector=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
  expect(main).toContain('transportControls.bindTime()');
  const binding=inspector.match(/input\('scrub'\)\.oninput = \(\) => \{[^}]+\};/)![0];

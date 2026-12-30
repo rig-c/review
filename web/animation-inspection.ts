@@ -1,8 +1,6 @@
 import type {BoneAdjust,PosedFrame,RigPlayer} from '@rig-c/play';
 import {
  boneHierarchy,
- CHANNELS,
- evaluateStoredChannel,
  readAnimationInspection,
  type AnimationInspection,
  type InspectionTarget,
@@ -12,8 +10,6 @@ import {
  AnimationOpBuilder,
  checkAnimationEditGate,
  classifyAnimationTracks,
- cleanMotionNumber,
- findBoneConstraint,
  overlayDraftOnInspection,
  type AnimationEditGate,
  type AnimationSourceOp,
@@ -23,7 +19,6 @@ import {
 import type {AppliedAnimation} from '../src/applied-context.ts';
 import {sourceTextContent} from './i18n.ts';
 import type {AnimationSourceView} from './rebuild-client.ts';
-import {bindStagePick,domHoverPainter,type StagePick} from './stage-pick.ts';
 import {InspectionSelection} from './inspection-selection.ts';
 import {animationPreviewAdjust} from './preview.ts';
 import {actionButton as button} from './view-controls.ts';
@@ -35,8 +30,8 @@ import {AnimationDock} from './animation-panel-dock.ts';
 import {AnimationKeyInspector} from './animation-panel-keys.ts';
 import {AnimationTimeline} from './animation-panel-timeline.ts';
 import {AnimationCurves} from './animation-panel-curves.ts';
-import {AnimationBoneTargets} from './animation-bone-targets.ts';
-import {inspectionBoneMatrix,poseTargets} from './animation-bone-math.ts';
+import {AnimationStage,type PoseGesture} from './animation-panel-stage.ts';
+import {AnimationKeySelection} from './animation-panel-selection.ts';
 export {buildRulerTicks} from './animation-timeline-math.ts';
 export {formatSeconds} from './format-seconds.ts';
 
@@ -102,23 +97,12 @@ export class AnimationInspectionPanel {
  private zoom=1;
  private poseMode:'rotate'|'translate'='rotate';
  private poseModeLockedByUser=false;
- private selection:InspectionSelection;
- private picks:HTMLElement;
- private bones=new Map<string,{x:number;y:number;a:number;b:number;c:number;d:number;hasMatrix:boolean}>();
- private frame:PosedFrame|null=null;
+ private readonly selection:InspectionSelection;
+ private readonly stage:AnimationStage;
+ private readonly keySelection:AnimationKeySelection;
  private space=false;
- private stagePick:StagePick|null=null;
  private disposers:(()=>void)[]=[];
- private boneButtons=new Map<string,HTMLButtonElement>();
- private bonePoints=false;
- private readonly targets=new AnimationBoneTargets({
-  bones:()=>this.bones,inspection:()=>this.inspection,selection:()=>this.selection.value(),
-  hasLayout:name=>(this.boneButtons.get(name)?.getBoundingClientRect?.().width??0)>0,
-  project:(x,y)=>this.options.project(x,y),
-  editable:()=>this.gateInfo().editable,tracks:()=>this.tracksInfo(),
- });
 
- // Keyed animation editing state (Slice 3 / Slice 3b / Slice 4a / Slice 4b / Slice 4c)
  private source:AnimationSourceView|null=null;
  private sourceLoaded=false;
  private sourceFallbackReason:string|null=null;
@@ -135,18 +119,6 @@ export class AnimationInspectionPanel {
  private lastNonEmptyAnimation='';
  private forceNextModelReload=false;
  private isBusy=false;
- private suppressNextBoneClick=false;
- private draggingStageBone:{
-  pointerId:number;
-  boneName:string;
-  mode:'rotate'|'translate';
-  startX:number;
-  startY:number;
-  moved:boolean;
-  undoGroupId:number;
-  originWorld:{x:number;y:number};
-  parentWorld:{x:number;y:number;a:number;b:number;c:number;d:number};
- }|null=null;
 
  private readonly dock:AnimationDock;
  private readonly keys:AnimationKeyInspector;
@@ -154,7 +126,7 @@ export class AnimationInspectionPanel {
  private readonly curves:AnimationCurves;
 
  constructor(private options:AnimationPanelOptions){
-  const {host,stage}=options;
+  const {host}=options;
   const panel=this;
   const view:AnimationView={
    options,
@@ -183,15 +155,22 @@ export class AnimationInspectionPanel {
   this.dock=new AnimationDock(this,view,ANIMATION_APPLY_ISOLATION_NOTE);
   this.keys=new AnimationKeyInspector(this,view);
   this.timeline=new AnimationTimeline(this,view,this.dock.panes.get('timeline')!,this.keys);
-  this.selection=new InspectionSelection(value=>{options.select(value);this.renderSelection();});
+  this.selection=new InspectionSelection(value=>{
+   this.timeline.cancelDrag();
+   this.curves.cancelDrag();
+   this.stage.selectionChanged(value);
+   options.select(value);
+   this.renderSelection();
+  });
+  this.keySelection=new AnimationKeySelection(this,view,()=>this.cancelDrags(),()=>{
+   this.syncTimelineKeysInPlace();
+   this.syncKeyInspectorInPlace();
+  });
   this.curves=new AnimationCurves(this,view,this.timeline,this.keys);
-  this.picks=document.createElement('div');this.picks.className='animation-stage-picks';stage.append(this.picks);
-  // #330: the click and the hover preview are one hit test (web/stage-pick.ts `pickAt`); the panel only supplies its state.
-  this.stagePick=bindStagePick({stage,project:(x,y)=>options.project(x,y),frame:()=>this.frame,enabled:()=>options.enabled(),held:()=>this.space,
-   selectable:slot=>this.has({kind:'slot',name:slot}),select:slot=>this.select({kind:'slot',name:slot}),paint:domHoverPainter(this.picks)});
+  this.stage=new AnimationStage(this,view,()=>this.space,value=>this.has(value),()=>this.document,rebuild=>this.refreshEdit(rebuild));
   const key=(e:KeyboardEvent)=>{
    if(options.active?.()===false){if(e.code==='Space'&&e.type==='keyup')this.space=false;return;}
-   if(e.code==='Space'){this.space=e.type==='keydown';this.stagePick?.refresh();}
+   if(e.code==='Space'){this.space=e.type==='keydown';this.stage.refreshPick();}
    if(e.type==='keydown'&&(e.key==='Delete'||e.key==='Backspace')&&!this.isBusy){
     const active=document.activeElement as Element|null;
     const inField=active&&typeof active.closest==='function'&&active.closest('input,textarea,select');
@@ -207,9 +186,9 @@ export class AnimationInspectionPanel {
     }
    }
   };
-  const blur=()=>{this.space=false;if(options.active?.()!==false)this.stagePick?.reset();};
+  const blur=()=>{this.space=false;if(options.active?.()!==false)this.stage.resetPick();};
   window.addEventListener('keydown',key);window.addEventListener('keyup',key);window.addEventListener('blur',blur);
-  this.disposers.push(()=>{this.stagePick?.dispose();window.removeEventListener('keydown',key);window.removeEventListener('keyup',key);window.removeEventListener('blur',blur);});
+  this.disposers.push(()=>{window.removeEventListener('keydown',key);window.removeEventListener('keyup',key);window.removeEventListener('blur',blur);});
 
   if(typeof ResizeObserver!=='undefined'&&typeof host.closest==='function'){
    const playbackPanel=host.closest<HTMLElement>('[data-inspector-panel]');
@@ -298,6 +277,9 @@ export class AnimationInspectionPanel {
  importSideState(state:AnimationSideState|null){
   this.cancelDrags();
   this.forceNextModelReload=true;
+  // The next model belongs to the incoming side. Compare its clip with that side's saved clip.
+  this.lastNonEmptyAnimation=state?.animation||state?.selectedKey?.animation||'';
+  this.poseModeLockedByUser=state?.poseModeLockedByUser??false;
   if(!state){
    this.document=null;
    this.baseInspection=null;
@@ -373,10 +355,7 @@ export class AnimationInspectionPanel {
   this.inspection=null;
   this.track=null;
   this.curves.clearChannel();
-  this.frame=null;
-  this.bones.clear();
-  this.boneButtons.clear();
-  this.picks.replaceChildren();
+  this.stage.clear();
   try{
    this.baseInspection=readAnimationInspection(doc,animation);
    boneHierarchy(this.baseInspection);
@@ -543,10 +522,7 @@ export class AnimationInspectionPanel {
 
  markApplied(ops:readonly AnimationSourceOp[],statusText:string,isError=false){
   this.appliedOps=ops.map(o=>structuredClone(o));
-  this.syncEffectiveInspection(true);
-  this.renderEditorBar();
-  this.timeline.renderTimeline();
-  this.renderChannels();
+  this.refreshEdit(true);
   this.setEditorStatus(statusText,isError);
  }
 
@@ -559,10 +535,7 @@ export class AnimationInspectionPanel {
   const nextApplied=applied?applied.ops.map(o=>structuredClone(o)):[];
   if(JSON.stringify(this.appliedOps)!==JSON.stringify(nextApplied)){
    this.appliedOps=nextApplied;
-   this.syncEffectiveInspection(true);
-   this.renderEditorBar();
-   this.timeline.renderTimeline();
-   this.renderChannels();
+   this.refreshEdit(true);
   }
   const curStatus=sourceTextContent(this.dock.editorStatus).trim();
   if(applied){
@@ -596,15 +569,7 @@ export class AnimationInspectionPanel {
   try{
    this.options.pause?.();
    this.builder!.apply(op);
-   this.syncEffectiveInspection(true);
-   this.renderEditorBar();
-   if(opts.skipTimelineDomRebuild){
-    this.syncTimelineKeysInPlace();
-    this.syncKeyInspectorInPlace();
-   }else{
-    this.timeline.renderTimeline();
-   }
-   this.renderChannels();
+   this.refreshEdit(!opts.skipTimelineDomRebuild);
    this.setEditorStatus(`Applied ${op.op} on ${op.animation} track ${op.track} (${this.builder!.ops.length} pending op(s), preview active).`,false);
    return {ok:true,ops:this.builder!.ops};
   }catch(e){
@@ -645,75 +610,11 @@ export class AnimationInspectionPanel {
  }
 
  insertKey(trackIndex:number,time:number,value?:readonly number[]){
-  const gate=this.gateInfo();
-  if(!gate.editable){
-   const err=`${gate.code}: ${gate.reason??'animation is read-only'}`;
-   this.setEditorStatus(err,true);
-   return {ok:false as const,error:err};
-  }
-  const clss=this.tracksInfo();
-  const cls=clss[trackIndex];
-  if(!cls||!cls.editable){
-   const err=cls?`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`:`ANIMATION_TRACK_OUT_OF_RANGE: track ${trackIndex}`;
-   this.setEditorStatus(err,true);
-   return {ok:false as const,error:err};
-  }
-  let resolvedValue=value;
-  if(!resolvedValue){
-   const inspTrack=this.inspection?.tracks.find(t=>t.kind==='bone'&&t.target===cls.target&&t.name===cls.property);
-   const vals:number[]=[];
-   for(let c=0;c<cls.channels;c++){
-    const sampled=inspTrack?evaluateStoredChannel(inspTrack,c,time):null;
-    if(sampled!==null&&Number.isFinite(sampled)){
-     vals.push(cleanMotionNumber(sampled));
-    }else{
-     const doc=this.draftDocument() as {animations?:Record<string,{tracks?:Array<{keys?:Array<{v?:number[]}>}>}>}|undefined;
-     const fallback=doc?.animations?.[this.animation]?.tracks?.[trackIndex]?.keys?.[0]?.v?.[c]??0;
-     vals.push(cleanMotionNumber(fallback));
-    }
-   }
-   resolvedValue=vals;
-  }
-  const res=this.applyOp({
-   op:'insert_key',
-   animation:this.animation,
-   track:trackIndex,
-   time,
-   value:resolvedValue,
-  });
-  if(res.ok){
-   const rawKeys=this.readDraftTrackKeys(trackIndex);
-   const insertedIdx=rawKeys.findIndex(k=>k.t===cleanMotionNumber(time));
-   if(insertedIdx>=0){
-    const inspTrack=this.inspection?.tracks.find(t=>t.kind==='bone'&&t.target===cls.target&&t.name===cls.property);
-    const sel={animation:this.animation,trackIndex,keyIndex:insertedIdx,pointer:inspTrack?.pointer??''};
-    this.selectedKey=sel;
-    this.selectedKeys=[sel];
-    this.autoSyncPoseModeFromProperty(cls.property);
-    this.syncTimelineKeysInPlace();
-    this.syncKeyInspectorInPlace();
-   }
-  }
-  return res;
+  return this.keySelection.insertKey(trackIndex,time,value);
  }
 
  deleteKey(trackIndex:number,keyIndex:number){
-  const res=this.applyOp({op:'delete_key',animation:this.animation,track:trackIndex,key:keyIndex});
-  if(res.ok){
-   const rawKeys=this.readDraftTrackKeys(trackIndex);
-   if(this.selectedKey&&this.selectedKey.trackIndex===trackIndex){
-    if(rawKeys.length===0){
-     this.selectedKey=null;
-     this.selectedKeys=[];
-    }else{
-     this.selectedKey={...this.selectedKey,keyIndex:Math.min(keyIndex,rawKeys.length-1)};
-     this.selectedKeys=[this.selectedKey];
-    }
-    this.syncTimelineKeysInPlace();
-    this.syncKeyInspectorInPlace();
-   }
-  }
-  return res;
+  return this.keySelection.deleteKey(trackIndex,keyIndex);
  }
 
  deleteSelection(
@@ -736,10 +637,7 @@ export class AnimationInspectionPanel {
    this.builder!.deleteSelection(this.animation,targets);
    this.selectedKey=null;
    this.selectedKeys=[];
-   this.syncEffectiveInspection(true);
-   this.renderEditorBar();
-   this.timeline.renderTimeline();
-   this.renderChannels();
+   this.refreshEdit(true);
    this.setEditorStatus(`Deleted ${targets.length} selected key(s) (${this.builder!.ops.length} pending op(s)).`,false);
    return {ok:true,ops:this.builder!.ops};
   }catch(e){
@@ -776,10 +674,7 @@ export class AnimationInspectionPanel {
   if(!this.builder)return false;
   const undone=this.builder.undo();
   if(!undone)return false;
-  this.syncEffectiveInspection(true);
-  this.renderEditorBar();
-  this.timeline.renderTimeline();
-  this.renderChannels();
+  this.refreshEdit(true);
   this.setEditorStatus(`Undid last pending op (${this.builder.ops.length} pending op(s) remaining).`,false);
   return true;
  }
@@ -790,10 +685,7 @@ export class AnimationInspectionPanel {
   for(const op of this.appliedOps){
    try{this.builder.apply(op);}catch{break;}
   }
-  this.syncEffectiveInspection(true);
-  this.renderEditorBar();
-  this.timeline.renderTimeline();
-  this.renderChannels();
+  this.refreshEdit(true);
   this.setEditorStatus('Discarded unapplied animation edits.',false);
  }
 
@@ -804,156 +696,27 @@ export class AnimationInspectionPanel {
   }
   this.selectedKey=null;
   this.selectedKeys=[];
-  this.syncEffectiveInspection(true);
-  this.renderEditorBar();
-  this.timeline.renderTimeline();
-  this.renderChannels();
+  this.refreshEdit(true);
   this.setEditorStatus('Reset: no pending animation ops.',false);
  }
 
  isKeySelected(trackIndex:number,keyIndex:number):boolean{
-  if(this.selectedKeys.some(s=>s.animation===this.animation&&s.trackIndex===trackIndex&&s.keyIndex===keyIndex)){
-   return true;
-  }
-  return (
-   this.selectedKey!==null&&
-   this.selectedKey.animation===this.animation&&
-   this.selectedKey.trackIndex===trackIndex&&
-   this.selectedKey.keyIndex===keyIndex
-  );
+  return this.keySelection.isKeySelected(trackIndex,keyIndex);
  }
 
- selectedKeysInfo():SelectedAnimationKey[]{
-  const list=this.selectedKeys.filter(s=>s.animation===this.animation);
-  if(list.length>0)return [...list];
-  if(this.selectedKey&&this.selectedKey.animation===this.animation)return [this.selectedKey];
-  return [];
- }
-
- private resolveEditableKey(trackIndex:number,keyIndex:number){
-  const gate=this.gateInfo();
-  if(!gate.editable){this.setEditorStatus(`${gate.code}: ${gate.reason}`,true);return null;}
-  const cls=this.tracksInfo()[trackIndex];
-  if(!cls){this.setEditorStatus(`ANIMATION_TRACK_OUT_OF_RANGE: track ${trackIndex}`,true);return null;}
-  if(!cls.editable){this.setEditorStatus(`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`,true);return null;}
-  const k=this.readDraftTrackKeys(trackIndex)[keyIndex];
-  if(!k){this.setEditorStatus(`ANIMATION_KEY_OUT_OF_RANGE: key ${keyIndex} on track ${trackIndex}`,true);return null;}
-  const inspTrack=this.inspection?.tracks.find(t=>t.kind==='bone'&&t.target===cls.target&&t.name===cls.property)??null;
-  return {cls,inspTrack,k};
- }
+ selectedKeysInfo():SelectedAnimationKey[]{return this.keySelection.selectedKeysInfo();}
+ selectedKeyInfo(){return this.keySelection.selectedKeyInfo();}
 
  toggleKeySelection(trackIndex:number,keyIndex:number,pointerHint?:string):boolean{
-  const resolved=this.resolveEditableKey(trackIndex,keyIndex);
-  if(!resolved)return false;
-  const {cls,inspTrack}=resolved;
-  const pointer=pointerHint??inspTrack?.pointer??'';
-  const current=this.selectedKeysInfo();
-  const existingIdx=current.findIndex(s=>s.trackIndex===trackIndex&&s.keyIndex===keyIndex);
-  if(existingIdx>=0){
-   current.splice(existingIdx,1);
-   this.selectedKeys=current;
-   this.selectedKey=current.at(-1)??null;
-  }else{
-   const entry:SelectedAnimationKey={animation:this.animation,trackIndex,keyIndex,pointer};
-   current.push(entry);
-   this.selectedKeys=current;
-   this.selectedKey=entry;
-   this.autoSyncPoseModeFromProperty(cls.property);
-  }
-  this.syncTimelineKeysInPlace();
-  this.syncKeyInspectorInPlace();
-  this.setEditorStatus(`Selected ${this.selectedKeys.length} key(s) across ${new Set(this.selectedKeys.map(s=>s.trackIndex)).size} track(s).`,false);
-  return true;
+  return this.keySelection.toggleKeySelection(trackIndex,keyIndex,pointerHint);
  }
 
  selectKeys(selections:ReadonlyArray<{track:number;key:number}>):boolean{
-  const gate=this.gateInfo();
-  if(!gate.editable){
-   this.setEditorStatus(`${gate.code}: ${gate.reason}`,true);
-   return false;
-  }
-  const clss=this.tracksInfo();
-  const next:SelectedAnimationKey[]=[];
-  const seen=new Set<string>();
-  const skippedReadonly=new Set<string>();
-  for(const sel of selections){
-   const cls=clss[sel.track];
-   if(!cls)continue;
-   if(!cls.editable){
-    skippedReadonly.add(`${cls.target}.${cls.property}`);
-    continue;
-   }
-   const rawKeys=this.readDraftTrackKeys(sel.track);
-   if(!rawKeys[sel.key])continue;
-   const id=`${sel.track}:${sel.key}`;
-   if(seen.has(id))continue;
-   seen.add(id);
-   const inspTrack=this.inspection?.tracks.find(t=>t.kind==='bone'&&t.target===cls.target&&t.name===cls.property)??null;
-   next.push({animation:this.animation,trackIndex:sel.track,keyIndex:sel.key,pointer:inspTrack?.pointer??''});
-  }
-  this.selectedKeys=next;
-  this.selectedKey=next.at(-1)??null;
-  if(this.selectedKey){
-   const lastCls=clss[this.selectedKey.trackIndex];
-   this.autoSyncPoseModeFromProperty(lastCls?.property);
-  }
-  this.syncTimelineKeysInPlace();
-  this.syncKeyInspectorInPlace();
-  if(skippedReadonly.size>0){
-   this.setEditorStatus(
-    `Selected ${next.length} editable key(s); skipped read-only track(s): ${[...skippedReadonly].join(', ')} (ANIMATION_TRACK_READ_ONLY).`,
-    false,
-   );
-  }else{
-   this.setEditorStatus(`Selected ${next.length} key(s) across ${new Set(next.map(s=>s.trackIndex)).size} track(s).`,false);
-  }
-  return next.length>0;
+  return this.keySelection.selectKeys(selections);
  }
 
  selectKey(trackIndex:number,keyIndex:number):boolean{
-  const resolved=this.resolveEditableKey(trackIndex,keyIndex);
-  if(!resolved)return false;
-  const {cls,inspTrack,k}=resolved;
-  const curTarget=this.selection.value();
-  if(curTarget&&(curTarget.kind!==cls.targetKind||curTarget.name!==cls.target)){
-   this.selection.select(null);
-  }
-  const sel={animation:this.animation,trackIndex,keyIndex,pointer:inspTrack?.pointer??''};
-  this.selectedKey=sel;
-  this.selectedKeys=[sel];
-  this.autoSyncPoseModeFromProperty(cls.property);
-  if(inspTrack){
-   this.track=inspTrack;
-   this.channel=0;
-   this.renderChannels();
-  }
-  if(k.t>=0&&k.t<=this.runtimeDuration){
-   this.options.seek(k.t);
-  }
-  this.syncTimelineKeysInPlace();
-  this.syncKeyInspectorInPlace();
-  return true;
- }
-
- selectedKeyInfo(){
-  if(!this.selectedKey||this.selectedKey.animation!==this.animation)return null;
-  const clss=this.tracksInfo();
-  const cls=clss[this.selectedKey.trackIndex];
-  if(!cls||!cls.editable)return null;
-  const rawKeys=this.readDraftTrackKeys(this.selectedKey.trackIndex);
-  const k=rawKeys[this.selectedKey.keyIndex];
-  if(!k)return null;
-  const spec=CHANNELS[cls.property]??[];
-  return {
-   animation:this.animation,
-   trackIndex:this.selectedKey.trackIndex,
-   keyIndex:this.selectedKey.keyIndex,
-   bone:cls.target,
-   property:cls.property,
-   time:k.t,
-   values:[...k.v],
-   channels:spec.map((ch,idx)=>({index:idx,field:ch.field,local:ch.local,value:k.v[idx]!})),
-  };
+  return this.keySelection.selectKey(trackIndex,keyIndex);
  }
 
  private readDraftTrackKeys(trackIndex:number):DraftKey[]{
@@ -974,6 +737,17 @@ export class AnimationInspectionPanel {
  private syncTimelineKeysInPlace(){this.timeline.syncTimelineKeysInPlace();}
  private syncKeyInspectorInPlace(){this.keys.sync();}
  private renderChannels(){this.curves.renderChannels();}
+
+ private refreshEdit(rebuild:boolean){
+  this.syncEffectiveInspection(true);
+  this.renderEditorBar();
+  if(rebuild)this.timeline.renderTimeline();
+  else{
+   this.syncTimelineKeysInPlace();
+   this.syncKeyInspectorInPlace();
+  }
+  this.renderChannels();
+ }
 
  private renderSelection(){
   const selected=this.selection.value();this.options.host.dataset.selectedKind=selected?.kind??'';this.options.host.dataset.selectedName=selected?.name??'';
@@ -1004,311 +778,21 @@ export class AnimationInspectionPanel {
  private cancelDrags(){
   this.timeline.cancelDrag();
   this.curves.cancelDrag();
-  this.draggingStageBone=null;
+  this.stage.cancelDrag();
  }
 
- boneWorldMatrix(boneName:string):{x:number;y:number;a:number;b:number;c:number;d:number}{
-  const captured=this.bones.get(boneName);
-  if(captured&&captured.hasMatrix){
-   return {x:captured.x,y:captured.y,a:captured.a,b:captured.b,c:captured.c,d:captured.d};
-  }
-  if(!this.inspection)return {x:captured?.x??0,y:captured?.y??0,a:1,b:0,c:0,d:1};
-  return inspectionBoneMatrix(this.inspection,boneName,this.at);
+ boneWorldMatrix(boneName:string){return this.stage.boneWorldMatrix(boneName);}
+
+ poseBoneOnStage(boneName:string,mode:'rotate'|'translate',clientX:number,clientY:number,gesture?:PoseGesture){
+  return this.stage.poseBoneOnStage(boneName,mode,clientX,clientY,gesture);
  }
 
- private clientToWorld(clientX:number,clientY:number):{x:number;y:number}{
-  const pickRect=this.picks.getBoundingClientRect();
-  const rect=pickRect.width>0?pickRect:this.options.stage.getBoundingClientRect();
-  const p0=this.options.project(0,0);
-  const px=this.options.project(1,0);
-  const py=this.options.project(0,1);
-  const sx=px.x-p0.x||1;
-  const sy=py.y-p0.y||1;
-  return {
-   x:(clientX-rect.left-p0.x)/sx,
-   y:(clientY-rect.top-p0.y)/sy,
-  };
+ capture(player:Pick<RigPlayer,'bone'>|null,frame:PosedFrame|undefined){this.stage.capture(player,frame);}
+ redraw(bonePoints?:boolean){this.stage.redraw(bonePoints);}
+
+ dispose(){
+  this.cancelDrags();
+  for(const dispose of this.disposers)dispose();
+  this.stage.dispose();
  }
-
- /**
-  * Pose `boneName` on stage in `mode` ('rotate' or 'translate') at viewport client coordinates
-  * `(clientX, clientY)`. When the playhead sits on an existing key (within 5e-4 s), sets that key's
-  * value; otherwise inserts a key at the playhead (`this.at`) and sets it as one undo group.
-  */
- poseBoneOnStage(
-  boneName:string,
-  mode:'rotate'|'translate',
-  clientX:number,
-  clientY:number,
-  gesture?:{
-   undoGroupId:number;
-   originWorld:{x:number;y:number};
-   parentWorld:{x:number;y:number;a:number;b:number;c:number;d:number};
-  },
- ):{ok:true;ops:readonly AnimationSourceOp[]}|{ok:false;error:string}{
-  const gate=this.gateInfo();
-  if(!gate.editable){
-   const err=`${gate.code}: ${gate.reason??'animation is read-only'}`;
-   this.setEditorStatus(err,true);
-   return {ok:false,error:err};
-  }
-  if(!this.builder||!this.source?.available||!this.inspection){
-   const err='ANIMATION_SOURCE_MISSING: animation source is not loaded';
-   this.setEditorStatus(err,true);
-   return {ok:false,error:err};
-  }
-  const setup=this.inspection.bones.find(b=>b.name===boneName);
-  if(!setup){
-   const err=`ANIMATION_BONE_NO_TRACK: unknown bone "${boneName}"`;
-   this.setEditorStatus(err,true);
-   return {ok:false,error:err};
-  }
-  const clss=this.tracksInfo();
-  const boneTracks=clss.filter(c=>c.targetKind==='bone'&&c.target===boneName);
-  const matchingProps=mode==='rotate'?['rotate']:['translate','translatex','translatey'];
-  const matchingTracks=boneTracks.filter(c=>matchingProps.includes(c.property));
-  const readonlyMatch=matchingTracks.find(c=>!c.editable);
-  if(readonlyMatch){
-   const err=`ANIMATION_TRACK_READ_ONLY: ${readonlyMatch.reason}`;
-   this.setEditorStatus(err,true);
-   return {ok:false,error:err};
-  }
-  // Also check if compiled inspection has a bone track for this property that is missing from source
-  const editableMatches=matchingTracks.filter(c=>c.editable);
-  if(editableMatches.length===0){
-   const constraint=findBoneConstraint(this.document,boneName);
-   if(constraint){
-    const err=`ANIMATION_BONE_CONSTRAINED: bone "${boneName}" is driven by ${constraint.kind} constraint "${constraint.name}" and cannot be posed directly on stage`;
-    this.setEditorStatus(err,true);
-    return {ok:false,error:err};
-   }
-   const compiledOnly=this.inspection.tracks.find(
-    t=>t.kind==='bone'&&t.target===boneName&&matchingProps.includes(t.name),
-   );
-   if(compiledOnly){
-    const err=`ANIMATION_TRACK_READ_ONLY: bone track "${boneName}.${compiledOnly.name}" is not an editable source track in ${this.source.path??'animations_from'}`;
-    this.setEditorStatus(err,true);
-    return {ok:false,error:err};
-   }
-   const err=`ANIMATION_BONE_NO_TRACK: bone "${boneName}" has no editable "${mode}" track in animation "${this.animation}" (${this.source.path??'animations_from'})`;
-   this.setEditorStatus(err,true);
-   return {ok:false,error:err};
-  }
-
-  const worldPt=this.clientToWorld(clientX,clientY);
-  const parentWorld=
-   gesture?.parentWorld??
-   (setup.parent?this.boneWorldMatrix(setup.parent):{x:0,y:0,a:1,b:0,c:0,d:1});
-  const originWorld=gesture?.originWorld??this.boneWorldMatrix(boneName);
-  const targetOps=poseTargets(mode,editableMatches,setup,worldPt,originWorld,parentWorld);
-  if(!targetOps)return {ok:true,ops:this.builder.ops};
-
-  const groupId=gesture?.undoGroupId??this.builder.beginUndoGroup();
-  const savedText=this.builder.text;
-  try{
-   this.options.pause?.();
-   if(gesture){
-    this.builder.unwindUndoGroup(groupId);
-   }
-   let keyCountChanged=false;
-   const playheadTime=cleanMotionNumber(this.at);
-   this.builder.withUndoGroup(groupId,()=>{
-    for(const item of targetOps){
-     const beforeKeys=this.readDraftTrackKeys(item.trackIndex);
-     const existingIdx=beforeKeys.findIndex(k=>Math.abs(k.t-playheadTime)<=5e-4);
-     const arrVal=Array.isArray(item.value)?item.value:[item.value as number];
-     if(existingIdx>=0){
-      this.builder!.apply({
-       op:'set_key_value',
-       animation:this.animation,
-       track:item.trackIndex,
-       key:existingIdx,
-       value:arrVal,
-      });
-      const inspTrack=this.inspection?.tracks.find(t=>t.kind==='bone'&&t.target===boneName&&t.name===item.property);
-      const sel={animation:this.animation,trackIndex:item.trackIndex,keyIndex:existingIdx,pointer:inspTrack?.pointer??''};
-      this.selectedKey=sel;
-      this.selectedKeys=[sel];
-     }else{
-      this.builder!.apply({
-       op:'insert_key',
-       animation:this.animation,
-       track:item.trackIndex,
-       time:playheadTime,
-       value:arrVal,
-      });
-      const afterKeys=this.readDraftTrackKeys(item.trackIndex);
-      const newIdx=afterKeys.findIndex(k=>Math.abs(k.t-playheadTime)<=5e-4);
-      const inspTrack=this.inspection?.tracks.find(t=>t.kind==='bone'&&t.target===boneName&&t.name===item.property);
-      if(newIdx>=0){
-       const sel={animation:this.animation,trackIndex:item.trackIndex,keyIndex:newIdx,pointer:inspTrack?.pointer??''};
-       this.selectedKey=sel;
-       this.selectedKeys=[sel];
-      }
-      const domLaneKeys=this.options.host.querySelectorAll(`.animation-key[data-source-track="${item.trackIndex}"]`).length;
-      if(domLaneKeys!==afterKeys.length)keyCountChanged=true;
-     }
-    }
-   });
-   this.syncEffectiveInspection(true);
-   this.renderEditorBar();
-   if(keyCountChanged){
-    this.timeline.renderTimeline();
-   }else{
-    this.syncTimelineKeysInPlace();
-    this.syncKeyInspectorInPlace();
-   }
-   this.renderChannels();
-   this.setEditorStatus(
-    `Posed bone "${boneName}" (${mode}) at ${formatSeconds(playheadTime)} s (${this.builder.ops.length} pending op(s), preview active).`,
-    false,
-   );
-   return {ok:true,ops:this.builder.ops};
-  }catch(e){
-   if(this.builder.text!==savedText&&gesture){
-    this.builder.unwindUndoGroup(groupId);
-   }
-   const msg=e instanceof Error?e.message:String(e);
-   this.setEditorStatus(msg,true);
-   return {ok:false,error:msg};
-  }
- }
-
- private bindStageBoneDrag(btn:HTMLButtonElement,boneName:string){
-  btn.addEventListener('pointerdown',e=>{
-   if(!e.isPrimary||e.button!==0||this.isBusy||this.space)return;
-   e.stopPropagation();
-   const mode:'rotate'|'translate'=e.altKey?(this.poseMode==='rotate'?'translate':'rotate'):this.poseMode;
-   const targetBone=this.targets.resolveBoneForStageDrag(boneName,mode);
-   const setup=this.inspection?.bones.find(b=>b.name===targetBone);
-   const originWorld=this.boneWorldMatrix(targetBone);
-   const parentWorld=setup?.parent?this.boneWorldMatrix(setup.parent):{x:0,y:0,a:1,b:0,c:0,d:1};
-   const undoGroupId=this.builder?this.builder.beginUndoGroup():1;
-   this.draggingStageBone={
-    pointerId:e.pointerId,
-    boneName:targetBone,
-    mode,
-    startX:e.clientX,
-    startY:e.clientY,
-    moved:false,
-    undoGroupId,
-    originWorld:{x:originWorld.x,y:originWorld.y},
-    parentWorld,
-   };
-   btn.setPointerCapture?.(e.pointerId);
-  });
-
-  btn.addEventListener('pointermove',e=>{
-   const drag=this.draggingStageBone;
-   if(!drag||drag.pointerId!==e.pointerId)return;
-   if(!drag.moved&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<2)return;
-   if(!drag.moved){
-    drag.moved=true;
-    this.suppressNextBoneClick=true;
-    this.select({kind:'bone',name:drag.boneName});
-   }
-   const activeMode:'rotate'|'translate'=e.altKey?(this.poseMode==='rotate'?'translate':'rotate'):drag.mode;
-   this.poseBoneOnStage(drag.boneName,activeMode,e.clientX,e.clientY,{
-    undoGroupId:drag.undoGroupId,
-    originWorld:drag.originWorld,
-    parentWorld:drag.parentWorld,
-   });
-  });
-
-  const endBoneDrag=(e:PointerEvent)=>{
-   const drag=this.draggingStageBone;
-   if(!drag||drag.pointerId!==e.pointerId)return;
-   this.draggingStageBone=null;
-   if(btn.hasPointerCapture?.(e.pointerId))btn.releasePointerCapture(e.pointerId);
-   if(drag.moved){
-    e.preventDefault();
-    setTimeout(()=>{this.suppressNextBoneClick=false;},0);
-   }
-  };
-  btn.addEventListener('pointerup',endBoneDrag);
-  btn.addEventListener('pointercancel',endBoneDrag);
- }
-
- capture(player:Pick<RigPlayer,'bone'>|null,frame:PosedFrame|undefined){
-  this.frame=frame??null;this.bones.clear();
-  for(const b of player&&frame?this.inspection?.bones??[]:[]){
-   try{
-    const p=player!.bone(b.name) as {x:number;y:number;active:boolean;a?:number;b?:number;c?:number;d?:number};
-    if(p.active){
-     const hasMatrix=typeof p.a==='number'&&typeof p.b==='number'&&typeof p.c==='number'&&typeof p.d==='number';
-     this.bones.set(b.name,{
-      x:p.x,
-      y:p.y,
-      a:hasMatrix?p.a!:1,
-      b:hasMatrix?p.b!:0,
-      c:hasMatrix?p.c!:0,
-      d:hasMatrix?p.d!:1,
-      hasMatrix,
-     });
-    }
-   }catch{/* unavailable bones have no stage handle */}
-  }
-  this.redraw();
- }
-
- redraw(bonePoints=this.bonePoints){
-  this.bonePoints=bonePoints;
-  for(const [name,node]of this.boneButtons)if(!this.bones.has(name)){node.remove();this.boneButtons.delete(name);}
-  const {stage}=this.options,selected=this.selection.value();
-  stage.dataset.heldFrame=this.frame?'available':'unavailable';
-  stage.dataset.selectedKind=selected?.kind??'';
-  stage.dataset.selectedName=selected?.name??'';
-  const enabled=this.options.enabled();
-  this.picks.hidden=!enabled;
-  this.stagePick?.refresh();
-  const otherMode:'rotate'|'translate'=this.poseMode==='rotate'?'translate':'rotate';
-  let order=0;
-  for(const [name,p]of this.bones){
-   let b=this.boneButtons.get(name);
-   if(!b){
-    b=button('',()=>{
-     if(this.suppressNextBoneClick){
-      this.suppressNextBoneClick=false;
-      return;
-     }
-     const targetName=this.targets.resolveBoneForStageClick(name,this.poseMode);
-     this.select({kind:'bone',name:targetName});
-    });
-    b.className='animation-bone-pick';
-    b.title=`Select or drag bone ${name}`;
-    b.setAttribute('aria-label',`Select bone ${name}`);
-    b.dataset.bone=name;
-    this.bindStageBoneDrag(b,name);
-    this.boneButtons.set(name,b);
-    this.picks.append(b);
-   }
-   const isSelected=selected?.kind==='bone'&&selected.name===name;
-   const visible=enabled&&(bonePoints||isSelected);
-   // #347: placed on every played frame; write only what changed.
-   const hidden=!bonePoints&&!isSelected,pressed=String(isSelected);
-   if(b.hidden!==hidden)b.hidden=hidden;
-   if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
-   if(!visible){
-    order++;
-    continue;
-   }
-   const editableNow=this.targets.isBoneEditableInMode(name,this.poseMode);
-   const editableOther=this.targets.isBoneEditableInMode(name,otherMode);
-   b.dataset.poseEditable=editableNow?'true':editableOther?'other':'false';
-   const zRank=isSelected&&editableNow
-    ?500
-    :editableNow
-    ?400-Math.min(90,this.targets.firstEditableTrackIndexForBone(name,this.poseMode))
-    :isSelected||editableOther
-    ?200+order
-    :100+order;
-   order++;
-   b.style.zIndex=String(zRank);
-   const at=this.options.project(p.x,p.y);
-   b.style.left=`${at.x}px`;
-   b.style.top=`${at.y}px`;
-  }
- }
-
- dispose(){for(const dispose of this.disposers)dispose();this.picks.remove();}
 }

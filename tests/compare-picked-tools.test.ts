@@ -12,7 +12,7 @@ import { bindEnvironmentInputs } from '../web/environment-world.ts';
 import { composeStageAdjust } from '../web/preview.ts';
 import { type RebuildStatusView } from '../web/rebuild-client.ts';
 
-const workspaceSource = await readFile(new URL('../web/main.ts', import.meta.url), 'utf8')+controllerSource('stage-jobs-screen');
+const workspaceSource = await readFile(new URL('../web/main.ts', import.meta.url), 'utf8')+controllerSource('playback-screen','stage-jobs-screen');
 const pairSource = await readFile(new URL('../web/pair-screen.ts', import.meta.url), 'utf8');
 const transpiler = new Bun.Transpiler({ loader: 'ts' });
 
@@ -99,7 +99,7 @@ class MockElement {
 }
 
 test('#1302: Compare seekReading refuses a reading time outside the shared domain without seeking', async () => {
-  const wiring = sliceBetween(workspaceSource, 'const seekReading=createReadingSeek(', 'function tick(');
+  const wiring = sliceBetween(workspaceSource, 'const seekReading=createReadingSeek(', 'function drawRigSteps(');
   const makeSeekReading = new Function('scope', `with (scope) { ${wiring}; return seekReading; }`);
 
   const sought: number[] = [];

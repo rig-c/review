@@ -1,3 +1,4 @@
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {RigPlayer,type ModelAssets} from '@rig-c/play';
@@ -8,7 +9,7 @@ import {directionPhysicsModel,loopingDirection} from './helpers/direction-playba
 import type {DirectionInspection} from '../src/direction-inspection.ts';
 
 // Execute the actual workspace's transport functions, including the direction branch.
-const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8');
+const main=controllerSource('playback-screen');
 const previous=await readFile(new URL('../web/previous-build-view.ts',import.meta.url),'utf8');
 const transpiler=new Bun.Transpiler({loader:'ts'});
 const priorCode=transpiler.transformSync(previous.slice(previous.indexOf('function present('),previous.indexOf('function show(')));
@@ -21,7 +22,7 @@ function priorPresentation(assets:ModelAssets|null,clipMap:Record<string,string>
  };
 }
 function transport(player:RigPlayer,direction:DirectionInspection,peer?:RigPlayer){
- const tick=main.slice(main.indexOf('function drawRigSteps('),main.indexOf('\nfunction configureTurnPad('));
+ const tick=main.slice(main.indexOf('function drawRigSteps('),main.indexOf('\nfunction chooseAxis('));
  const seek=main.slice(main.indexOf('function seek(value:'),main.indexOf('\nfunction stopAudio('));
  const noop=()=>{};
  const previousBuildView=peer?priorPresentation(null,{},peer):null;

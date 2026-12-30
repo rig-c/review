@@ -1,4 +1,5 @@
 /** #933: rig-create/direction@3, a composed take played as the model's own idle. Public synthetic fixtures only. */
+import {controllerSource} from './helpers/rig-controller-source.ts';
 import {afterAll, expect, test} from 'bun:test';
 import {cp, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -80,12 +81,12 @@ test('#933 an @3 post without plates opens without reaching the scene reader', a
   await expect(loadReview(declared)).rejects.toThrow('SCENE_SOURCE_MISMATCH: evidence/direction/scene.json');
 });
 
-// Execute the actual workspace transport, with main.ts's own activeScene and canRepeatIdle for an @3 post.
-const main = await readFile(new URL('../web/main.ts', import.meta.url), 'utf8');
+// Execute the actual workspace transport, with the mounted activeScene and canRepeatIdle for an @3 post.
+const main = await readFile(new URL('../web/main.ts', import.meta.url), 'utf8')+controllerSource('playback-screen');
 const transpiler = new Bun.Transpiler({loader: 'ts'});
 function workspace(player: RigPlayer, direction: DirectionInspection, duration: number) {
   const pick = (from: string, to: string) => main.slice(main.indexOf(from), main.indexOf(to));
-  const source = [pick('const activeScene=', '\nconst sceneBox='), pick('function drawRigSteps(', '\nfunction configureTurnPad('),
+  const source = [pick('const activeScene=', '\nconst sceneBox='), pick('function drawRigSteps(', '\nfunction chooseAxis('),
     pick('function canRepeatIdle()', '\nfunction renderIdle(')].join('\n');
   const noop = () => {};
   const scope = {...scene, advancePlayback, cueDue, idleAvailable, paired: false, player, time: 0, duration, playbackCarry: 0, lastFrame: 1000, idleHeld: false,
