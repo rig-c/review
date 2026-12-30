@@ -205,7 +205,9 @@ test('Apply · Rebuild is the host\'s: the editor holds the producer\'s line ove
  const line='FAIL  REMESH_REQUEST_HELD: rig.json bones — the request changes it';
  expect(editorStatus({text:line,error:true},mapped)).toEqual({text:line,error:true});
  // The editor module has no path to a process, a server mutation or a manifest command; main.ts owns the request.
- const source=await readFile(new URL('../web/chest-editor.ts',import.meta.url),'utf8');
+ const source=(await Promise.all(['chest-editor','chest-editor-geometry'].map(
+  name=>readFile(new URL(`../web/${name}.ts`,import.meta.url),'utf8'),
+ ))).join('\n');
  for(const word of ['fetch(','child_process','Bun.spawn','XMLHttpRequest','/api/'])expect(source).not.toContain(word);
  const page=await html();
  expect(between(page,'<button id="bust-apply"','</button>')).not.toContain('aria-disabled');expect(page).not.toContain('MODELING_INPUT_UNAVAILABLE');

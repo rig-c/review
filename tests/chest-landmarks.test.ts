@@ -116,7 +116,9 @@ test('the Landmarks mode sits beside Circles in the editor bar: three picks, two
  const mapped={available:true,crop:{w:10,h:10},toWorld:(x:number,y:number)=>({x,y}),basis:'b'} as const;
  expect(editorStatus(null,mapped,'landmarks')).toEqual({text:'Click the part to place the armed landmark · drag a marker to move it · Space-drag pans',error:false});
  expect(editorStatus(null,mapped).text).toStartWith('Drag a centre to move');
- const source=await readFile(new URL('../web/chest-editor.ts',import.meta.url),'utf8');
+ const source=(await Promise.all(['chest-editor','chest-editor-geometry'].map(
+  name=>readFile(new URL(`../web/${name}.ts`,import.meta.url),'utf8'),
+ ))).join('\n');
  for(const word of ['fetch(','child_process','Bun.spawn','XMLHttpRequest','/api/'])expect(source).not.toContain(word);
 });
 
