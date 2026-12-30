@@ -226,23 +226,28 @@ test('PR #260 findings: Shift-click 150ms hold does not undo selection, and dist
       panel.dispose();
 
       // Planted mutant for Finding 1: re-introduce setTimeout(..., 0) in if(e.shiftKey) -> 150ms hold undoes selection!
-      const webSrc = readFileSync(new URL('../web/animation-inspection.ts', import.meta.url), 'utf8');
-      expect(webSrc).toContain('if(e.shiftKey){\n    this.toggleKeySelection(trackIndex,liveIdx,trackPointer);\n    this.renderChannels();\n    return;\n   }');
+      const webSrc = readFileSync(new URL('../web/animation-panel-timeline.ts', import.meta.url), 'utf8');
+      expect(webSrc).toContain('if(e.shiftKey){\n    this.panel.toggleKeySelection(trackIndex,liveIdx,trackPointer);\n    this.view.renderChannels();\n    return;\n   }');
       const mutantWebTs = webSrc
         .replace(
           'if(this.suppressNextKeyClick||(isEditable&&cls&&(e?.detail??0)>0)){',
           'if(this.suppressNextKeyClick){',
         )
         .replace(
-          'if(e.shiftKey){\n    this.toggleKeySelection(trackIndex,liveIdx,trackPointer);\n    this.renderChannels();\n    return;\n   }',
-          'if(e.shiftKey){\n    this.toggleKeySelection(trackIndex,liveIdx,trackPointer);\n    this.renderChannels();\n    setTimeout(()=>{this.suppressNextKeyClick=false;},0);\n    return;\n   }',
+          'if(e.shiftKey){\n    this.panel.toggleKeySelection(trackIndex,liveIdx,trackPointer);\n    this.view.renderChannels();\n    return;\n   }',
+          'if(e.shiftKey){\n    this.panel.toggleKeySelection(trackIndex,liveIdx,trackPointer);\n    this.view.renderChannels();\n    setTimeout(()=>{this.suppressNextKeyClick=false;},0);\n    return;\n   }',
         );
       const mutantWebJs = new Bun.Transpiler({ loader: 'ts' })
         .transformSync(mutantWebTs)
         .replaceAll('../src/', new URL('../src/', import.meta.url).href)
         .replaceAll('./', new URL('../web/', import.meta.url).href);
+      const timelineUrl = 'data:text/javascript;base64,' + Buffer.from(mutantWebJs).toString('base64');
+      const panelSource = readFileSync(new URL('../web/animation-inspection.ts', import.meta.url), 'utf8');
+      const panelJs = new Bun.Transpiler({loader:'ts'}).transformSync(panelSource.replace('./animation-panel-timeline.ts', timelineUrl))
+        .replaceAll('../src/', new URL('../src/', import.meta.url).href)
+        .replaceAll('./', new URL('../web/', import.meta.url).href);
       const modWebMutant = await import(
-        'data:text/javascript;base64,' + Buffer.from(mutantWebJs).toString('base64')
+        'data:text/javascript;base64,' + Buffer.from(panelJs).toString('base64')
       );
       const mHost = new StubElement('section');
       const mStage = new StubElement('div');

@@ -604,7 +604,7 @@ test('#1285 slice 5 clears transient progress on leave and never replays it', ()
 test('#250 condition 1: every panel kind shows a plain-words statement beside its Apply button before the click when another panel is applied, none on initial/same-panel second Apply, no modal, and refuses unknown records by name (with failing control)', () => {
   const workspaceMarkup = rigWorkspaceMarkup + rigReviewDialogMarkup;
   const retargetSource = readFileSync(join(import.meta.dir, '../web/retarget-panel.ts'), 'utf8');
-  const animSource = readFileSync(join(import.meta.dir, '../web/animation-inspection.ts'), 'utf8');
+  const animSource = readFileSync(join(import.meta.dir, '../web/animation-panel-dock.ts'), 'utf8');
   const stylesSource = readFileSync(join(import.meta.dir, '../web/styles.css'), 'utf8');
 
   // Verify placement in the shared workspace: 9 static panels plus retarget and animation, with zero new modals.

@@ -2,10 +2,7 @@ import type {BoneAdjust,PosedFrame,RigPlayer} from '@rig-c/play';
 import {
  boneHierarchy,
  CHANNELS,
- channelSegments,
- evaluateBoneLocals,
  evaluateStoredChannel,
- filterTracks,
  readAnimationInspection,
  type AnimationInspection,
  type InspectionTarget,
@@ -17,7 +14,6 @@ import {
  classifyAnimationTracks,
  cleanMotionNumber,
  findBoneConstraint,
- MAX_ANIMATION_OPS,
  overlayDraftOnInspection,
  type AnimationEditGate,
  type AnimationSourceOp,
@@ -25,24 +21,23 @@ import {
  type TrackClassification,
 } from '../src/animation-ops.ts';
 import type {AppliedAnimation} from '../src/applied-context.ts';
-import {setSourceText,sourceTextContent} from './i18n.ts';
+import {sourceTextContent} from './i18n.ts';
 import type {AnimationSourceView} from './rebuild-client.ts';
 import {bindStagePick,domHoverPainter,type StagePick} from './stage-pick.ts';
 import {InspectionSelection} from './inspection-selection.ts';
 import {animationPreviewAdjust} from './preview.ts';
 import {actionButton as button} from './view-controls.ts';
 import {formatSeconds} from './format-seconds.ts';
-import {
- buildRulerTicks,curveBounds,curvePoint,curveValue,fullSegmentCubic,
- intersectsKey,mergeEasings,numeric,timelinePercent,type DraftKey,
-} from './animation-timeline-math.ts';
+import {isMotionNumber} from '../src/animation-ops-curves.ts';
+import type {DraftKey} from './animation-timeline-math.ts';
+import type {AnimationView} from './animation-panel-view.ts';
+import {AnimationDock} from './animation-panel-dock.ts';
+import {AnimationKeyInspector} from './animation-panel-keys.ts';
+import {AnimationTimeline} from './animation-panel-timeline.ts';
+import {AnimationCurves} from './animation-panel-curves.ts';
 import {inspectionBoneMatrix} from './animation-bone-math.ts';
-import {svg} from './svg-elements.ts';
-
 export {buildRulerTicks} from './animation-timeline-math.ts';
 export {formatSeconds} from './format-seconds.ts';
-
-const NS='http://www.w3.org/2000/svg';
 
 export interface AnimationPanelOptions {
  active?:()=>boolean;
@@ -106,34 +101,7 @@ export class AnimationInspectionPanel {
  private zoom=1;
  private poseMode:'rotate'|'translate'='rotate';
  private poseModeLockedByUser=false;
- private unavailableChannel='';
  private selection:InspectionSelection;
- private panes=new Map<string,HTMLElement>();
- private views:HTMLButtonElement[]=[];
- private zoomButtons:HTMLButtonElement[]=[];
- private poseModeButtons:HTMLButtonElement[]=[];
- private cursor:SVGElement|null=null;
- private plot:((t:number,v:number)=>{x:number;y:number})|null=null;
- private channelSelect:HTMLSelectElement;
- private segmentSelect:HTMLSelectElement;
- private easeSelect:HTMLSelectElement;
- private curveReadonly:HTMLElement;
- private curvePlot:SVGSVGElement;
- private curveSegment=0;
- private readout:HTMLOutputElement;
- /** #356: nodes update() writes every played frame, found once (the curve time input is static template). */
- private curveTimeInput:HTMLInputElement|null=null;
- private playheadNodes:ArrayLike<HTMLElement>|null=null; private readonly playheadTranslate=new WeakMap<HTMLElement,string>();
- private status:HTMLElement;
- private gateBanner:HTMLElement;
- private previewBadge:HTMLElement;
- private opsSummary:HTMLElement;
- private undoOpBtn:HTMLButtonElement;
- private clearOpsBtn:HTMLButtonElement;
- private applyBtn:HTMLButtonElement;
- private resetBtn:HTMLButtonElement;
- private applyNote:HTMLElement;
- private editorStatus:HTMLElement;
  private picks:HTMLElement;
  private bones=new Map<string,{x:number;y:number;a:number;b:number;c:number;d:number;hasMatrix:boolean}>();
  private frame:PosedFrame|null=null;
@@ -160,34 +128,7 @@ export class AnimationInspectionPanel {
  private lastNonEmptyAnimation='';
  private forceNextModelReload=false;
  private isBusy=false;
- private suppressNextKeyClick=false;
  private suppressNextBoneClick=false;
- private lastDockClientHeight=0;
- private lastLanesHeight=186;
- private draggingKey:{
-  pointerId:number;
-  trackIndex:number;
-  keyIndex:number;
-  startX:number;
-  moved:boolean;
-  wasAlreadyInMulti:boolean;
-  undoGroupId:number;
-  laneEl:HTMLElement;
-  markEl:HTMLButtonElement;
-  end:number;
- }|null=null;
- private draggingCurveHandle:{
-  pointerId:number;
-  trackIndex:number;
-  segmentIndex:number;
-  handleIndex:1|2;
-  channel:number;
-  undoGroupId:number;
-  low:number;
-  high:number;
-  span:number;
-  end:number;
- }|null=null;
  private draggingStageBone:{
   pointerId:number;
   boneName:string;
@@ -200,122 +141,43 @@ export class AnimationInspectionPanel {
   parentWorld:{x:number;y:number;a:number;b:number;c:number;d:number};
  }|null=null;
 
+ private readonly dock:AnimationDock;
+ private readonly keys:AnimationKeyInspector;
+ private readonly timeline:AnimationTimeline;
+ private readonly curves:AnimationCurves;
+
  constructor(private options:AnimationPanelOptions){
   const {host,stage}=options;
-  host.classList.add('animation-inspection');
-  host.innerHTML=`<div class="animation-dock-bar">
- <h3 class="animation-dock-title">Animation timeline &amp; inspection</h3>
- <div class="animation-view-buttons" aria-label="Animation inspection views"></div>
- <div class="animation-zoom-buttons" role="group" aria-label="Timeline horizontal zoom"></div>
- <div class="animation-pose-buttons" role="group" aria-label="Stage bone pose mode"></div>
- <div class="animation-editor-bar" data-animation-editor-bar>
-  <div class="animation-editor-actions">
-   <span class="animation-preview-badge" data-animation-preview-badge hidden>preview — Apply decides</span>
-   <span class="animation-ops-summary" data-animation-ops-summary>0 pending ops</span>
-   <button type="button" data-animation-undo-op disabled>Undo op</button>
-   <button type="button" data-animation-clear-ops disabled>Discard pending</button>
-   <button type="button" data-animation-apply disabled>Apply · Rebuild</button>
-   <button type="button" data-animation-reset disabled>Reset</button>
-  </div>
- </div>
-</div>
-<div class="animation-dock-status">
- <div class="animation-gate-banner hint" data-animation-gate></div>
- <p class="hint rebuild-drop-notice" data-rebuild-drop="animation" hidden></p>
- <p class="hint" data-animation-editor-status role="status"></p>
- <p class="hint" data-animation-apply-note></p>
- <p data-inspection-status class="hint"></p>
-</div>
-<section data-animation-pane="timeline" aria-label="Timeline"></section>
-<section data-animation-pane="curve" aria-label="Stored curves" hidden>
- <div class="animation-curve-toolbar">
-  <label>Channel <select data-curve-channel aria-label="Stored animation channel"></select></label>
-  <label>Segment <select data-curve-segment aria-label="Curve segment"></select></label>
-  <label>Curve <select data-curve-ease aria-label="Segment curve or easing"></select></label>
-  <label>Time (s) <input data-curve-time type="number" min="0" step="any" aria-label="Exact inspection seconds"></label>
-  <button data-curve-seek type="button">Inspect time</button>
-  <span class="animation-curve-readonly hint" data-curve-readonly hidden></span>
-  <output data-curve-readout aria-live="off"></output>
- </div>
- <svg data-curve-plot role="img" aria-label="Exact stored curve and control points" viewBox="0 0 800 230"></svg>
- <p class="hint">Stored curve and handles are exact. Runtime evaluation uses Play’s ten-piece Float32 interpolation; the cursor may sit off the cubic. Values are authored locals before constraints and previews.</p>
-</section>
-<section data-animation-pane="tree" aria-label="Bone tree" hidden></section>`;
-
-  this.status=host.querySelector('[data-inspection-status]')!;
-  this.gateBanner=host.querySelector('[data-animation-gate]')!;
-  this.previewBadge=host.querySelector('[data-animation-preview-badge]')!;
-  this.opsSummary=host.querySelector('[data-animation-ops-summary]')!;
-  this.undoOpBtn=host.querySelector('[data-animation-undo-op]')!;
-  this.clearOpsBtn=host.querySelector('[data-animation-clear-ops]')!;
-  this.applyBtn=host.querySelector('[data-animation-apply]')!;
-  this.resetBtn=host.querySelector('[data-animation-reset]')!;
-  this.applyNote=host.querySelector('[data-animation-apply-note]')!;
-  this.editorStatus=host.querySelector('[data-animation-editor-status]')!;
-  this.applyNote.textContent=ANIMATION_APPLY_ISOLATION_NOTE;
-  this.applyNote.title=ANIMATION_APPLY_ISOLATION_NOTE;
-  this.channelSelect=host.querySelector('[data-curve-channel]')!;
-  this.segmentSelect=host.querySelector('[data-curve-segment]')!;
-  this.easeSelect=host.querySelector('[data-curve-ease]')!;
-  this.curveReadonly=host.querySelector('[data-curve-readonly]')!;
-  this.curvePlot=host.querySelector('[data-curve-plot]')!;
-  this.readout=host.querySelector('[data-curve-readout]')!;
-
-  this.undoOpBtn.onclick=()=>{this.undoOp();};
-  this.clearOpsBtn.onclick=()=>{this.clearPending();};
-  this.applyBtn.onclick=()=>{if(this.options.apply)void this.options.apply(this.ops());};
-  this.resetBtn.onclick=()=>{this.resetEdits();if(this.options.reset)void this.options.reset();};
-
-  for(const pane of host.querySelectorAll<HTMLElement>('[data-animation-pane]'))this.panes.set(pane.dataset.animationPane!,pane);
-  const viewButtonsHost=host.querySelector('.animation-view-buttons')!;
-  for(const [id,label]of [['timeline','Timeline'],['curve','Curves'],['tree','Bone tree']]){
-   const b=button(label!,()=>this.show(id!));
-   b.dataset.animationView=id;
-   viewButtonsHost.append(b);
-   this.views.push(b);
-  }
-  const zoomHost=host.querySelector('.animation-zoom-buttons');
-  if(zoomHost){
-   for(const z of [1,2,4,8]){
-    const zb=button(`${z}×`,()=>this.setZoom(z));
-    zb.dataset.animationZoom=String(z);
-    zb.setAttribute('aria-pressed',String(z===this.zoom));
-    zb.title=`Timeline horizontal zoom ${z}×`;
-    zoomHost.append(zb);
-    this.zoomButtons.push(zb);
-   }
-  }
-  const poseHost=host.querySelector('.animation-pose-buttons');
-  if(poseHost){
-   for(const [mode,label,tip] of [
-    ['rotate','Rotate','Drag bone handles on stage to rotate (hold Alt during drag to translate)'],
-    ['translate','Move','Drag bone handles on stage to translate (hold Alt during drag to rotate)'],
-   ] as const){
-    const pb=button(label,()=>this.setStagePoseMode(mode,true));
-    pb.dataset.stagePoseMode=mode;
-    pb.setAttribute('aria-pressed',String(mode===this.poseMode));
-    pb.title=tip;
-    poseHost.append(pb);
-    this.poseModeButtons.push(pb);
-   }
-  }
-  this.selection=new InspectionSelection(value=>{options.select(value);this.renderSelection();});
-  host.querySelector<HTMLButtonElement>('[data-curve-seek]')!.onclick=()=>{const value=host.querySelector<HTMLInputElement>('[data-curve-time]')!.value.trim();options.seek(value?Number(value):NaN);};
-  this.channelSelect.onchange=()=>{this.unavailableChannel='';const [pointer,c]=JSON.parse(this.channelSelect.value) as [string,number];this.track=this.inspection?.tracks.find(t=>t.pointer===pointer)??null;this.channel=c;this.renderCurve();this.update(this.at,this.runtimeDuration);};
-  this.segmentSelect.onchange=()=>{
-   this.curveSegment=Math.max(0,Number(this.segmentSelect.value)||0);
-   const cls=this.resolveTrackClassification(this.track);
-   if(this.gateInfo().editable&&cls?.editable&&this.track){
-    const sel={animation:this.animation,trackIndex:cls.trackIndex,keyIndex:this.curveSegment,pointer:this.track.pointer};
-    this.selectedKey=sel;
-    this.selectedKeys=[sel];
-    this.syncTimelineKeysInPlace();
-    this.syncKeyInspectorInPlace();
-   }
-   this.renderCurve();
+  const panel=this;
+  const view:AnimationView={
+   options,
+   get animation(){return panel.animation;},
+   get inspection(){return panel.inspection;},
+   get source(){return panel.source;},
+   get builder(){return panel.builder;},
+   get isBusy(){return panel.isBusy;},
+   get zoom(){return panel.zoom;},
+   get runtimeDuration(){return panel.runtimeDuration;},
+   get at(){return panel.at;},
+   set at(value){panel.at=value;},
+   get track(){return panel.track;},
+   set track(value){panel.track=value;},
+   get channel(){return panel.channel;},
+   set channel(value){panel.channel=value;},
+   get selectedKey(){return panel.selectedKey;},
+   set selectedKey(value){panel.selectedKey=value;},
+   get selectedKeys(){return panel.selectedKeys;},
+   set selectedKeys(value){panel.selectedKeys=value;},
+   draftDocument:()=>this.draftDocument(),
+   readDraftTrackKeys:index=>this.readDraftTrackKeys(index),
+   autoSyncPoseModeFromProperty:property=>this.autoSyncPoseModeFromProperty(property),
+   renderChannels:()=>this.curves.renderChannels(),
   };
-  this.easeSelect.onchange=()=>{this.applyCurveModeChange(this.easeSelect.value);};
-  this.bindCurveHandleDrag();
+  this.dock=new AnimationDock(this,view,ANIMATION_APPLY_ISOLATION_NOTE);
+  this.keys=new AnimationKeyInspector(this,view);
+  this.timeline=new AnimationTimeline(this,view,this.dock.panes.get('timeline')!,this.keys);
+  this.selection=new InspectionSelection(value=>{options.select(value);this.renderSelection();});
+  this.curves=new AnimationCurves(this,view,this.timeline,this.keys);
   this.picks=document.createElement('div');this.picks.className='animation-stage-picks';stage.append(this.picks);
   // #330: the click and the hover preview are one hit test (web/stage-pick.ts `pickAt`); the panel only supplies its state.
   this.stagePick=bindStagePick({stage,project:(x,y)=>options.project(x,y),frame:()=>this.frame,enabled:()=>options.enabled(),held:()=>this.space,
@@ -345,14 +207,14 @@ export class AnimationInspectionPanel {
   if(typeof ResizeObserver!=='undefined'&&typeof host.closest==='function'){
    const playbackPanel=host.closest<HTMLElement>('[data-inspector-panel]');
    const dockPanel=host.closest<HTMLElement>('.inspector');
-   const ro=new ResizeObserver(()=>{this.syncDockHeight(true);});
+   const ro=new ResizeObserver(()=>{this.timeline.syncDockHeight(true);});
    if(playbackPanel)ro.observe(playbackPanel);
    if(dockPanel&&dockPanel!==playbackPanel)ro.observe(dockPanel);
    ro.observe(host);
    this.disposers.push(()=>ro.disconnect());
   }
   this.show('timeline');
-  this.renderEditorBar();
+  this.dock.renderEditorBar(this.appliedOps);
  }
 
  stagePoseMode():'rotate'|'translate'{
@@ -363,7 +225,7 @@ export class AnimationInspectionPanel {
   if(mode!=='rotate'&&mode!=='translate')return;
   this.poseMode=mode;
   if(lockedByUser)this.poseModeLockedByUser=true;
-  for(const pb of this.poseModeButtons){
+  for(const pb of this.dock.poseModeButtons){
    pb.setAttribute('aria-pressed',String(pb.dataset.stagePoseMode===this.poseMode));
   }
   this.redraw();
@@ -479,36 +341,14 @@ export class AnimationInspectionPanel {
   const clamped=[1,2,4,8].includes(nextZoom)?nextZoom:1;
   if(this.zoom===clamped)return;
   this.zoom=clamped;
-  for(const zb of this.zoomButtons){
+  for(const zb of this.dock.zoomButtons){
    zb.setAttribute('aria-pressed',String(Number(zb.dataset.animationZoom)===this.zoom));
   }
-  this.renderTimeline();
- }
-
- private syncDockHeight(fromResize=false){
-  const lanes=this.options.host.querySelector<HTMLElement>('.animation-lanes');
-  if(!lanes)return;
-  if(typeof this.options.host.closest!=='function'){
-   lanes.style.height=`${this.lastLanesHeight}px`;
-   lanes.style.maxHeight=`${this.lastLanesHeight}px`;
-   return;
-  }
-  const panel=this.options.host.closest<HTMLElement>('[data-inspector-panel]')??this.options.host.closest<HTMLElement>('.inspector');
-  if(!panel||panel.clientHeight<=0){
-   lanes.style.height=`${this.lastLanesHeight}px`;
-   lanes.style.maxHeight=`${this.lastLanesHeight}px`;
-   return;
-  }
-  if(fromResize||panel.clientHeight!==this.lastDockClientHeight){
-   this.lastDockClientHeight=panel.clientHeight;
-   const overhead=panel.hasAttribute('data-inspector-panel')?129:159;
-   this.lastLanesHeight=Math.max(104,Math.floor(panel.clientHeight-overhead));
-  }
-  lanes.style.height=`${this.lastLanesHeight}px`;
-  lanes.style.maxHeight=`${this.lastLanesHeight}px`;
+  this.timeline.renderTimeline();
  }
 
  setSourceLoading(){
+  this.cancelDrags();
   this.sourceLoaded=false;
   this.source=null;
   this.sourceFallbackReason=null;
@@ -517,8 +357,8 @@ export class AnimationInspectionPanel {
   this.selectedKey=null;
   this.selectedKeys=[];
   this.syncEffectiveInspection(false);
-  this.renderGateBanner();
-  this.renderEditorBar();
+  this.dock.renderGateBanner();
+  this.dock.renderEditorBar(this.appliedOps);
   this.renderSelection();
  }
 
@@ -535,8 +375,8 @@ export class AnimationInspectionPanel {
    selectedKey:this.selectedKey?{...this.selectedKey}:null,
    selectedKeys:this.selectedKeys.map(k=>({...k})),
    editorStatus:{
-    text:this.editorStatus.textContent??'',
-    error:this.editorStatus.classList.contains('error'),
+    text:this.dock.editorStatus.textContent??'',
+    error:this.dock.editorStatus.classList.contains('error'),
    },
    poseMode:this.poseMode,
    poseModeLockedByUser:this.poseModeLockedByUser,
@@ -545,9 +385,7 @@ export class AnimationInspectionPanel {
  }
 
  importSideState(state:AnimationSideState|null){
-  this.draggingKey=null;
-  this.draggingCurveHandle=null;
-  this.draggingStageBone=null;
+  this.cancelDrags();
   this.forceNextModelReload=true;
   if(!state){
    this.document=null;
@@ -578,12 +416,13 @@ export class AnimationInspectionPanel {
    this.setZoom(state.zoom);
   }
   this.syncEffectiveInspection(true);
-  this.renderGateBanner();
-  this.renderEditorBar();
+  this.dock.renderGateBanner();
+  this.dock.renderEditorBar(this.appliedOps);
   this.renderSelection();
  }
 
  loadSource(source:AnimationSourceView|null,fallbackReason:string|null=null){
+  if(this.source?.text!==source?.text)this.cancelDrags();
   this.sourceLoaded=true;
   this.source=source;
   this.sourceFallbackReason=fallbackReason;
@@ -602,13 +441,14 @@ export class AnimationInspectionPanel {
    this.selectedKeys=[];
   }
   this.syncEffectiveInspection(false);
-  this.renderGateBanner();
-  this.renderEditorBar();
+  this.dock.renderGateBanner();
+  this.dock.renderEditorBar(this.appliedOps);
   this.renderSelection();
  }
 
  model(doc:unknown,animation:string){
   if(!this.forceNextModelReload&&this.document===doc&&this.animation===animation)return;
+  this.cancelDrags();
   this.forceNextModelReload=false;
   if(animation&&this.lastNonEmptyAnimation&&this.lastNonEmptyAnimation!==animation){
    this.selectedKey=null;
@@ -621,25 +461,24 @@ export class AnimationInspectionPanel {
   this.baseInspection=null;
   this.inspection=null;
   this.track=null;
-  this.unavailableChannel='';
+  this.curves.clearChannel();
   this.frame=null;
   this.bones.clear();
   this.boneButtons.clear();
   this.picks.replaceChildren();
-  this.channelSelect.replaceChildren();
   try{
    this.baseInspection=readAnimationInspection(doc,animation);
    boneHierarchy(this.baseInspection);
    this.syncEffectiveInspection(true);
-   this.status.textContent=`${animation||'Setup'} · ${this.inspection!.tracks.length} stored tracks · key times in seconds; frames require a declared clock.`;
-   this.status.title=this.status.textContent;
+   this.dock.status.textContent=`${animation||'Setup'} · ${this.inspection!.tracks.length} stored tracks · key times in seconds; frames require a declared clock.`;
+   this.dock.status.title=this.dock.status.textContent;
   }catch(e){
-   this.status.textContent=e instanceof Error?e.message:String(e);
-   this.status.title=this.status.textContent;
+   this.dock.status.textContent=e instanceof Error?e.message:String(e);
+   this.dock.status.title=this.dock.status.textContent;
   }
   if(this.selection.value()&&!this.has(this.selection.value()))this.selection.select(null);
-  this.renderGateBanner();
-  this.renderEditorBar();
+  this.dock.renderGateBanner();
+  this.dock.renderEditorBar(this.appliedOps);
   this.renderTree();
   this.renderSelection();
  }
@@ -776,85 +615,27 @@ export class AnimationInspectionPanel {
   }
  }
 
- private renderGateBanner(){
-  this.gateBanner.hidden=!!this.options.hideGateBanner;
-  const gate=this.gateInfo();
-  if(!this.animation){
-   this.gateBanner.textContent='Select an animation clip to inspect or edit keys.';
-   this.gateBanner.title=this.gateBanner.textContent;
-   this.gateBanner.dataset.gateCode='NONE';
-   this.gateBanner.dataset.editable='false';
-   delete this.gateBanner.dataset.loading;
-   return;
-  }
-  if(gate.code==='ANIMATION_SOURCE_LOADING'){
-   this.gateBanner.textContent=gate.reason??'Reading the producer handoff…';
-   this.gateBanner.title=this.gateBanner.textContent;
-   this.gateBanner.dataset.gateCode='LOADING';
-   this.gateBanner.dataset.editable='false';
-   this.gateBanner.dataset.loading='true';
-   return;
-  }
-  delete this.gateBanner.dataset.loading;
-  this.gateBanner.dataset.gateCode=gate.code;
-  this.gateBanner.dataset.editable=String(gate.editable);
-  if(!gate.editable){
-   this.gateBanner.textContent=`Read-only clip · ${gate.code}: ${gate.reason}`;
-  }else{
-   const srcPath=this.source?.path??'animations_from';
-   const hashShort=this.source?.sha256?` (sha256 ${this.source.sha256.slice(0,12)}…)`:'';
-   const notePart=gate.note?` · Note: ${gate.note}`:'';
-   this.gateBanner.textContent=`Editable clip "${this.animation}" from ${srcPath}${hashShort}${notePart}`;
-  }
-  this.gateBanner.title=gate.code==='ANIMATION_IDLE_NOT_KEY_EDITABLE'
-   ?'ANIMATION_IDLE_NOT_KEY_EDITABLE: Key editing requires a clip declared in motion.animations_from.'
-   :this.gateBanner.textContent;
- }
-
- private renderEditorBar(){
-  const allOps=this.ops();
-  const hasPreview=this.hasUnappliedPreview();
-  const appliedCount=this.appliedOps.length;
-  this.previewBadge.hidden=!hasPreview;
-  if(hasPreview){
-   const clips=[...new Set([...allOps,...this.appliedOps].map(o=>o.animation))];
-   this.previewBadge.textContent=`preview — Apply decides (${allOps.length} op(s)${clips.length?` on ${clips.join(', ')}`:''})`;
-  }
-  if(allOps.length===0&&appliedCount===0){
-   this.opsSummary.textContent=`0 pending ops (cap ${MAX_ANIMATION_OPS})`;
-  }else if(hasPreview){
-   this.opsSummary.textContent=`${allOps.length} cumulative op(s) pending${appliedCount?` (${appliedCount} applied on stage)`:''} · cap ${MAX_ANIMATION_OPS}`;
-  }else{
-   this.opsSummary.textContent=`${appliedCount} op(s) applied on stage · 0 unapplied`;
-  }
-  const gate=this.gateInfo();
-  this.undoOpBtn.disabled=this.isBusy||!gate.editable||allOps.length===0;
-  this.clearOpsBtn.disabled=this.isBusy||!gate.editable||!hasPreview;
-  this.applyBtn.disabled=this.isBusy||!gate.editable||!hasPreview||allOps.length===0||!this.source?.available;
-  this.resetBtn.disabled=this.isBusy||!gate.editable||(allOps.length===0&&appliedCount===0);
- }
-
  setEditorStatus(text:string,error=false){
-  this.editorStatus.textContent=text;
-  this.editorStatus.title=text;
-  this.editorStatus.classList.toggle('error',error);
-  this.editorStatus.setAttribute('role',error?'alert':'status');
+  this.dock.editorStatus.textContent=text;
+  this.dock.editorStatus.title=text;
+  this.dock.editorStatus.classList.toggle('error',error);
+  this.dock.editorStatus.setAttribute('role',error?'alert':'status');
  }
 
  busy(isBusy:boolean){
   this.isBusy=isBusy;
   this.options.host.setAttribute('aria-busy',String(isBusy));
-  this.renderEditorBar();
-  this.syncKeyInspectorInPlace();
-  this.renderCurve();
+  this.dock.renderEditorBar(this.appliedOps);
+  this.keys.sync();
+  this.curves.renderCurve();
  }
 
  markApplied(ops:readonly AnimationSourceOp[],statusText:string,isError=false){
   this.appliedOps=ops.map(o=>structuredClone(o));
   this.syncEffectiveInspection(true);
-  this.renderEditorBar();
-  this.renderTimeline();
-  this.renderChannels();
+  this.dock.renderEditorBar(this.appliedOps);
+  this.timeline.renderTimeline();
+  this.curves.renderChannels();
   this.setEditorStatus(statusText,isError);
  }
 
@@ -868,11 +649,11 @@ export class AnimationInspectionPanel {
   if(JSON.stringify(this.appliedOps)!==JSON.stringify(nextApplied)){
    this.appliedOps=nextApplied;
    this.syncEffectiveInspection(true);
-   this.renderEditorBar();
-   this.renderTimeline();
-   this.renderChannels();
+   this.dock.renderEditorBar(this.appliedOps);
+   this.timeline.renderTimeline();
+   this.curves.renderChannels();
   }
-  const curStatus=sourceTextContent(this.editorStatus).trim();
+  const curStatus=sourceTextContent(this.dock.editorStatus).trim();
   if(applied){
    if(restoredOutcome){
     this.setEditorStatus(restoredOutcome.text,restoredOutcome.error);
@@ -891,7 +672,7 @@ export class AnimationInspectionPanel {
    }
   }
   this.syncEffectiveInspection(true);
-  this.renderEditorBar();
+  this.dock.renderEditorBar(this.appliedOps);
   this.renderSelection();
  }
 
@@ -905,14 +686,14 @@ export class AnimationInspectionPanel {
    this.options.pause?.();
    this.builder!.apply(op);
    this.syncEffectiveInspection(true);
-   this.renderEditorBar();
+   this.dock.renderEditorBar(this.appliedOps);
    if(opts.skipTimelineDomRebuild){
-    this.syncTimelineKeysInPlace();
-    this.syncKeyInspectorInPlace();
+    this.timeline.syncTimelineKeysInPlace();
+    this.keys.sync();
    }else{
-    this.renderTimeline();
+    this.timeline.renderTimeline();
    }
-   this.renderChannels();
+   this.curves.renderChannels();
    this.setEditorStatus(`Applied ${op.op} on ${op.animation} track ${op.track} (${this.builder!.ops.length} pending op(s), preview active).`,false);
    return {ok:true,ops:this.builder!.ops};
   }catch(e){
@@ -998,8 +779,8 @@ export class AnimationInspectionPanel {
     this.selectedKey=sel;
     this.selectedKeys=[sel];
     this.autoSyncPoseModeFromProperty(cls.property);
-    this.syncTimelineKeysInPlace();
-    this.syncKeyInspectorInPlace();
+    this.timeline.syncTimelineKeysInPlace();
+    this.keys.sync();
    }
   }
   return res;
@@ -1017,8 +798,8 @@ export class AnimationInspectionPanel {
      this.selectedKey={...this.selectedKey,keyIndex:Math.min(keyIndex,rawKeys.length-1)};
      this.selectedKeys=[this.selectedKey];
     }
-    this.syncTimelineKeysInPlace();
-    this.syncKeyInspectorInPlace();
+    this.timeline.syncTimelineKeysInPlace();
+    this.keys.sync();
    }
   }
   return res;
@@ -1045,9 +826,9 @@ export class AnimationInspectionPanel {
    this.selectedKey=null;
    this.selectedKeys=[];
    this.syncEffectiveInspection(true);
-   this.renderEditorBar();
-   this.renderTimeline();
-   this.renderChannels();
+   this.dock.renderEditorBar(this.appliedOps);
+   this.timeline.renderTimeline();
+   this.curves.renderChannels();
    this.setEditorStatus(`Deleted ${targets.length} selected key(s) (${this.builder!.ops.length} pending op(s)).`,false);
    return {ok:true,ops:this.builder!.ops};
   }catch(e){
@@ -1067,10 +848,10 @@ export class AnimationInspectionPanel {
    this.options.pause?.();
    this.builder!.moveSelection(this.animation,selections,deltaTime);
    this.syncEffectiveInspection(true);
-   this.renderEditorBar();
-   this.syncTimelineKeysInPlace();
-   this.syncKeyInspectorInPlace();
-   this.renderChannels();
+   this.dock.renderEditorBar(this.appliedOps);
+   this.timeline.syncTimelineKeysInPlace();
+   this.keys.sync();
+   this.curves.renderChannels();
    this.setEditorStatus(`Moved ${selections.length} selected key(s) by ${formatSeconds(deltaTime)} s (${this.builder!.ops.length} pending op(s)).`,false);
    return {ok:true,ops:this.builder!.ops};
   }catch(e){
@@ -1085,9 +866,9 @@ export class AnimationInspectionPanel {
   const undone=this.builder.undo();
   if(!undone)return false;
   this.syncEffectiveInspection(true);
-  this.renderEditorBar();
-  this.renderTimeline();
-  this.renderChannels();
+  this.dock.renderEditorBar(this.appliedOps);
+  this.timeline.renderTimeline();
+  this.curves.renderChannels();
   this.setEditorStatus(`Undid last pending op (${this.builder.ops.length} pending op(s) remaining).`,false);
   return true;
  }
@@ -1099,9 +880,9 @@ export class AnimationInspectionPanel {
    try{this.builder.apply(op);}catch{break;}
   }
   this.syncEffectiveInspection(true);
-  this.renderEditorBar();
-  this.renderTimeline();
-  this.renderChannels();
+  this.dock.renderEditorBar(this.appliedOps);
+  this.timeline.renderTimeline();
+  this.curves.renderChannels();
   this.setEditorStatus('Discarded unapplied animation edits.',false);
  }
 
@@ -1113,9 +894,9 @@ export class AnimationInspectionPanel {
   this.selectedKey=null;
   this.selectedKeys=[];
   this.syncEffectiveInspection(true);
-  this.renderEditorBar();
-  this.renderTimeline();
-  this.renderChannels();
+  this.dock.renderEditorBar(this.appliedOps);
+  this.timeline.renderTimeline();
+  this.curves.renderChannels();
   this.setEditorStatus('Reset: no pending animation ops.',false);
  }
 
@@ -1168,8 +949,8 @@ export class AnimationInspectionPanel {
    this.selectedKey=entry;
    this.autoSyncPoseModeFromProperty(cls.property);
   }
-  this.syncTimelineKeysInPlace();
-  this.syncKeyInspectorInPlace();
+  this.timeline.syncTimelineKeysInPlace();
+  this.keys.sync();
   this.setEditorStatus(`Selected ${this.selectedKeys.length} key(s) across ${new Set(this.selectedKeys.map(s=>s.trackIndex)).size} track(s).`,false);
   return true;
  }
@@ -1205,8 +986,8 @@ export class AnimationInspectionPanel {
    const lastCls=clss[this.selectedKey.trackIndex];
    this.autoSyncPoseModeFromProperty(lastCls?.property);
   }
-  this.syncTimelineKeysInPlace();
-  this.syncKeyInspectorInPlace();
+  this.timeline.syncTimelineKeysInPlace();
+  this.keys.sync();
   if(skippedReadonly.size>0){
    this.setEditorStatus(
     `Selected ${next.length} editable key(s); skipped read-only track(s): ${[...skippedReadonly].join(', ')} (ANIMATION_TRACK_READ_ONLY).`,
@@ -1233,13 +1014,13 @@ export class AnimationInspectionPanel {
   if(inspTrack){
    this.track=inspTrack;
    this.channel=0;
-   this.renderChannels();
+   this.curves.renderChannels();
   }
   if(k.t>=0&&k.t<=this.runtimeDuration){
    this.options.seek(k.t);
   }
-  this.syncTimelineKeysInPlace();
-  this.syncKeyInspectorInPlace();
+  this.timeline.syncTimelineKeysInPlace();
+  this.keys.sync();
   return true;
  }
 
@@ -1271,20 +1052,20 @@ export class AnimationInspectionPanel {
  }
 
  private has(value:InspectionTarget){return !value||!!this.inspection&&(value.kind==='bone'?this.inspection.bones:this.inspection.slots).some(x=>x.name===value.name);}
- unavailable(reason:string){this.model(null,'');this.capture(null,undefined);this.status.textContent=reason;}
+ unavailable(reason:string){this.model(null,'');this.capture(null,undefined);this.dock.status.textContent=reason;}
  select(value:InspectionTarget){if(this.has(value))this.selection.select(value);}
  fromParts(slot:string|null){this.selection.select(slot?{kind:'slot',name:slot}:null);}
  value(){return this.selection.value();}
- show(view:string){for(const [id,pane]of this.panes)pane.hidden=id!==view;for(const b of this.views)b.setAttribute('aria-pressed',String(b.dataset.animationView===view));}
+ show(view:string){this.dock.show(view);}
 
  private renderSelection(){
   const selected=this.selection.value();this.options.host.dataset.selectedKind=selected?.kind??'';this.options.host.dataset.selectedName=selected?.name??'';
   for(const b of this.options.host.querySelectorAll<HTMLButtonElement>('[data-tree-kind]'))b.setAttribute('aria-pressed',String(b.dataset.treeKind===selected?.kind&&b.dataset.treeName===selected?.name));
-  this.renderTimeline();this.renderChannels();this.redraw();
+  this.timeline.renderTimeline();this.curves.renderChannels();this.redraw();
  }
 
  private renderTree(){
-  const pane=this.panes.get('tree')!;pane.replaceChildren();if(!this.inspection)return;
+  const pane=this.dock.panes.get('tree')!;pane.replaceChildren();if(!this.inspection)return;
   pane.append(button('Whole rig',()=>this.select(null)));const root=document.createElement('ul');root.className='animation-tree';pane.append(root);const parents=new Map<string,HTMLElement>();
   for(const b of boneHierarchy(this.inspection)){
    const li=document.createElement('li'),pick=button(b.name,()=>this.select({kind:'bone',name:b.name}));pick.dataset.treeKind='bone';pick.dataset.treeName=b.name;li.append(pick);(b.parent?parents.get(b.parent)??root:root).append(li);
@@ -1294,1143 +1075,19 @@ export class AnimationInspectionPanel {
   const note=document.createElement('p');note.className='hint';note.textContent='Enable Bone points to pick bones on stage. Overlapping points pick the last active bone in source order; use the tree for an exact target. Attached Parts rows highlight together.';pane.prepend(note);
  }
 
- /**
-  * Fixed-height single-row Key Bar. Both the insert controls and the selected-key fields
-  * always occupy the same 26px bar so selecting or editing a key produces zero layout shift.
-  */
- private renderKeyInspector(host:HTMLElement){
-  const box=document.createElement('div');
-  box.className='animation-key-inspector';
-  box.dataset.keyInspector='';
-  const gate=this.gateInfo();
-  const clss=this.tracksInfo();
-  const editableTracks=clss.filter(c=>c.editable);
-
-  const addBar=document.createElement('div');
-  addBar.className='animation-insert-bar';
-  const trackLabel=document.createElement('label');
-  trackLabel.className='animation-bar-field';
-  trackLabel.textContent='Track ';
-  const trackSel=document.createElement('select');
-  trackSel.dataset.insertTrack='';
-  trackSel.disabled=!gate.editable||editableTracks.length===0;
-  if(editableTracks.length===0){
-   const opt=document.createElement('option');
-   opt.value='';
-   opt.textContent='No editable tracks';
-   trackSel.append(opt);
-  }else{
-   for(const c of editableTracks){
-    const opt=document.createElement('option');
-    opt.value=String(c.trackIndex);
-    opt.textContent=`#${c.trackIndex} ${c.target} · ${c.property}`;
-    if(this.selectedKey?.trackIndex===c.trackIndex)opt.selected=true;
-    trackSel.append(opt);
-   }
-  }
-  trackLabel.append(trackSel);
-
-  const timeLabel=document.createElement('label');
-  timeLabel.className='animation-bar-field';
-  timeLabel.textContent='t ';
-  const timeIn=document.createElement('input');
-  timeIn.type='number';
-  timeIn.step='any';
-  timeIn.min='0';
-  timeIn.dataset.insertTime='';timeIn.classList.add('animation-insert-time');
-  timeIn.disabled=!gate.editable||editableTracks.length===0;
-  timeIn.value=String(cleanMotionNumber(this.at));
-  timeLabel.append(timeIn);
-
-  const addBtn=button('+ Add key',()=>{
-   const tIdx=Number(trackSel.value);
-   const tVal=Number(timeIn.value);
-   this.insertKey(tIdx,tVal);
-  });
-  addBtn.dataset.insertKey='';
-  addBtn.disabled=!gate.editable||editableTracks.length===0;
-  addBar.append(trackLabel,timeLabel,addBtn);
-  box.append(addBar);
-
-  const detail=document.createElement('div');
-  detail.className='animation-key-detail';
-  detail.dataset.keyDetail='';
-  const title=document.createElement('strong');
-  title.className='animation-key-title';
-  title.dataset.keyInspectorTitle='';
-  detail.append(title);
-
-  const timeWrap=document.createElement('label');
-  timeWrap.className='animation-bar-field';
-  timeWrap.textContent='Key t (s) ';
-  const timeInput=document.createElement('input');
-  timeInput.type='number';
-  timeInput.step='any';
-  timeInput.min='0';
-  timeInput.dataset.keyTimeInput='';
-  timeWrap.append(timeInput);
-  detail.append(timeWrap);
-
-  const channelsHost=document.createElement('span');
-  channelsHost.className='animation-key-channels';
-  channelsHost.dataset.keyChannelsHost='';
-  detail.append(channelsHost);
-
-  const delBtn=button('Delete key',()=>{});
-  delBtn.dataset.deleteKey='';
-  detail.append(delBtn);
-
-  const hint=document.createElement('span');
-  hint.className='hint animation-key-empty';
-  hint.dataset.keyInspectorEmpty='';
-  detail.append(hint);
-
-  box.append(detail);
-  host.append(box);
-  this.syncKeyInspectorInPlace();
- }
-
- private syncKeyInspectorInPlace(){
-  const box=this.options.host.querySelector<HTMLElement>('[data-key-inspector]');
-  if(!box)return;
-  const gate=this.gateInfo();
-  const info=this.selectedKeyInfo();
-  const multi=this.selectedKeysInfo();
-
-  const trackSel=box.querySelector<HTMLSelectElement>('[data-insert-track]');
-  if(trackSel&&info){
-   for(const opt of trackSel.options){
-    opt.selected=opt.value===String(info.trackIndex);
-   }
-  }
-
-  const title=box.querySelector<HTMLElement>('[data-key-inspector-title]');
-  const timeInput=box.querySelector<HTMLInputElement>('[data-key-time-input]');
-  const channelsHost=box.querySelector<HTMLElement>('[data-key-channels-host]');
-  const delBtn=box.querySelector<HTMLButtonElement>('[data-delete-key]');
-  const emptyHint=box.querySelector<HTMLElement>('[data-key-inspector-empty]');
-
-  if(!info){
-   const hideInputs=!gate.editable;
-   if(title){
-    title.hidden=hideInputs;
-    title.textContent='No key selected';
-    title.title='';
-   }
-   if(timeInput){
-    timeInput.disabled=true;
-    if(timeInput.parentElement)timeInput.parentElement.hidden=hideInputs;
-    if(document.activeElement!==timeInput)timeInput.value='';
-    timeInput.onchange=null;
-   }
-   if(channelsHost){
-    channelsHost.hidden=hideInputs;
-    const existing=channelsHost.querySelectorAll<HTMLInputElement>('[data-key-channel]');
-    if(existing.length!==1||!existing[0]!.disabled){
-     const chWrap=document.createElement('label');
-     chWrap.className='animation-bar-field';
-     chWrap.textContent='val ';
-     const chInput=document.createElement('input');
-     chInput.type='number';
-     chInput.step='any';
-     chInput.dataset.keyChannel='0';
-     chInput.disabled=true;
-     chInput.value='';
-     chWrap.append(chInput);
-     channelsHost.replaceChildren(chWrap);
-    }
-   }
-   if(delBtn){
-    delBtn.hidden=hideInputs;
-    delBtn.disabled=true;
-    delBtn.textContent='Delete key';
-    delBtn.onclick=null;
-   }
-   if(emptyHint){
-    emptyHint.hidden=gate.editable;
-    emptyHint.textContent=gate.editable
-     ?''
-     :`Key editing disabled (${gate.code})`;
-    emptyHint.title=gate.editable?'':`${gate.code}: ${gate.reason}`;
-   }
-   return;
-  }
-
-  if(title){
-   title.hidden=false;
-   if(multi.length>1){
-    const trackCount=new Set(multi.map(s=>s.trackIndex)).size;
-    title.textContent=`${multi.length} keys selected (${trackCount} track${trackCount===1?'':'s'})`;
-    title.title=`${multi.length} keys selected (${trackCount} track(s)) · anchor ${info.bone} · ${info.property} #${info.keyIndex}`;
-   }else{
-    title.textContent=`${info.bone} · ${info.property} · key #${info.keyIndex} (track #${info.trackIndex})`;
-    title.title=title.textContent;
-   }
-  }
-  if(timeInput){
-   if(timeInput.parentElement)timeInput.parentElement.hidden=false;
-   timeInput.disabled=this.isBusy;
-   if(document.activeElement!==timeInput)timeInput.value=String(cleanMotionNumber(info.time));
-   timeInput.onchange=()=>{
-    const nextT=Number(timeInput.value);
-    if(multi.length>1){
-     const delta=cleanMotionNumber(nextT-info.time);
-     this.moveSelection(multi.map(s=>({track:s.trackIndex,key:s.keyIndex})),delta);
-    }else{
-     this.setKeyTime(info.trackIndex,info.keyIndex,nextT);
-    }
-   };
-  }
-  if(channelsHost){
-   channelsHost.hidden=multi.length>1;
-   const existing=channelsHost.querySelectorAll<HTMLInputElement>('[data-key-channel]');
-   const sameShape=
-    existing.length===info.channels.length&&
-    info.channels.every((ch,idx)=>existing[idx]?.dataset.channelLocal===ch.local&&existing[idx]?.dataset.channelField===ch.field);
-   if(sameShape){
-    info.channels.forEach((ch,idx)=>{
-     const chIn=existing[idx]!;
-     chIn.disabled=this.isBusy;
-     if(document.activeElement!==chIn)chIn.value=String(ch.value);
-     chIn.onchange=()=>{
-      const nextV=Number(chIn.value);
-      this.setKeyValue(info.trackIndex,info.keyIndex,ch.index,nextV);
-     };
-    });
-   }else{
-    const nodes:HTMLElement[]=[];
-    for(const ch of info.channels){
-     const chWrap=document.createElement('label');
-     chWrap.className='animation-bar-field';
-     chWrap.textContent=`${ch.local} (${ch.field}) `;
-     const chInput=document.createElement('input');
-     chInput.type='number';
-     chInput.step='any';
-     chInput.disabled=this.isBusy;
-     chInput.dataset.keyChannel=String(ch.index);
-     chInput.dataset.channelLocal=ch.local;
-     chInput.dataset.channelField=ch.field;
-     chInput.value=String(ch.value);
-     chInput.onchange=()=>{
-      const nextV=Number(chInput.value);
-      this.setKeyValue(info.trackIndex,info.keyIndex,ch.index,nextV);
-     };
-     chWrap.append(chInput);
-     nodes.push(chWrap);
-    }
-    channelsHost.replaceChildren(...nodes);
-   }
-  }
-  if(delBtn){
-   delBtn.hidden=false;
-   delBtn.disabled=this.isBusy;
-   delBtn.textContent=multi.length>1?`Delete ${multi.length} keys`:'Delete key';
-   delBtn.onclick=()=>{
-    if(multi.length>1){
-     this.deleteSelection();
-    }else{
-     this.deleteKey(info.trackIndex,info.keyIndex);
-    }
-   };
-  }
-  if(emptyHint){
-   emptyHint.hidden=true;
-   emptyHint.textContent='';
-  }
- }
-
- private effectiveEnd():number{
-  return Math.max(
-   this.runtimeDuration,
-   ...(this.inspection?.tracks??[]).map(t=>t.keys.at(-1)?.time??0),
-   Number.MIN_VALUE,
-  );
- }
-
- private syncRulerInPlace(end:number){
-  const cleanEnd=formatSeconds(end);
-  const axis=this.options.host.querySelector<HTMLElement>('.animation-axis');
-  if(axis)axis.textContent=`0 s → ${cleanEnd} s`;
-  const rulerTrack=this.options.host.querySelector<HTMLElement>('[data-animation-ruler-track]');
-  if(!rulerTrack)return;
-  for(const oldTick of [...rulerTrack.querySelectorAll('.animation-ruler-tick')])oldTick.remove();
-  const playhead=rulerTrack.querySelector('[data-playhead]');
-  for(const tickTime of buildRulerTicks(end,this.zoom)){
-   const tick=document.createElement('span');
-   tick.className='animation-ruler-tick';
-   tick.dataset.rulerTick=formatSeconds(tickTime);
-   tick.style.left=`${timelinePercent(tickTime,end)}%`;
-   tick.textContent=`${formatSeconds(tickTime)} s`;
-   rulerTrack.append(tick);
-  }
-  if(playhead)rulerTrack.append(playhead);
- }
-
- private syncTimelineKeysInPlace(){
-  if(!this.inspection)return;
-  const end=this.effectiveEnd();
-  this.syncRulerInPlace(end);
-  const marks=this.options.host.querySelectorAll<HTMLButtonElement>('.animation-key');
-  for(const mark of marks){
-   const ptr=mark.dataset.track;
-   const track=ptr?this.inspection.tracks.find(t=>t.pointer===ptr):undefined;
-   const kIdx=Number(mark.dataset.keyIndex);
-   const srcTrack=mark.dataset.sourceTrack!==undefined?Number(mark.dataset.sourceTrack):undefined;
-   const isEditable=mark.dataset.editable==='true';
-   const isSelected=isEditable&&srcTrack!==undefined&&this.isKeySelected(srcTrack,kIdx);
-   mark.classList.toggle('selected',isSelected);
-   mark.setAttribute('aria-pressed',String(isSelected));
-   if(track&&track.keys[kIdx]){
-    const key=track.keys[kIdx]!;
-    const cleanT=formatSeconds(key.time);
-    mark.dataset.keyTime=cleanT;
-    mark.style.left=`${timelinePercent(key.time,end)}%`;
-    mark.title=`${track.target} · ${track.name} · key ${kIdx} · ${cleanT} s${isEditable?' (drag to retime)':' (read-only)'}`;
-    mark.setAttribute('aria-label',mark.title);
-   }
-  }
-  this.placePlayheads();
- }
-
- private renderTimeline(){
-  const pane=this.panes.get('timeline')!;
-  const prevLanes=pane.querySelector<HTMLElement>('.animation-lanes');
-  const prevScrollTop=prevLanes?.scrollTop??0;
-  const prevScrollLeft=prevLanes?.scrollLeft??0;
-  pane.replaceChildren();
-  if(!this.inspection)return;
-  this.renderKeyInspector(pane);
-
-  const gate=this.gateInfo();
-  const clss=this.tracksInfo();
-  const clsByBoneProp=new Map<string,TrackClassification>();
-  for(const c of clss){
-   if(c.targetKind==='bone')clsByBoneProp.set(`${c.target}\0${c.property}`,c);
-  }
-
-  const tracks=filterTracks(this.inspection,this.selection.value());
-  const end=this.effectiveEnd();
-  const cleanEnd=formatSeconds(end);
-  const rowWidth=this.zoom>1?`calc(190px + (100% - 190px) * ${this.zoom})`:'100%';
-
-  const list=document.createElement('div');
-  list.className='animation-lanes';
-  list.dataset.animationLanes='';
-  pane.append(list);
-  this.bindLaneBoxSelection(list);
-
-  // Sticky top time ruler with ticks and scrub support
-  const ruler=document.createElement('div');
-  ruler.className='animation-ruler';
-  ruler.dataset.animationRuler='';
-  ruler.style.width=rowWidth;
-  const rulerCorner=document.createElement('div');
-  rulerCorner.className='animation-ruler-corner';
-  const axis=document.createElement('div');
-  axis.className='animation-axis';
-  axis.textContent=`0 s → ${cleanEnd} s`;
-  rulerCorner.append(axis);
-
-  const rulerTrack=document.createElement('div');
-  rulerTrack.className='animation-ruler-track';
-  rulerTrack.dataset.animationRulerTrack='';
-  for(const tickTime of buildRulerTicks(end,this.zoom)){
-   const tick=document.createElement('span');
-   tick.className='animation-ruler-tick';
-   tick.dataset.rulerTick=formatSeconds(tickTime);
-   tick.style.left=`${timelinePercent(tickTime,end)}%`;
-   tick.textContent=`${formatSeconds(tickTime)} s`;
-   rulerTrack.append(tick);
-  }
-  const rulerPlayhead=document.createElement('span');
-  rulerPlayhead.className='animation-playhead';
-  rulerPlayhead.dataset.playhead='';
-  rulerTrack.append(rulerPlayhead);
-  this.bindRulerScrub(rulerTrack);
-  ruler.append(rulerCorner,rulerTrack);
-  list.append(ruler);
-
-  const matchedSourceIndices=new Set<number>();
-
-  for(const kind of ['bone','slot'] as const){
-   for(const track of tracks.filter(t=>t.kind===kind)){
-    const trackPointer=track.pointer;
-    const cls=kind==='bone'?clsByBoneProp.get(`${track.target}\0${track.name}`):clss.find(c=>c.targetKind==='slot'&&c.target===track.target&&c.property===track.name);
-    if(cls)matchedSourceIndices.add(cls.trackIndex);
-    const isEditable=gate.editable&&!!cls?.editable;
-    const readonlyReason=!gate.editable
-     ?`${gate.code}: ${gate.reason}`
-     :cls&&!cls.editable
-     ?`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`
-     :kind==='slot'
-     ?`ANIMATION_TRACK_READ_ONLY: slot track "${track.target}.${track.name}" is read-only in v1`
-     :`ANIMATION_TRACK_READ_ONLY: bone track "${track.target}.${track.name}" is not an editable source track in ${this.source?.path??'animations_from'}`;
-
-    const row=document.createElement('div');
-    row.className='animation-lane';
-    row.style.width=rowWidth;
-    row.dataset.track=trackPointer;
-    row.dataset.editable=String(isEditable);
-    if(cls!==undefined)row.dataset.sourceTrack=String(cls.trackIndex);
-    if(!isEditable)row.dataset.readonlyReason=readonlyReason;
-
-    const head=document.createElement('div');
-    head.className='animation-lane-head';
-    head.dataset.laneHead='';
-
-    const label=button(`${track.target} · ${track.name}`,()=>{
-     const liveTrack=this.inspection?.tracks.find(t=>t.pointer===trackPointer)??track;
-     this.track=liveTrack;this.channel=0;this.autoSyncPoseModeFromProperty(track.name);this.renderChannels();this.show('curve');
-    });
-    label.className='animation-lane-label';
-    label.title=`${track.target} · ${track.name}`;
-    head.append(label);
-
-    if(isEditable&&cls){
-     const addKeyBtn=button('+ Key',()=>{
-      this.insertKey(cls.trackIndex,this.at);
-     });
-     addKeyBtn.className='animation-lane-add';
-     addKeyBtn.dataset.addKeyTrack=String(cls.trackIndex);
-     addKeyBtn.title=`Insert key on ${track.target} · ${track.name} at playhead (${formatSeconds(this.at)} s)`;
-     head.append(addKeyBtn);
-    }
-    row.append(head);
-
-    const marks=document.createElement('div');
-    marks.className='animation-key-lane';
-    marks.dataset.track=trackPointer;
-    if(!isEditable){
-     marks.onclick=e=>{if(e.target===marks)this.setEditorStatus(readonlyReason,true);};
-    }
-    if(!isEditable&&track.keys.length===0){
-     const badge=document.createElement('span');
-     badge.className='animation-readonly-badge';
-     badge.dataset.readonlyBadge='';
-     badge.textContent=readonlyReason;
-     badge.title=readonlyReason;
-     marks.append(badge);
-    }
-    row.append(marks);
-
-    track.keys.forEach((key,index)=>{
-     const cleanT=formatSeconds(key.time);
-     const mark=button('◆',e=>{
-      if(this.suppressNextKeyClick||(isEditable&&cls&&(e?.detail??0)>0)){
-       this.suppressNextKeyClick=false;
-       return;
-      }
-      const liveTrack=this.inspection?.tracks.find(t=>t.pointer===trackPointer)??track;
-      const liveIdx=Number(mark.dataset.keyIndex??index);
-      const liveKey=liveTrack.keys[liveIdx]??key;
-      this.track=liveTrack;this.channel=0;this.renderChannels();
-      if(isEditable&&cls){
-       if(e?.shiftKey){
-        this.toggleKeySelection(cls.trackIndex,liveIdx,trackPointer);
-       }else{
-        const sel={animation:this.animation,trackIndex:cls.trackIndex,keyIndex:liveIdx,pointer:trackPointer};
-        this.selectedKey=sel;
-        this.selectedKeys=[sel];
-        this.autoSyncPoseModeFromProperty(cls.property);
-        this.syncTimelineKeysInPlace();
-        this.syncKeyInspectorInPlace();
-       }
-      }else{
-       this.setEditorStatus(readonlyReason,true);
-      }
-      if(liveKey.time>=0&&liveKey.time<=this.runtimeDuration){
-       this.options.seek(liveKey.time);
-      }
-     });
-     mark.className='animation-key';
-     const isSelected=isEditable&&cls!==undefined&&this.isKeySelected(cls.trackIndex,index);
-     if(isSelected)mark.classList.add('selected');
-     mark.setAttribute('aria-pressed',String(isSelected));
-     Object.assign(mark.dataset,{
-      track:trackPointer,
-      targetKind:kind,
-      target:track.target,
-      timeline:track.name,
-      keyIndex:String(index),
-      keyTime:cleanT,
-      editable:String(isEditable),
-      ...(cls!==undefined?{sourceTrack:String(cls.trackIndex)}:{}),
-     });
-     mark.style.left=`${timelinePercent(key.time,end)}%`;
-     mark.title=`${track.target} · ${track.name} · key ${index} · ${cleanT} s${isEditable?' (drag to retime)':' (read-only)'}`;
-     mark.setAttribute('aria-label',mark.title);
-
-     if(isEditable&&cls){
-      this.bindKeyDrag(mark,marks,cls.trackIndex,index,trackPointer);
-     }
-     marks.append(mark);
-    });
-
-    const line=document.createElement('span');
-    line.className='animation-playhead';
-    line.dataset.playhead='';
-    marks.append(line);
-    if(gate.editable&&!isEditable&&track.keys.length>0){
-     row.classList.add('has-readonly-note');
-     const badge=document.createElement('div');
-     badge.className='animation-readonly-badge animation-readonly-subrow';
-     badge.dataset.readonlyBadge='';
-     badge.textContent=readonlyReason;
-     badge.title=readonlyReason;
-     row.append(badge);
-    }
-    list.append(row);
-   }
-  }
-
-  // Render any additional read-only source tracks from animations_from (e.g. physics, group, path, slider, bone.inherit)
-  const selectedTarget=this.selection.value();
-  const extraReadonly=clss.filter(c=>{
-   if(matchedSourceIndices.has(c.trackIndex))return false;
-   if(!selectedTarget)return true;
-   if(selectedTarget.kind==='bone'&&c.targetKind==='bone'&&c.target===selectedTarget.name)return true;
-   if(selectedTarget.kind==='slot'&&c.targetKind==='slot'&&c.target===selectedTarget.name)return true;
-   return false;
-  });
-  for(const c of extraReadonly){
-   const reason=gate.editable?`ANIMATION_TRACK_READ_ONLY: ${c.reason}`:`${gate.code}: ${gate.reason}`;
-   const row=document.createElement('div');
-   row.className='animation-readonly-lane';
-   row.style.width=rowWidth;
-   row.dataset.sourceTrack=String(c.trackIndex);
-   row.dataset.targetKind=c.targetKind;
-   row.dataset.target=c.target;
-   row.dataset.property=c.property;
-   row.dataset.editable='false';
-   row.dataset.readonlyReason=reason;
-
-   const head=document.createElement('div');
-   head.className='animation-lane-head';
-   head.dataset.laneHead='';
-   const lbl=document.createElement('span');
-   lbl.className='animation-lane-label';
-   lbl.textContent=`${c.targetKind}:${c.target} · ${c.property}`;
-   lbl.title=lbl.textContent;
-   head.append(lbl);
-
-   const trackArea=document.createElement('div');
-   trackArea.className='animation-key-lane readonly-lane-track';
-   const badge=document.createElement('span');
-   badge.className='animation-readonly-badge';
-   badge.dataset.readonlyBadge='';
-   badge.textContent=reason;
-   badge.title=reason;
-   const line=document.createElement('span');
-   line.className='animation-playhead';
-   line.dataset.playhead='';
-   trackArea.append(badge,line);
-
-   row.append(head,trackArea);
-   list.append(row);
-  }
-
-  if(!tracks.length&&!extraReadonly.length){
-   const empty=document.createElement('p');
-   empty.textContent='No stored tracks for this selection.';
-   list.append(empty);
-  }
-  this.syncDockHeight(false);
-  this.placePlayheads();
-  if(prevScrollTop>0)list.scrollTop=prevScrollTop;
-  if(prevScrollLeft>0)list.scrollLeft=prevScrollLeft;
- }
-
- /**
-  * Box-drag selection (>= 3 px) across `.animation-lanes` / `.animation-key-lane`,
-  * while a plain click (< 3 px) on an empty editable `.animation-key-lane` seeks the playhead.
-  * Playhead scrub remains on `.animation-ruler-track`.
-  */
- private bindLaneBoxSelection(list:HTMLElement){
-  let activeBox:{
-   pointerId:number;
-   startX:number;
-   startY:number;
-   shiftKey:boolean;
-   baseSelection:SelectedAnimationKey[];
-   clickedLane:HTMLElement|null;
-   clickedRow:HTMLElement|null;
-   moved:boolean;
-   boxEl:HTMLElement|null;
-  }|null=null;
-
-  list.addEventListener('pointerdown',e=>{
-   if(!e.isPrimary||e.button!==0||this.isBusy)return;
-   const rawTarget=e.target as (Element&{dataset?:DOMStringMap;className?:string})|null;
-   const hitInteractive=rawTarget?.closest?.('button,input,select,textarea,[data-animation-ruler],[data-lane-head]');
-   if(hitInteractive)return;
-   const clickedLane=rawTarget?.closest?.<HTMLElement>('.animation-key-lane')??(rawTarget?.className?.includes('animation-key-lane')?rawTarget as unknown as HTMLElement:null);
-   const clickedRow=rawTarget?.closest?.<HTMLElement>('.animation-lane,.animation-readonly-lane')??(clickedLane?.parentElement as HTMLElement|null)??null;
-   e.preventDefault();
-   if(typeof window!=='undefined'&&typeof window.getSelection==='function'){
-    window.getSelection()?.removeAllRanges?.();
-   }
-   activeBox={
-    pointerId:e.pointerId,
-    startX:e.clientX,
-    startY:e.clientY,
-    shiftKey:e.shiftKey,
-    baseSelection:e.shiftKey?this.selectedKeysInfo():[],
-    clickedLane,
-    clickedRow,
-    moved:false,
-    boxEl:null,
-   };
-   list.setPointerCapture?.(e.pointerId);
-  });
-
-  list.addEventListener('pointermove',e=>{
-   if(!activeBox||activeBox.pointerId!==e.pointerId)return;
-   const dist=Math.hypot(e.clientX-activeBox.startX,e.clientY-activeBox.startY);
-   if(!activeBox.moved&&dist<3)return;
-   activeBox.moved=true;
-   e.preventDefault();
-   if(typeof window!=='undefined'&&typeof window.getSelection==='function'){
-    window.getSelection()?.removeAllRanges?.();
-   }
-   const listRect=list.getBoundingClientRect();
-   const minX=Math.min(activeBox.startX,e.clientX);
-   const maxX=Math.max(activeBox.startX,e.clientX);
-   const minY=Math.min(activeBox.startY,e.clientY);
-   const maxY=Math.max(activeBox.startY,e.clientY);
-
-   if(!activeBox.boxEl){
-    const boxEl=document.createElement('div');
-    boxEl.className='animation-selection-box';
-    boxEl.dataset.selectionBox='';
-    list.append(boxEl);
-    activeBox.boxEl=boxEl;
-   }
-   activeBox.boxEl.style.left=`${minX-listRect.left+(list.scrollLeft||0)}px`;
-   activeBox.boxEl.style.top=`${minY-listRect.top+(list.scrollTop||0)}px`;
-   activeBox.boxEl.style.width=`${maxX-minX}px`;
-   activeBox.boxEl.style.height=`${maxY-minY}px`;
-
-   const merged=new Map<string,SelectedAnimationKey>();
-   for(const s of activeBox.baseSelection){
-    merged.set(`${s.trackIndex}:${s.keyIndex}`,s);
-   }
-   const skippedReadonly=new Set<string>();
-   const allMarks=list.querySelectorAll<HTMLButtonElement>('.animation-key');
-   for(const mark of allMarks){
-    const r=mark.getBoundingClientRect();
-    if(!intersectsKey(r,minX,maxX,minY,maxY))continue;
-    if(mark.dataset.editable==='true'&&mark.dataset.sourceTrack!==undefined){
-     const tr=Number(mark.dataset.sourceTrack);
-     const kIdx=Number(mark.dataset.keyIndex);
-     merged.set(`${tr}:${kIdx}`,{
-      animation:this.animation,
-      trackIndex:tr,
-      keyIndex:kIdx,
-      pointer:mark.dataset.track??'',
-     });
-    }else{
-     skippedReadonly.add(`${mark.dataset.target??''}.${mark.dataset.timeline??''}`);
-    }
-   }
-   this.selectedKeys=[...merged.values()];
-   this.selectedKey=this.selectedKeys.at(-1)??null;
-   this.syncTimelineKeysInPlace();
-   this.syncKeyInspectorInPlace();
-   if(skippedReadonly.size>0){
-    this.setEditorStatus(
-     `Selected ${this.selectedKeys.length} editable key(s); skipped read-only track(s): ${[...skippedReadonly].join(', ')} (ANIMATION_TRACK_READ_ONLY).`,
-     false,
-    );
-   }else{
-    this.setEditorStatus(
-     `Selected ${this.selectedKeys.length} key(s) across ${new Set(this.selectedKeys.map(s=>s.trackIndex)).size} track(s).`,
-     false,
-    );
-   }
-  });
-
-  const endBox=(e:PointerEvent)=>{
-   if(!activeBox||activeBox.pointerId!==e.pointerId)return;
-   const box=activeBox;
-   activeBox=null;
-   if(list.hasPointerCapture?.(e.pointerId))list.releasePointerCapture(e.pointerId);
-   if(box.boxEl)box.boxEl.remove();
-   if(!box.moved&&box.clickedLane){
-    const rowEditable=box.clickedRow?.dataset.editable==='true';
-    const roReason=box.clickedRow?.dataset.readonlyReason;
-    if(!rowEditable&&roReason){
-     this.setEditorStatus(roReason,true);
-     return;
-    }
-    if(rowEditable){
-     if(!box.shiftKey){
-      this.selectedKey=null;
-      this.selectedKeys=[];
-      this.syncTimelineKeysInPlace();
-      this.syncKeyInspectorInPlace();
-     }
-     const rect=box.clickedLane.getBoundingClientRect();
-     if(rect.width>0){
-      const end=this.effectiveEnd();
-      const ratio=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));
-      const rawTime=cleanMotionNumber(ratio*end);
-      this.at=rawTime;
-      this.placePlayheads();
-      const maxSeek=this.runtimeDuration>0?Math.min(end,this.runtimeDuration):end;
-      this.options.seek(cleanMotionNumber(Math.min(maxSeek,rawTime)));
-     }
-    }
-   }
-  };
-  list.addEventListener('pointerup',endBox);
-  list.addEventListener('pointercancel',endBox);
- }
-
- private bindRulerScrub(rulerTrack:HTMLElement){
-  let scrubbingId:number|null=null;
-  const scrubAt=(clientX:number)=>{
-   const rect=rulerTrack.getBoundingClientRect();
-   if(rect.width<=0)return;
-   const end=this.effectiveEnd();
-   const ratio=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));
-   const rawTime=cleanMotionNumber(ratio*end);
-   this.at=rawTime;
-   this.placePlayheads();
-   const maxSeek=this.runtimeDuration>0?Math.min(end,this.runtimeDuration):end;
-   const target=cleanMotionNumber(Math.min(maxSeek,rawTime));
-   this.options.seek(target);
-  };
-  rulerTrack.addEventListener('pointerdown',e=>{
-   if(!e.isPrimary||e.button!==0)return;
-   e.preventDefault();
-   e.stopPropagation();
-   scrubbingId=e.pointerId;
-   rulerTrack.setPointerCapture?.(e.pointerId);
-   scrubAt(e.clientX);
-  });
-  rulerTrack.addEventListener('pointermove',e=>{
-   if(scrubbingId!==e.pointerId)return;
-   scrubAt(e.clientX);
-  });
-  const endScrub=(e:PointerEvent)=>{
-   if(scrubbingId!==e.pointerId)return;
-   scrubbingId=null;
-   if(rulerTrack.hasPointerCapture?.(e.pointerId))rulerTrack.releasePointerCapture(e.pointerId);
-  };
-  rulerTrack.addEventListener('pointerup',endScrub);
-  rulerTrack.addEventListener('pointercancel',endScrub);
- }
-
- private bindKeyDrag(
-  mark:HTMLButtonElement,
-  laneEl:HTMLElement,
-  trackIndex:number,
-  keyIndex:number,
-  trackPointer:string,
- ){
-  mark.addEventListener('pointerdown',e=>{
-   if(!e.isPrimary||e.button!==0||this.isBusy)return;
-   e.preventDefault();
-   e.stopPropagation();
-   this.suppressNextKeyClick=true;
-   // Immediately select the key in place on pointerdown without rebuilding the DOM,
-   // so pressing and dragging an unselected key works in a single gesture with zero layout shift.
-   const liveTrack=this.inspection?.tracks.find(t=>t.pointer===trackPointer)??null;
-   const liveIdx=Number(mark.dataset.keyIndex??keyIndex);
-   if(liveTrack)this.track=liveTrack;
-   this.channel=0;
-   if(e.shiftKey){
-    this.toggleKeySelection(trackIndex,liveIdx,trackPointer);
-    this.renderChannels();
-    return;
-   }
-   const alreadyInMulti=this.selectedKeys.length>1&&this.isKeySelected(trackIndex,liveIdx);
-   const sel={animation:this.animation,trackIndex,keyIndex:liveIdx,pointer:trackPointer};
-   this.selectedKey=sel;
-   if(!alreadyInMulti){
-    this.selectedKeys=[sel];
-   }
-   this.autoSyncPoseModeFromProperty(liveTrack?.name);
-   this.syncTimelineKeysInPlace();
-   this.syncKeyInspectorInPlace();
-   this.renderChannels();
-   const k=liveTrack?.keys[liveIdx];
-   if(k&&k.time>=0&&k.time<=this.runtimeDuration){
-    this.options.seek(k.time);
-   }
-   this.draggingKey={
-    pointerId:e.pointerId,
-    trackIndex,
-    keyIndex:liveIdx,
-    startX:e.clientX,
-    moved:false,
-    wasAlreadyInMulti:alreadyInMulti,
-    undoGroupId:this.builder?this.builder.beginUndoGroup():1,
-    laneEl,
-    markEl:mark,
-    end:this.effectiveEnd(),
-   };
-   mark.setPointerCapture?.(e.pointerId);
-  });
-
-  mark.addEventListener('pointermove',e=>{
-   const drag=this.draggingKey;
-   if(!drag||drag.pointerId!==e.pointerId)return;
-   if(!drag.moved&&Math.abs(e.clientX-drag.startX)<1)return;
-   drag.moved=true;
-   this.selectedKey={animation:this.animation,trackIndex:drag.trackIndex,keyIndex:drag.keyIndex,pointer:trackPointer};
-   const rect=drag.laneEl.getBoundingClientRect();
-   if(rect.width<=0)return;
-   const ratio=Math.max(0,(e.clientX-rect.left)/rect.width);
-   const rawTime=Math.round(ratio*drag.end*10000)/10000;
-   if(this.selectedKeys.length>1&&this.isKeySelected(drag.trackIndex,drag.keyIndex)){
-    const anchorKey=this.readDraftTrackKeys(drag.trackIndex)[drag.keyIndex];
-    if(!anchorKey)return;
-    const delta=cleanMotionNumber(rawTime-anchorKey.t);
-    if(Math.abs(delta)<1e-6)return;
-    const runMove=()=>
-     this.moveSelection(
-      this.selectedKeys.map(s=>({track:s.trackIndex,key:s.keyIndex})),
-      delta,
-     );
-    const res=this.builder?this.builder.withUndoGroup(drag.undoGroupId,runMove):runMove();
-    if(res.ok&&rawTime>=0&&rawTime<=this.runtimeDuration){
-     this.options.seek(rawTime);
-    }
-    return;
-   }
-   const res=this.applyOp(
-    {op:'set_key_time',animation:this.animation,track:drag.trackIndex,key:drag.keyIndex,time:rawTime},
-    {skipTimelineDomRebuild:true},
-   );
-   if(res.ok&&rawTime>=0&&rawTime<=this.runtimeDuration){
-    this.options.seek(rawTime);
-   }
-  });
-
-  const finishDrag=(e:PointerEvent)=>{
-   const drag=this.draggingKey;
-   if(!drag||drag.pointerId!==e.pointerId){
-    if(mark.hasPointerCapture?.(e.pointerId))mark.releasePointerCapture(e.pointerId);
-    if(e.type==="pointercancel")this.suppressNextKeyClick=false;
-    return;
-   }
-   this.draggingKey=null;
-   if(mark.hasPointerCapture?.(e.pointerId))mark.releasePointerCapture(e.pointerId);
-   if(!drag.moved&&drag.wasAlreadyInMulti&&this.selectedKey){
-    this.selectedKeys=[this.selectedKey];
-    this.syncTimelineKeysInPlace();
-    this.syncKeyInspectorInPlace();
-   }
-   e.preventDefault();
-   if(e.type==="pointercancel")this.suppressNextKeyClick=false;
-  };
-  mark.addEventListener('pointerup',finishDrag);
-  mark.addEventListener('pointercancel',finishDrag);
- }
-
- private renderChannels(){
-  const unsupported=this.track&&(this.track.kind!=='bone'||!CHANNELS[this.track.name])?`${this.track.target} · ${this.track.name} has no numeric curve evaluator`:'';this.unavailableChannel=unsupported;
-  this.channelSelect.replaceChildren();const tracks=this.inspection?filterTracks(this.inspection,this.selection.value()):[];
-  for(const t of tracks)if(t.kind==='bone')CHANNELS[t.name]?.forEach((c,i)=>{const o=document.createElement('option');o.value=JSON.stringify([t.pointer,i]);o.textContent=`${t.target} · ${t.name} · ${c.local}`;this.channelSelect.append(o);});
-  const value=this.track?JSON.stringify([this.track.pointer,this.channel]):'';
-  if(unsupported){this.track=null;this.channelSelect.selectedIndex=-1;}
-  else if([...this.channelSelect.options].some(o=>o.value===value))this.channelSelect.value=value;
-  else{const first=this.channelSelect.options[0];if(first){const [pointer,c]=JSON.parse(first.value);this.track=tracks.find(t=>t.pointer===pointer)??null;this.channel=c;}else this.track=null;}
-  this.channelSelect.disabled=this.channelSelect.options.length===0;this.renderCurve();this.update(this.at,this.runtimeDuration);
- }
-
- private resolveTrackClassification(track:InspectionTrack|null):TrackClassification|undefined{
-  if(!track||track.kind!=='bone')return undefined;
-  return this.tracksInfo().find(c=>c.targetKind==='bone'&&c.target===track.target&&c.property===track.name);
- }
-
- private availableEasings(){
-  return mergeEasings(this.source?.easings,this.draftDocument());
- }
-
- private fullSegmentCubic(trackIndex:number,segmentIndex:number){
-  return fullSegmentCubic(this.readDraftTrackKeys(trackIndex),segmentIndex,()=>this.availableEasings());
- }
-
- private applyCurveModeChange(mode:string){
-  const gate=this.gateInfo();
-  const cls=this.resolveTrackClassification(this.track);
-  if(!gate.editable||!cls?.editable){
-   const reason=!gate.editable?`${gate.code}: ${gate.reason}`:cls?`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`:'ANIMATION_TRACK_READ_ONLY: track is read-only';
-   this.setEditorStatus(reason,true);
-   return;
-  }
-  const segIdx=this.curveSegment;
-  if(mode==='linear'){
-   this.setKeyCurve(cls.trackIndex,segIdx,null);
-  }else if(mode==='stepped'){
-   this.setKeyCurve(cls.trackIndex,segIdx,'stepped');
-  }else if(mode==='cubic'){
-   const seeded=this.fullSegmentCubic(cls.trackIndex,segIdx);
-   if(seeded)this.setKeyCurve(cls.trackIndex,segIdx,seeded);
-  }else if(mode.startsWith('ease:')){
-   this.setKeyEase(cls.trackIndex,segIdx,mode.slice(5));
-  }
- }
-
- private renderCurveControls(
-  t:InspectionTrack|null,
-  segments:ReturnType<typeof channelSegments>,
-  cls:TrackClassification|undefined,
-  trackEditable:boolean,
- ){
-  const gate=this.gateInfo();
-  this.segmentSelect.replaceChildren();
-  this.easeSelect.replaceChildren();
-  if(!t||segments.length===0){
-   const opt=document.createElement('option');
-   opt.value='0';
-   opt.textContent='No segments';
-   this.segmentSelect.append(opt);
-   this.segmentSelect.disabled=true;
-   const eOpt=document.createElement('option');
-   eOpt.value='linear';
-   eOpt.textContent='Linear';
-   this.easeSelect.append(eOpt);
-   this.easeSelect.disabled=true;
-   const reason=!gate.editable
-    ?`${gate.code}: ${gate.reason}`
-    :cls&&!cls.editable
-    ?`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`
-    :t
-    ?'Track has fewer than 2 keys (no curve segments).'
-    :'Select a bone channel.';
-   this.curveReadonly.hidden=false;
-   this.curveReadonly.textContent=reason;
-   this.curveReadonly.title=reason;
-   return;
-  }
-
-  if(
-   cls&&
-   this.selectedKey?.animation===this.animation&&
-   this.selectedKey.trackIndex===cls.trackIndex&&
-   this.selectedKey.keyIndex>=0&&
-   this.selectedKey.keyIndex<segments.length
-  ){
-   this.curveSegment=this.selectedKey.keyIndex;
-  }
-  this.curveSegment=Math.max(0,Math.min(this.curveSegment,segments.length-1));
-
-  segments.forEach((s,idx)=>{
-   const opt=document.createElement('option');
-   opt.value=String(idx);
-   opt.textContent=`#${idx} · ${formatSeconds(s.from[0])}s → ${formatSeconds(s.to[0])}s`;
-   if(idx===this.curveSegment)opt.selected=true;
-   this.segmentSelect.append(opt);
-  });
-  this.segmentSelect.disabled=segments.length<=1;
-
-  const easings=this.availableEasings();
-  const modeOptions:Array<[string,string]>=[
-   ['linear','Linear'],
-   ['cubic','Cubic Bézier (handles)'],
-   ['stepped','Stepped (hold)'],
-   ...Object.keys(easings).map((name):[string,string]=>[`ease:${name}`,`Ease: ${name}`]),
-  ];
-  for(const [val,label] of modeOptions){
-   const opt=document.createElement('option');
-   opt.value=val;
-   opt.textContent=label;
-   this.easeSelect.append(opt);
-  }
-
-  let currentMode='linear';
-  if(cls){
-   const rawKey=this.readDraftTrackKeys(cls.trackIndex)[this.curveSegment];
-   if(rawKey){
-    if(rawKey.curve==='stepped'||rawKey.ease==='stepped')currentMode='stepped';
-    else if(Array.isArray(rawKey.curve))currentMode='cubic';
-    else if(typeof rawKey.ease==='string'&&rawKey.ease){
-     const eVal=`ease:${rawKey.ease}`;
-     if(![...this.easeSelect.options].some(o=>o.value===eVal)){
-      const extra=document.createElement('option');
-      extra.value=eVal;
-      extra.textContent=`Ease: ${rawKey.ease}`;
-      this.easeSelect.append(extra);
-     }
-     currentMode=eVal;
-    }
-   }
-  }else{
-   const seg=segments[this.curveSegment];
-   if(seg?.curve==='stepped')currentMode='stepped';
-   else if(Array.isArray(seg?.curve))currentMode='cubic';
-  }
-  this.easeSelect.value=currentMode;
-  this.easeSelect.disabled=this.isBusy||!trackEditable;
-
-  if(!trackEditable){
-   const readonlyReason=!gate.editable
-    ?`${gate.code}: ${gate.reason}`
-    :cls&&!cls.editable
-    ?`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`
-    :`ANIMATION_TRACK_READ_ONLY: bone track "${t.target}.${t.name}" is not an editable source track in ${this.source?.path??'animations_from'}`;
-   this.curveReadonly.hidden=false;
-   this.curveReadonly.textContent=readonlyReason;
-   this.curveReadonly.title=readonlyReason;
-  }else{
-   this.curveReadonly.hidden=true;
-   this.curveReadonly.textContent='';
-   this.curveReadonly.title='';
-  }
- }
-
- private onCurveHandlePointerDown(e:PointerEvent,target:SVGElement){
-  if(!e.isPrimary||e.button!==0||this.isBusy||this.draggingCurveHandle)return;
-  e.preventDefault();
-  e.stopPropagation();
-  const gate=this.gateInfo();
-  const cls=this.resolveTrackClassification(this.track);
-  const trackEditable=gate.editable&&!!cls?.editable;
-  if(!trackEditable||!cls||!this.track){
-   const reason=!gate.editable
-    ?`${gate.code}: ${gate.reason}`
-    :cls&&!cls.editable
-    ?`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`
-    :'ANIMATION_TRACK_READ_ONLY: curve handles are read-only on this track';
-   this.setEditorStatus(reason,true);
-   return;
-  }
-  const segIdx=Number(target.dataset.segment??0);
-  const handleIdx=Number(target.dataset.curveHandle)===2?2:1;
-  this.curveSegment=segIdx;
-  const sel={animation:this.animation,trackIndex:cls.trackIndex,keyIndex:segIdx,pointer:this.track.pointer};
-  this.selectedKey=sel;
-  this.selectedKeys=[sel];
-  this.syncTimelineKeysInPlace();
-  this.syncKeyInspectorInPlace();
-  const field=CHANNELS[this.track.name]?.[this.channel]?.field;
-  if(!field||!this.track.keys.length)return;
-  const segments=channelSegments(this.track,this.channel);
-  const bounds=curveBounds(this.track,field,segments,this.runtimeDuration);
-  this.draggingCurveHandle={
-   pointerId:e.pointerId,
-   trackIndex:cls.trackIndex,
-   segmentIndex:segIdx,
-   handleIndex:handleIdx,
-   channel:this.channel,
-   undoGroupId:this.builder?this.builder.beginUndoGroup():1,
-   ...bounds,
-  };
-  this.curvePlot.setPointerCapture?.(e.pointerId);
- }
-
- private bindCurveHandleDrag(){
-  const svgHost=this.curvePlot;
-  svgHost.addEventListener('pointerdown',e=>{
-   const rawTarget=e.target as (Element&{dataset?:DOMStringMap})|null;
-   const target=rawTarget?.closest?.<SVGElement>('[data-curve-handle]')??(rawTarget?.dataset?.curveHandle?rawTarget as unknown as SVGElement:null);
-   if(target)this.onCurveHandlePointerDown(e,target);
-  });
-
-  svgHost.addEventListener('pointermove',e=>{
-   const drag=this.draggingCurveHandle;
-   if(!drag||drag.pointerId!==e.pointerId)return;
-   const rect=svgHost.getBoundingClientRect();
-   if(rect.width<=0||rect.height<=0)return;
-   const toPlot=svgHost.getScreenCTM()?.inverse();
-   if(!toPlot)return;
-   const svgX=toPlot.a*e.clientX+toPlot.c*e.clientY+toPlot.e;
-   const svgY=toPlot.b*e.clientX+toPlot.d*e.clientY+toPlot.f;
-   const {rawT,rawV}=curveValue(svgX,svgY,drag);
-   const rawKeys=this.readDraftTrackKeys(drag.trackIndex);
-   const k0=rawKeys[drag.segmentIndex],k1=rawKeys[drag.segmentIndex+1];
-   if(!k0||!k1)return;
-   const cx=cleanMotionNumber(Math.max(k0.t,Math.min(k1.t,rawT)));
-   const cy=cleanMotionNumber(rawV);
-   const baseCurve=this.fullSegmentCubic(drag.trackIndex,drag.segmentIndex);
-   if(!baseCurve)return;
-   const nextCurve=[...baseCurve];
-   const offset=drag.channel*4+(drag.handleIndex===2?2:0);
-   nextCurve[offset]=cx;
-   nextCurve[offset+1]=cy;
-   this.setKeyCurve(drag.trackIndex,drag.segmentIndex,nextCurve);
-  });
-
-  const endDrag=(e:PointerEvent)=>{
-   const drag=this.draggingCurveHandle;
-   if(!drag||drag.pointerId!==e.pointerId)return;
-   this.draggingCurveHandle=null;
-   if(svgHost.hasPointerCapture?.(e.pointerId))svgHost.releasePointerCapture(e.pointerId);
-   this.renderCurve();
-  };
-  svgHost.addEventListener('pointerup',endDrag);
-  svgHost.addEventListener('pointercancel',endDrag);
- }
-
- private renderCurve(){
-  const host=this.curvePlot;host.replaceChildren();this.cursor=null;this.plot=null;
-  const t=this.track,field=t&&CHANNELS[t.name]?.[this.channel]?.field;
-  const cls=this.resolveTrackClassification(t);
-  const trackEditable=this.gateInfo().editable&&!!cls?.editable;
-  if(!t||!field||!t.keys.length){
-   this.renderCurveControls(null,[],cls,false);
-   return;
-  }
-  const segments=channelSegments(t,this.channel);
-  this.renderCurveControls(t,segments,cls,trackEditable);
-  const activeDrag=this.draggingCurveHandle&&cls&&this.draggingCurveHandle.trackIndex===cls.trackIndex&&this.draggingCurveHandle.channel===this.channel?this.draggingCurveHandle:null;
-  const bounds=activeDrag??curveBounds(t,field,segments,this.runtimeDuration);
-  const {low,high,end}=bounds;
-  const plot=this.plot=(time:number,value:number)=>curvePoint(time,value,bounds);
-  host.append(svg(NS,'path',{d:'M48 20 V195 H776',class:'animation-axes'}));
-  for(const [time,value]of [[0,low],[end,high]]){const n=svg(NS,'text',{x:time===0?48:650,y:time===0?220:15});n.textContent=`${formatSeconds(time)} s · ${formatSeconds(value)}`;host.append(n);}
-  for(const [index,s]of segments.entries()){
-   const a=plot(...s.from),b=plot(...s.to);let d=`M${a.x} ${a.y}`;
-   if(Array.isArray(s.curve)){const c=plot(s.curve[0]!,s.curve[1]!),e=plot(s.curve[2]!,s.curve[3]!);d+=` C${c.x} ${c.y} ${e.x} ${e.y} ${b.x} ${b.y}`;
-    const hLine=svg(NS,'path',{d:`M${a.x} ${a.y} L${c.x} ${c.y} M${b.x} ${b.y} L${e.x} ${e.y}`,class:'animation-handles'});
-    hLine.dataset.handleLines=String(index);
-    host.append(hLine);
-    for(const [hIdx,p] of [[1,c],[2,e]] as const){
-     const hCircle=svg(NS,'circle',{cx:p.x,cy:p.y,r:trackEditable?5:3,class:`animation-handle${index===this.curveSegment?' active':''}`});
-     hCircle.dataset.curveHandle=String(hIdx);
-     hCircle.dataset.segment=String(index);
-     hCircle.dataset.editable=String(trackEditable);
-     hCircle.addEventListener('pointerdown',e=>this.onCurveHandlePointerDown(e as PointerEvent,hCircle));
-     host.append(hCircle);
-    }
-   }else d+=s.curve==='stepped'?` H${b.x} V${b.y}`:` L${b.x} ${b.y}`;
-   const path=svg(NS,'path',{d,class:'animation-curve'});path.dataset.segment=String(index);path.dataset.stored=JSON.stringify(s);host.append(path);
-  }
-  for(const k of t.keys){const p=plot(k.time,k[field] as number);host.append(svg(NS,'circle',{cx:p.x,cy:p.y,r:3,class:'animation-curve-key'}));}
-  this.cursor=svg(NS,'circle',{r:5,class:'animation-runtime-cursor'});host.append(this.cursor);
- }
-
+ /** Reject invalid samples before changing either the clock or the rendered fields. */
  update(time:number,duration:number){
-  this.at=time;this.runtimeDuration=duration;
-  const host=this.options.host,timeInput=this.curveTimeInput??=host.querySelector<HTMLInputElement>('[data-curve-time]')!;
-  const max=String(formatSeconds(duration));if(timeInput.max!==max)timeInput.max=max;if(document.activeElement!==timeInput)timeInput.value=String(formatSeconds(time));
-  const insertTimeInput=typeof host.getElementsByClassName==='function'?host.getElementsByClassName('animation-insert-time')[0] as HTMLInputElement|undefined:host.querySelector<HTMLInputElement>('[data-insert-time]');
-  if(insertTimeInput&&document.activeElement!==insertTimeInput)insertTimeInput.value=String(cleanMotionNumber(time));
-  this.placePlayheads();const t=this.track,c=t&&CHANNELS[t.name]?.[this.channel];
-  // #356: the readout is written once per update, and only when its text or data changes (it was written twice
-  // per call, unavailable first, and update runs twice per played frame).
-  if(!t||!c||!this.inspection){
-   for(const key of ['time','channelValue','localValue','bone','property'])if(key in this.readout.dataset)delete this.readout.dataset[key];
-   setSourceText(this.readout,`Runtime evaluation unavailable: ${this.unavailableChannel||'select a numeric stored channel'}.`);return;
+  if(!isMotionNumber(time)||!isMotionNumber(duration)){
+   throw new Error(`ANIMATION_NUMBER_NONFINITE: ${!isMotionNumber(time)?time:duration}`);
   }
-  const value=evaluateStoredChannel(t,this.channel,time),local=evaluateBoneLocals(this.inspection,t.target,time)[c.local];
-  const data:Record<string,string>={time:String(time),channelValue:value===null?'setup':numeric(value),localValue:numeric(local),bone:t.target,property:c.local};
-  for(const [key,v] of Object.entries(data))if(this.readout.dataset[key]!==v)this.readout.dataset[key]=v;
-  setSourceText(this.readout,`Runtime evaluation · ${formatSeconds(time)} s · ${c.local} track: ${value===null?'before first key (setup)':numeric(value)} · authored local: ${numeric(local)}`);
-  if(this.cursor&&this.plot){const cursor=this.cursor,set=(name:string,v:string)=>{if(cursor.getAttribute(name)!==v)cursor.setAttribute(name,v);};set('visibility',value===null?'hidden':'visible');if(value!==null){const p=this.plot(time,value);set('cx',String(p.x));set('cy',String(p.y));}}
+  this.at=time;this.runtimeDuration=duration;
+  this.curves.update(time,duration);
  }
 
- private placePlayheads(){
-  // #356: a translate in the lane's container units (each playhead parent is an inline-size container), snapped to
-  // the device pixel the way a left offset is: moving it needs no layout, where a left change relaid every lane.
-  const end=this.effectiveEnd(),at=timelinePercent(this.at,end),step=1/(globalThis.devicePixelRatio||1),host=this.options.host;
-  const translate=`round(${at}cqw,${step}px)`;
-  // #356: a live collection of the playheads (one query for the panel's life) instead of a subtree query per call.
-  const nodes=typeof host.getElementsByClassName==='function'?(this.playheadNodes??=host.getElementsByClassName('animation-playhead') as unknown as ArrayLike<HTMLElement>):host.querySelectorAll<HTMLElement>('[data-playhead]');
-  for(let i=0;i<nodes.length;i++){const n=nodes[i]!;if(this.playheadTranslate.get(n)!==translate){this.playheadTranslate.set(n,translate);n.style.translate=translate;}}
+ private cancelDrags(){
+  this.timeline.cancelDrag();
+  this.curves.cancelDrag();
+  this.draggingStageBone=null;
  }
 
  boneWorldMatrix(boneName:string):{x:number;y:number;a:number;b:number;c:number;d:number}{
@@ -2610,14 +1267,14 @@ export class AnimationInspectionPanel {
     }
    });
    this.syncEffectiveInspection(true);
-   this.renderEditorBar();
+   this.dock.renderEditorBar(this.appliedOps);
    if(keyCountChanged){
-    this.renderTimeline();
+    this.timeline.renderTimeline();
    }else{
-    this.syncTimelineKeysInPlace();
-    this.syncKeyInspectorInPlace();
+    this.timeline.syncTimelineKeysInPlace();
+    this.keys.sync();
    }
-   this.renderChannels();
+   this.curves.renderChannels();
    this.setEditorStatus(
     `Posed bone "${boneName}" (${mode}) at ${formatSeconds(playheadTime)} s (${this.builder.ops.length} pending op(s), preview active).`,
     false,
