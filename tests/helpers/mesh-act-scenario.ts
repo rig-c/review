@@ -1,0 +1,456 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {canonicalJson} from '../../src/canonical-json.ts';
+import {jobHash, parseCommentOnlyAct} from '../../src/job-api.ts';
+import {JOB_API_SCHEMA, JOB_COMMENT_ONLY_ACT_SCHEMA, type JobChestLandmarkValue, type JobResponseValues, type JobResult} from '../../src/job-contract.ts';
+import type {ReviewManifest} from '../../src/manifest.ts';
+import {enCatalog} from '../../web/catalog-en.ts';
+import {koCatalog} from '../../web/catalog-ko.ts';
+import {boxesIntersect, placeLabels} from '../../web/label-placement.ts';
+import {jobInputHashes} from './job-api-fixture.ts';
+import {clickPartsViewControl as click} from './parts-view-shots.ts';
+import {launchCdpSession, type InputCdpSession} from '../parts-explorer-browser.ts';
+import {type BrowserMode, createFixture, correctedApex, readLandmarkFields, placePosedApex} from './mesh-act-fixture.ts';
+
+export async function runBrowser(output: string, language: 'en' | 'ko', mode: BrowserMode) {
+  const largeCapture = mode === 'mesh-only';
+  const fixture = await createFixture(mode);
+  const {chestSeed} = fixture;
+  const chestCase = !!chestSeed || mode === 'chest-readonly';
+  const checkOpeningChestGate = mode === 'chest-only' || mode === 'chest-readonly';
+  const profile = await mkdtemp(join(tmpdir(), 'review-952-chrome-'));
+  const directory = join(output, language, mode);
+  await mkdir(directory, {recursive: true});
+  let page: InputCdpSession | undefined;
+  try {
+    let send: ((method: string, params?: Record<string, unknown>) => Promise<unknown>) | undefined;
+    const dialogs: {type: string; message: string; accepted: boolean}[] = [];
+    const catalog = language === 'ko' ? koCatalog : enCatalog;
+    // The comment act leaves the original live rig controls in place.
+    const commentsSettled = `!document.querySelector('#save') && !document.querySelector('#review-status') && !document.querySelector('#workspace-act-row').hidden && !document.querySelector('#send-comments').hidden && document.querySelector('#workspace-ask-headline').textContent === ${JSON.stringify(catalog["We're looking at the work together. Leave your thoughts as comments."])} && document.querySelector('#review-draft-state').dataset.saveState === 'saved'`;
+    page = await launchCdpSession(profile, {onEvent: (event, command) => {
+      send = command;
+      if (event.method === 'Page.javascriptDialogOpening') {
+        const accept = false;
+        dialogs.push({type: String(event.params?.type ?? ''), message: String(event.params?.message ?? ''), accepted: accept});
+        return command('Page.handleJavaScriptDialog', {accept}).then(() => {});
+      }
+    }});
+    const screen = page;
+    await screen.setViewport(checkOpeningChestGate ? 1280 : largeCapture ? 2200 : 1440,
+      checkOpeningChestGate ? 720 : largeCapture ? 1750 : 1000);
+    if (mode === 'with-comment' || checkOpeningChestGate) {
+      await screen.goto('about:blank');
+      assert.ok(send);
+      await send('Page.addScriptToEvaluateOnNewDocument', {source: checkOpeningChestGate ? `(() => {
+        const original = window.fetch;
+        const held = new Promise(resolve => {window.__releaseChestModel = resolve;});
+        window.fetch = async (input, init) => {
+          const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+          if (path.endsWith('/skeleton.model.json')) {
+            window.__chestModelHeld = true;
+            await held;
+          }
+          return original(input, init);
+        };
+      })()` : `(() => {
+        const original=window.fetch;
+        window.fetch=(input,init)=>{
+          if(window.__refuseMeshOnce &&
+             new URL(input instanceof Request?input.url:input, location.href).pathname.endsWith('/ui/acts')){
+            window.__refuseMeshOnce=false;
+            return Promise.resolve(Response.json({ok:false,error:{code:'JOB_ACT_INVALID',message:'JOB_ACT_INVALID'}},{status:400}));
+          }
+          return original(input,init);
+        };
+      })()`});
+    }
+    await screen.goto(fixture.owner(language), language);
+    async function wait(expression: string) {
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline) {
+        if (await screen.evaluate<boolean>(expression)) return;
+        await Bun.sleep(40);
+      }
+      const message = await screen.evaluate<{text: string; title: string}>(`(() => {
+        const node = document.querySelector('#message');
+        return {text: node?.textContent ?? '', title: node?.title ?? ''};
+      })()`);
+      throw new Error(`${language} ${mode}: timed out waiting for ${expression} | ${message.text} | ${message.title}`);
+    }
+    async function point(selector: string) {
+      return screen.evaluate<{x: number; y: number}>(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return {x:r.left+r.width*.54,y:r.top+r.height*.49};})()`);
+    }
+    async function pointer(selector: string) {
+      const {x, y} = await point(selector);
+      await screen.mouse('mouseMoved', x, y);
+      await screen.mouse('mousePressed', x, y);
+      await screen.mouse('mouseReleased', x, y);
+    }
+    if (checkOpeningChestGate) {
+      await wait("window.__chestModelHeld && !!document.querySelector('#chest-edit:not([hidden]):disabled')");
+      assert.equal(await screen.evaluate("document.querySelector('[data-mode=playback]').getAttribute('aria-pressed')"), 'true');
+      const reason = await screen.evaluate<string>("document.querySelector('#chest-edit').title");
+      await writeFile(join(directory, 'opening-gate.png'), await screen.screenshot());
+      await writeFile(join(directory, 'opening-gate.json'), JSON.stringify({reason}));
+      assert.equal(reason, catalog[chestSeed ? 'Find slot' : 'job.chest.unpublished'],
+        `${language} ${mode}: chest edit tooltip while the initial model is loading`);
+      await screen.evaluate('window.__releaseChestModel()');
+    }
+    await wait("!!document.querySelector('#rig-root canvas') && !!document.querySelector('#send-comments:not([hidden])')");
+    if (checkOpeningChestGate) await screen.setViewport(1440, 1000);
+    assert.equal(await screen.evaluate<string>('document.documentElement.lang'), language);
+    assert.equal(await screen.evaluate<boolean>("document.querySelector('#send-comments').disabled"), true);
+    const inputHashes = chestCase ? await jobInputHashes(fixture.input.root) : null;
+    /** #1231: act@10 retains the comment and any carriers together. */
+    async function finalizedActs(count: number) {
+      const response = await fixture.call({schema: JOB_API_SCHEMA, jobId: fixture.host.session.jobId,
+        requestId: randomUUID(), verb: 'next', after: null, waitMs: 0});
+      const result: JobResult<JobResponseValues['next']> = await response.json();
+      assert.ok(result.ok, JSON.stringify(result));
+      const acts = result.value.events.flatMap(event => event.type === 'act' ? [event.act] : []);
+      assert.equal(acts.length, count, `${language} ${mode}: expected ${count} finalized act(s)`);
+      return acts.map(act => {
+        const raw = fixture.host.session.readActExport(act.actId, false).toString();
+        assert.equal(raw, JSON.stringify(act));
+        return {act, raw};
+      });
+    }
+    async function selectCarrier() {
+      await click(screen, '[data-mode="rig"]');
+      const carrier = '[data-part-list] button[data-slot=mesh]';
+      await wait(`!!document.querySelector(${JSON.stringify(carrier)})`);
+      await click(screen, carrier);
+    }
+    if (chestCase) {
+      await selectCarrier();
+      const expectedBounds = catalog['Selection bounds · world units / Y up: x {0}, y {1}, width {2}, height {3}. Conservative geometry/clip bounds; fit uses the existing 0.25–8× camera range.']!
+        .replace('{0}', '8.00').replace('{1}', '14.00').replace('{2}', '20.00').replace('{3}', '20.00');
+      const partText = await screen.evaluate<string>("document.querySelector('#selected-part')?.textContent ?? ''");
+      assert.ok(partText.includes(expectedBounds), `${language} ${mode}: expected formatted part bounds, read ${partText}`);
+      const sendDisabled = "document.querySelector('#send-comments').disabled";
+      if (chestSeed) {
+        if (mode === 'chest-only') await writeFile(join(directory, 'part-tab.png'), await screen.screenshot());
+        await wait("!!document.querySelector('#chest-edit:not([hidden]):not(:disabled)')");
+        await click(screen, '#chest-edit');
+        await wait("!!document.querySelector('#chest-editor-bar:not([hidden]) [data-bust-mode=landmarks][aria-pressed=true]')");
+        const controls = await screen.evaluate<{
+          applyDisabled: boolean; circlesDisabled: boolean; status: string; readout: string; readoutError: boolean;
+        }>(`({
+          applyDisabled: document.querySelector('#bust-apply').disabled,
+          circlesDisabled: document.querySelector('[data-bust-mode=circles]').disabled,
+          status: document.querySelector('#chest-editor-status').innerText,
+          readout: document.querySelector('#lm-derived').textContent,
+          readoutError: document.querySelector('#lm-derived').classList.contains('error')
+        })`);
+        assert.equal(controls.applyDisabled, true);
+        assert.equal(controls.circlesDisabled, true);
+        assert.ok(controls.status.includes(catalog['job.chest.sendHint']), controls.status);
+        if (!chestSeed.bust.cleavage) {
+          assert.equal(controls.readout, '', 'Omitting cleavage leaves the derived-circle readout empty');
+          assert.equal(controls.readoutError, false);
+        }
+        const seeded = await readLandmarkFields(screen);
+        assert.deepEqual(seeded, {apex_r: ['50.25', '39.5'], apex_l: ['66.5', '39.5'],
+          cleavage: chestSeed.bust.cleavage ? ['58.5', '38.25'] : ['', ''], alpha: '0.46', clearance: '2.6'});
+        assert.equal(await screen.evaluate<boolean>(sendDisabled), true, 'Published points alone are not a correction');
+        await writeFile(join(directory, 'seeded.png'), await screen.screenshot());
+        if (chestSeed.bust.cleavage) {
+          const landmarkTags = [
+            catalog["Right apex (character's right, image left)"],
+            catalog["Left apex (character's left, image right)"],
+            catalog['Cleavage'],
+          ];
+          const overlayRead = await screen.evaluate<{
+            width: number; height: number;
+            points: {x: number; y: number}[];
+            widths: number[];
+          }>(`(() => {
+            const canvas = document.querySelector('#rig-overlay');
+            const ctx = canvas.getContext('2d');
+            ctx.font = '600 11px ui-monospace, monospace';
+            const camera = JSON.parse(document.querySelector('#view-coordinates').textContent).cameras.rig;
+            const stage = ${JSON.stringify(fixture.stage)};
+            const scale = camera.viewport.width / camera.visible.width;
+            const project = ([cx, cy]) => {
+              const wx = stage.x + cx, wy = stage.y + stage.height - cy;
+              return {
+                x: camera.viewport.width / 2 + (wx - camera.center.x) * scale,
+                y: camera.viewport.height / 2 - (wy - camera.center.y) * scale,
+              };
+            };
+            const pts = [[50.25, 39.5], [66.5, 39.5], [58.5, 38.25]].map(project);
+            const tags = ${JSON.stringify(landmarkTags)};
+            return {
+              width: canvas.clientWidth,
+              height: canvas.clientHeight,
+              points: pts,
+              widths: tags.map(tag => ctx.measureText(tag).width + 8),
+            };
+          })()`);
+          const obstacles = overlayRead.points.map(at => ({x: at.x - 6.5, y: at.y - 6.5, w: 13, h: 13}));
+          const placed = placeLabels(
+            overlayRead.points.map((at, i) => ({at, width: overlayRead.widths[i]!})),
+            {gap: 10, rise: 3, bounds: {width: overlayRead.width, height: overlayRead.height}, obstacles},
+          );
+          await writeFile(join(directory, 'overlay-labels.json'), JSON.stringify({overlayRead, placed}, null, 2) + '\n');
+          assert.equal(placed.every(p => p.visible), true, `${language} chest landmark labels all visible`);
+          for (let i = 0; i < placed.length; i++) {
+            for (let j = i + 1; j < placed.length; j++) {
+              assert.equal(boxesIntersect(placed[i]!.box, placed[j]!.box), false,
+                `${language} landmark labels ${i} and ${j} do not intersect`);
+            }
+            for (const obstacle of obstacles) {
+              assert.equal(boxesIntersect(placed[i]!.box, obstacle), false,
+                `${language} landmark label ${i} clears marker obstacles`);
+            }
+          }
+          const [rightApexBox, leftApexBox] = [placed[0]!.box, placed[1]!.box];
+          assert.ok(rightApexBox.x + rightApexBox.w <= leftApexBox.x,
+            `${language} F08 apex labels do not overlap horizontally: right=${JSON.stringify(rightApexBox)} left=${JSON.stringify(leftApexBox)}`);
+        }
+        await placePosedApex(screen, fixture.stage);
+        const edited = await readLandmarkFields(screen);
+        assert.deepEqual(edited, {...seeded, apex_r: correctedApex.map(String)});
+        await wait(`!(${sendDisabled})`);
+        await writeFile(join(directory, 'posed-edited.png'), await screen.screenshot());
+        await writeFile(join(directory, 'landmarks.json'), JSON.stringify({controls, seeded, edited}));
+      } else {
+        await wait("!!document.querySelector('#chest-edit:not([hidden]):disabled')");
+        const readOnly = await screen.evaluate<{
+          reason: string; notice: string; editorHidden: boolean; applyDisabled: boolean;
+        }>(`({
+          reason: document.querySelector('#chest-edit').title,
+          notice: document.querySelector('#chest-unavailable').textContent,
+          editorHidden: document.querySelector('#chest-editor-bar').hidden,
+          applyDisabled: document.querySelector('#bust-apply').disabled
+        })`);
+        assert.equal(readOnly.reason, catalog['job.chest.unpublished']);
+        assert.equal(readOnly.notice, readOnly.reason);
+        assert.equal(readOnly.editorHidden, true);
+        assert.equal(readOnly.applyDisabled, true);
+        const fields = await readLandmarkFields(screen);
+        assert.deepEqual(fields.apex_r, ['', '']);
+        assert.deepEqual(fields.apex_l, ['', '']);
+        assert.deepEqual(fields.cleavage, ['', '']);
+        assert.equal(await screen.evaluate<boolean>(sendDisabled), true);
+        await writeFile(join(directory, 'read-only.png'), await screen.screenshot());
+        await writeFile(join(directory, 'read-only.json'), JSON.stringify({readOnly, fields}));
+      }
+    }
+    if (mode === 'with-comment' || mode === 'no-mesh' || mode === 'stale-draft' || mode === 'chest-readonly') {
+      await click(screen, '#stage-comment');
+      await pointer('#rig-viewport');
+      await wait("!!document.querySelector('.stage-comment-composer input')");
+      await screen.evaluate<void>(`(()=>{const form=document.querySelector('.stage-comment-composer');
+        form.querySelector('input').value='Adjust the mesh';form.requestSubmit();})()`);
+      await wait("!document.querySelector('.stage-comment-composer') && !document.querySelector('#send-comments').disabled");
+      if (mode === 'with-comment') {
+        const commentVisuals = await screen.evaluate<{
+          lineHeight: string;
+          lineHeightPx: number;
+          themes: Record<'dark' | 'light', {bg: string; fg: string; stage: string; pinOnStage: number; numberOnPin: number}>;
+        }>(`(() => {
+          const parseRgb = (str) => {
+            const m = str.match(/\\d+(\\.\\d+)?/g);
+            return m ? [Number(m[0]), Number(m[1]), Number(m[2])] : [0, 0, 0];
+          };
+          const lum = (rgb) => {
+            const [r, g, b] = rgb.map(v => {
+              const s = v / 255;
+              return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const ratio = (a, b) => {
+            const la = lum(parseRgb(a)), lb = lum(parseRgb(b));
+            return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+          };
+          const rowBtn = document.querySelector('.stage-comment-item > button:first-child');
+          const pin = document.querySelector('.stage-comment-pin');
+          const pane = document.querySelector('#rig-pane');
+          const lineHeight = getComputedStyle(rowBtn).lineHeight;
+          const prevTheme = document.documentElement.dataset.theme;
+          const themes = {};
+          for (const theme of ['dark', 'light']) {
+            document.documentElement.dataset.theme = theme;
+            const ps = getComputedStyle(pin), stage = getComputedStyle(pane).backgroundColor;
+            themes[theme] = {
+              bg: ps.backgroundColor,
+              fg: ps.color,
+              stage,
+              pinOnStage: Number(ratio(ps.backgroundColor, stage).toFixed(2)),
+              numberOnPin: Number(ratio(ps.color, ps.backgroundColor).toFixed(2)),
+            };
+          }
+          if (prevTheme) document.documentElement.dataset.theme = prevTheme;
+          else delete document.documentElement.dataset.theme;
+          return {lineHeight, lineHeightPx: Number.parseFloat(lineHeight), themes};
+        })()`);
+        await screen.evaluate<void>("document.documentElement.dataset.theme = 'dark'");
+        await writeFile(join(directory, 'comments-pins-dark.png'), await screen.screenshot());
+        await screen.evaluate<void>("document.documentElement.dataset.theme = 'light'");
+        await writeFile(join(directory, 'comments-pins-light.png'), await screen.screenshot());
+        await screen.evaluate<void>("delete document.documentElement.dataset.theme");
+        await writeFile(join(directory, 'comment-visuals.json'), JSON.stringify(commentVisuals, null, 2) + '\n');
+        assert.ok(commentVisuals.lineHeightPx >= 20,
+          `${language} F04 comment row line-height expected >=20px, got ${commentVisuals.lineHeight}`);
+        for (const theme of ['dark', 'light'] as const) {
+          const t = commentVisuals.themes[theme];
+          assert.ok(t.pinOnStage >= 3,
+            `${language} F06 ${theme} pin/stage contrast expected >=3, got ${t.pinOnStage} (${t.bg} on ${t.stage})`);
+          assert.ok(t.numberOnPin >= 4.5,
+            `${language} F06 ${theme} number/pin contrast expected >=4.5, got ${t.numberOnPin} (${t.fg} on ${t.bg})`);
+        }
+      }
+      if (await screen.evaluate<boolean>("document.querySelector('#stage-comment').getAttribute('aria-pressed')==='true'")) {
+        await click(screen, '#stage-comment');
+      }
+    }
+    if (mode === 'stale-draft') {
+      await screen.evaluate<void>(`(() => {
+        const draft=document.querySelector('#mesh-edit-draft');
+        draft.value=JSON.stringify({schema:'rig-review-mesh-edit-draft/2',entries:{
+          'default/mesh/mesh':{hash:'0'.repeat(64),ops:[{op:'add',at:[52,42]}]}
+        }});
+        draft.dispatchEvent(new Event('input',{bubbles:true}));
+      })()`);
+    }
+    if (!chestCase && mode !== 'no-mesh') {
+      await selectCarrier();
+      await wait("!document.querySelector('#mesh-edit').hidden");
+      await click(screen, '#mesh-edit');
+      await wait("!document.querySelector('#mesh-editor-bar').hidden");
+      assert.equal(await screen.evaluate<boolean>("document.querySelector('#mesh-apply').disabled"), true);
+      const hint = catalog['In a job, press Send comments to send this edit; the producer rebuilds it.'];
+      if (mode === 'stale-draft') {
+        await wait(`document.querySelector('#mesh-editor-status').innerText.includes(${JSON.stringify(catalog['job.mesh.staleDraft'])})`);
+      }
+      const text = await screen.evaluate<string>("document.querySelector('#mesh-editor-status').innerText");
+      assert.ok(text.includes(hint), `${language} ${mode}: expected the mesh submission hint, read ${text}`);
+      assert.ok(!text.includes(catalog['job.submit.JOB_ACT_KIND_DISABLED']));
+      if (mode === 'stale-draft') {
+        assert.equal(await screen.evaluate<boolean>("document.querySelector('#mesh-undo').disabled"), true);
+        await writeFile(join(directory, 'stale-status.json'), JSON.stringify({text}));
+      } else {
+        if (mode === 'with-comment') {
+          await screen.evaluate<void>("document.documentElement.dataset.theme = 'light'");
+          await click(screen, '#mesh-edit');
+          await wait("document.querySelector('#mesh-editor-bar').hidden");
+          await click(screen, '#mesh-edit');
+          await wait("!document.querySelector('#mesh-editor-bar').hidden");
+          // #1041: the comment opens the right communication panel, so the stage is narrower; sample inside the veil margin, clear of the mesh bounds stroke.
+          const veilPixel = await screen.evaluate<number[]>("Array.from(document.querySelector('#rig-overlay').getContext('2d').getImageData(4, 20, 1, 1).data)");
+          await writeFile(join(directory, 'mesh-editor-light.png'), await screen.screenshot());
+          await screen.evaluate<void>("delete document.documentElement.dataset.theme");
+          await click(screen, '#mesh-edit');
+          await wait("document.querySelector('#mesh-editor-bar').hidden");
+          await click(screen, '#mesh-edit');
+          await wait("!document.querySelector('#mesh-editor-bar').hidden");
+          assert.ok(veilPixel[0]! <= 16 && veilPixel[1]! <= 16 && veilPixel[2]! <= 24 && veilPixel[3]! >= 130,
+            `${language} F09 light-theme mesh veil must stay dark on #rig-overlay, got rgba(${veilPixel.join(',')})`);
+        }
+        await click(screen, '#mesh-mode-create');
+        await pointer('#rig-overlay');
+        await wait("document.querySelector('#mesh-edit-draft').value.includes('\"op\":\"add\"')");
+        await writeFile(join(directory, 'edited.png'), await screen.screenshot());
+      }
+    }
+    await wait("!document.querySelector('#send-comments').disabled");
+    const meshExpected = mode === 'mesh-only' || mode === 'with-comment';
+    if (mode === 'with-comment') {
+      const before = await screen.evaluate<string>("document.querySelector('#mesh-edit-draft').value");
+      assert.ok(before);
+      await screen.evaluate<void>("void(window.__refuseMeshOnce=true)");
+      await click(screen, '#send-comments');
+      await wait("document.querySelector('#workspace-act-row #review-draft-state').title.includes('JOB_ACT_INVALID') && !document.querySelector('#send-comments').disabled");
+      assert.equal(await screen.evaluate<boolean>("document.querySelector('#message').title.includes('JOB_ACT_INVALID')"), false);
+      assert.equal(await screen.evaluate<string>("document.querySelector('#mesh-edit-draft').value"), before);
+    }
+    await click(screen, '#send-comments');
+    await wait(commentsSettled);
+    assert.deepEqual(dialogs, [], 'Send comments requires no verdict confirmation');
+    const finalizedRows = await finalizedActs(1);
+    const {act: finalized, raw} = finalizedRows[0]!;
+    const act = parseCommentOnlyAct(finalized);
+    assert.equal(act.schema, JOB_COMMENT_ONLY_ACT_SCHEMA);
+    assert.equal(act.kind, 'comments');
+    assert.equal('askId' in act, false);
+    assert.equal('still' in act, false);
+    assert.equal(act.publicationId, fixture.publication.publicationId);
+    const files = fixture.host.session.retainedSource(fixture.publication.publicationId).seals
+      .map(({path, sha256}) => ({path, sha256}));
+    assert.deepEqual(act.source, {...fixture.publication.source, files});
+    assert.equal(act.value.carriers?.length ?? 0, chestSeed || meshExpected ? 1 : 0);
+    assert.deepEqual(act.value.comments.map(comment => comment.text),
+      mode === 'with-comment' || !chestSeed && !meshExpected ? ['Adjust the mesh'] : []);
+    if (act.value.comments.length) {
+      assert.ok(act.value.comments[0]?.context, 'the pinned comment retains its view');
+      assert.equal('subject' in act.value.comments[0]!.context!, false);
+    }
+    if (chestSeed) {
+      const carrierAct = act;
+      assert.ok(fixture.fetchCapability);
+      const response = await fetch(fixture.locator + '/api', {
+        method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + fixture.fetchCapability},
+        body: JSON.stringify({schema: JOB_API_SCHEMA, jobId: fixture.host.session.jobId, requestId: randomUUID(),
+          verb: 'fetch-act', actId: carrierAct.actId}),
+      });
+      const fetched: JobResult<JobResponseValues['fetch-act']> = await response.json();
+      assert.ok(fetched.ok, JSON.stringify(fetched));
+      assert.deepEqual(fetched.value, carrierAct);
+      const [carrier] = parseCommentOnlyAct(fetched.value).value.carriers!;
+      assert.equal(carrier?.kind, 'chest-landmarks');
+      assert.deepEqual(carrier?.file, fixture.publication.source.model);
+      const {hash, frame} = chestSeed.source;
+      const edit: JobChestLandmarkValue = {...chestSeed, source: {hash, frame}, bust: {...chestSeed.bust, apex_r: correctedApex}};
+      assert.deepEqual(carrier?.kind === 'chest-landmarks' && carrier.chestLandmarks, [{edit, sha256: jobHash(canonicalJson(edit))}]);
+      await writeFile(join(directory, 'submitted.png'), await screen.screenshot());
+    } else if (meshExpected) {
+      const [carrier] = act.value.carriers!;
+      assert.ok(carrier?.kind === 'mesh-edits', `${language} ${mode}: the act@10 is missing its mesh-edits carrier`);
+      assert.deepEqual(carrier.file, fixture.publication.source.model);
+      assert.equal(carrier.meshEdits.length, 1);
+      const {edit, sha256} = carrier.meshEdits[0]!;
+      const expected = largeCapture ? [[16, 56], [16, 8], [64, 8], [64, 56]] :
+        [[48, 50], [48, 30], [68, 30], [68, 50]];
+      assert.equal(edit.source.positions.length, expected.length);
+      for (const [index, position] of edit.source.positions.entries()) {
+        for (const axis of [0, 1] as const) assert.ok(Math.abs(position[axis] - expected[index]![axis]!) < 1e-3);
+      }
+      assert.deepEqual(edit.source.frame, {width: fixture.stage.width, height: fixture.stage.height});
+      assert.equal(edit.source.hash, jobHash(JSON.stringify(fixture.entry)));
+      assert.equal(edit.ops.length, 1);
+      assert.equal(edit.ops[0]?.op, 'add');
+      assert.equal(sha256, jobHash(canonicalJson(edit)));
+      await wait("document.querySelector('#mesh-edit-draft').value === ''");
+      if (largeCapture) {
+        const path = join(fixture.input.root, 'out/review.json');
+        const manifest: ReviewManifest = await Bun.file(path).json();
+        await writeFile(path, JSON.stringify({...manifest, revision: 'same-mesh-next'}));
+        const next = await fixture.publish();
+        assert.notEqual(next.publicationId, fixture.publication.publicationId);
+        assert.equal(next.source.model?.sha256, fixture.publication.source.model?.sha256);
+        await wait("document.querySelector('#revision')?.textContent === 'same-mesh-next' && document.querySelector('#send-comments')?.checkVisibility()");
+        assert.equal(await screen.evaluate<string>("document.querySelector('#mesh-edit-draft').value"), '');
+        assert.equal(await screen.evaluate<boolean>("document.querySelector('#send-comments').disabled"), true);
+        assert.deepEqual(dialogs, []);
+      }
+    }
+    if (inputHashes) assert.deepEqual(await jobInputHashes(fixture.input.root), inputHashes, 'Owner actions preserve source bytes');
+    await writeFile(join(directory, 'act.json'), raw);
+    console.log(chestCase ? 'CHEST_ACT_990_PASS' : 'MESH_ACT_952_PASS', language, mode);
+  } catch (error) {
+    if (page) await writeFile(join(directory, 'failure.png'), await page.screenshot()).catch(() => {});
+    throw error;
+  } finally {
+    try { await page?.close(); } finally {
+      await fixture.close();
+      await rm(profile, {recursive: true, force: true});
+    }
+  }
+}
