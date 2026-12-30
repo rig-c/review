@@ -5,64 +5,13 @@ import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import {aggregateDigest, installAggregateProbe} from './job-aggregate-probe.ts';
 
-// jscpd:ignore-start -- child process registers Bun.plugin loader hook before module import (must stay self-contained before imports)
 const variant = Bun.argv[2];
 assert.ok(variant === 'guarded' || variant === 'bypass');
-const sourcePath = fileURLToPath(new URL('../../src/job-source.ts', import.meta.url));
 const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-const original = await readFile(sourcePath, 'utf8');
-const originalSha256 = hash(original);
 const limit = 128 * 1024;
-let loads = 0;
-let transformedSha256 = '';
-
-Bun.plugin({
-  name: 'record-aggregate-limit-child-only',
-  // jscpd:ignore-end
-  setup(builder) {
-    builder.onLoad({ filter: /\/src\/job-source\.ts$/ }, ({ path }) => {
-      assert.equal(path, sourcePath);
-      loads++;
-      const declaration = 'const maxSourceBytes = 256 * 1024 * 1024;';
-      const filesImport = '  maxSourceFiles, planGroundsExceedLimit,\n';
-      assert.equal(original.split(declaration).length, 2);
-      assert.equal(original.split(filesImport).length, 2);
-      // Lower the shared count cap only in this disposable copy of job-source.ts.
-      let contents = original
-        .replace(filesImport, '  planGroundsExceedLimit,\n')
-        .replace(declaration, `const maxSourceBytes = ${limit};\nconst maxSourceFiles = 6;`);
-      for (const legacyPredicate of ['total > maxSourceBytes', 'size > maxSourceBytes']) {
-        assert.equal(contents.split(legacyPredicate).length, 2);
-      }
-      const recordPredicate = 'retainedBytes > maxSourceBytes';
-      assert.equal(contents.split(recordPredicate).length, 2);
-      if (variant === 'bypass') {
-        contents = contents.replace(recordPredicate, 'false');
-        assert.equal(contents.split(recordPredicate).length, 1);
-        for (const legacyPredicate of ['total > maxSourceBytes', 'size > maxSourceBytes']) {
-          assert.equal(contents.split(legacyPredicate).length, 2);
-        }
-      }
-      assert.ok(contents.includes('const maxFileBytes = 64 * 1024 * 1024;'));
-      assert.ok(contents.includes('width > Math.floor(maxFileBytes / 4 / height)'));
-      assert.ok(contents.includes('inventory.files.length > maxSourceFiles'));
-      transformedSha256 = hash(contents);
-      console.log(
-        JSON.stringify({
-          stage: 'target-loaded',
-          variant,
-          sourcePath,
-          originalSha256,
-          transformedSha256,
-          loweredLimit: limit,
-        }),
-      );
-      return { contents, loader: 'ts' };
-    });
-  },
-});
+const loadedTargets = installAggregateProbe('record', variant);
 
 // Dynamic import is deliberately after registration so prepareJobRecordSource loads through the plugin.
 const { captureJobRoot, prepareJobRecordSource } = await import('../../src/job-source.ts');
@@ -74,7 +23,7 @@ const {
   SYNTHETIC_RECORD_FIXTURE_MARKER,
   writeWorkspaceFile,
 } = await import('./job-record-fixture.ts');
-assert.equal(loads, 1, 'RECORD_AGGREGATE_TARGET_NOT_LOADED');
+const {originalSha256, transformedSha256, loads} = loadedTargets();
 
 const workRoot = realpathSync(mkdtempSync(join(tmpdir(), 'review-561-rec-agg-work-')));
 const stateRoot = realpathSync(mkdtempSync(join(tmpdir(), 'review-561-rec-agg-state-')));
@@ -231,7 +180,7 @@ try {
 } finally {
   rmSync(workRoot, { recursive: true, force: true });
   rmSync(stateRoot, { recursive: true, force: true });
-  const restoredSha256 = hash(await readFile(sourcePath));
+  const restoredSha256 = aggregateDigest();
   console.log(JSON.stringify({ stage: 'source-unchanged', originalSha256, restoredSha256 }));
   assert.equal(restoredSha256, originalSha256);
 }
