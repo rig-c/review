@@ -6,179 +6,27 @@ import {bindPairReview} from './pair-review.ts';
 import {compareSeekStep,type CompareTrace} from '../src/compare-playhead.ts';
 import {bindStageComments,pairCommentRows,stageCommentElements} from './stage-comments.ts';
 import {sharedTurnDials} from '../src/turn-pad.ts';
-import {bindTurnPad,type TurnPad} from './turn-pad.ts';
+import {bindTurnPad} from './turn-pad.ts';
 import {PartExplorer,loadPartModel} from './part-selection.ts';
 import {AnimationInspectionPanel} from './animation-inspection.ts';
 import {PartThumbnails,pageRegionTable} from './part-thumbnails.ts';
 import {CanvasRenderer,loadModel,RigPlayer,type BoneAdjust,type ModelAssets} from '@rig-c/play';
 import {movePairHandles as presentMovePairHandles,bindPairFocus as presentBindPairFocus,renderOrderedLayout as presentRenderOrderedLayout,pairPaneLabels as presentPairPaneLabels} from './viewport-pair.ts';
 import {rendererStatus} from './renderer-status.ts';
-import {panelMake,bindAppearance} from './view-controls.ts';
-import {RigOverlays} from './rig-overlays.ts';
-import {type MeshPanel} from './mesh-panel.ts';
-import {type ChestEditor} from './chest-editor.ts';
-import {type MeshEditor} from './mesh-editor.ts';
-import {type WeightsView} from './weights-view.ts';
-import {type BonesPanel} from './bones-panel.ts';
-import {type CutsPanel} from './cuts-panel.ts';
-import {type ClothPanel} from './cloth-panel.ts';
-import {stageChanged as updateDensityPending,writeRebuildDraft,stageResetRebuild,type StageJobScreen,createHandoffRefresh,createJobUiState,bindRequirementsCatalog,bindMeshFolds,type AppliedHistoryView,type AnyJobView,type RebuildStatusView} from './rebuild-client.ts';
-import {type RetargetPanel} from './retarget-panel.ts';
-import {selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
+import {panelMake} from './view-controls.ts';
+import {stageChanged as updateDensityPending,writeRebuildDraft,stageResetRebuild,type StageJobScreen,bindRequirementsCatalog,bindMeshFolds,type AppliedHistoryView,type RebuildStatusView} from './rebuild-client.ts';
+import {selectedInspector} from './workspace-ui.ts';
 import {sourceTextContent,t} from './i18n.ts';
-import {activeBlocksUI,restoreActiveBlocksUI,type InspectorBlocks} from './inspector-blocks.ts';
-import {connectControl} from './control.ts';
-import {readOnlyReason,type InstanceAccess} from './instance-access.ts';
+import {activeBlocksUI,restoreActiveBlocksUI} from './inspector-blocks.ts';
+import {readOnlyReason} from './instance-access.ts';
 import {controlComparison,type ControlCommand,type ControlInspection} from '../src/control.ts';
-import {parseBookmark,connectInspectionPersistence,restoredZoom,restoreTransaction,captureInputs,restoreInputs,type InspectionBookmark,type InspectionBinding,type PersistenceConnection} from './inspection-persistence.ts';
-import {type StageClock} from '../src/frame-clock.ts';
+import {parseBookmark,connectInspectionPersistence,restoredZoom,restoreTransaction,captureInputs,restoreInputs,type InspectionBookmark,type InspectionBinding} from './inspection-persistence.ts';
 import {feedbackLastFrame} from '../src/feedback-validation.ts';
 import {createWindModel,environmentFor,loadModelDocument} from '../src/environment.ts';
-import {type ReadingsJobView,type ReadingsPanel} from './readings-panel.ts';
-import {type ClipMove,type StageWorld,type WorldExport} from './environment-world.ts';
+import {type StageWorld} from './environment-world.ts';
 import {type RequirementsPanel} from './requirements-panel.ts';
-import {type PhysicsPanel} from './physics-panel.ts';
-import {type BoneSetup,type IdlePanel} from './idle-panel.ts';
 import {composeStageAdjust} from './preview.ts';
-import {type RigFieldsPanel} from './rig-fields-panel.ts';
-import {type RigStageContext} from './rig-stage-context.ts';
-
-function pairSideData(side:CompareSide) {
- return {...side,capabilities:{playback:true,modeling:false,motion:false,feedback:true,audio:false} as const};
-}
-
-type PairContext=StageJobScreen['state'] & {
- readoutStage:StageJobScreen['state']['appliedOnStage'];
- partModel:unknown;
- inspectionSourceState:"ready" | "pending" | "failed";
- setupChestWorld:{ x: number; y: number; } | null;
- inspectedDocument:unknown;
- inspectedDocumentReason:string | null;
- stageDocumentSet:boolean;
- chestFormPart:string | null;
- readingsJob:ReadingsJobView | null;
- stageClock:StageClock | null;
- pairSinks:Record<PairSide,ReturnType<PairContext['pairJobsUI']['sink']>>;
- pairData:CompareResponse | null;
- runReadings:Parameters<typeof bindMeshFolds>[2];
- readonly meshPanel:MeshPanel | null;
- api:<T>(path: string, init?: RequestInit) => Promise<T>;
- pairSidePrefix:(side: PairSide) => string;
- readonly requirementsPanel:RequirementsPanel | null;
- handoffRefresh:ReturnType<typeof createHandoffRefresh>;
- editSide:PairSide;
- rigStageJobState:StageJobScreen['state'];
- showRebuildStatus:(rebuildStatus: RebuildStatusView) => void;
- readonly chestEditor:ChestEditor | null;
- readonly animationPanel:AnimationInspectionPanel | null;
- rebuildBusy:boolean;
- pairRebuildOwner:PairSide | null;
- renderApplied:() => void;
- comments:ReturnType<typeof bindStageComments>|null;
- rigStageJobs:StageJobScreen;
- stageWorld:() => StageWorld;
- useWorld:() => boolean;
- worldFor:(name: string) => WorldExport | { error: string; };
- checkAnimation:() => string;
- readonly access:InstanceAccess;
- screenUrl:URL;
- refreshDensityStrip:(side?: PairSide) => Promise<void>;
- readonly retargetPanel:RetargetPanel | null;
- appliedStatus:(text: string, error?: boolean) => void;
- renderAppliedBlocks:(restoredJob?: AnyJobView | null) => void;
- readonly cutsPanel:CutsPanel | null;
- readonly clothPanel:ClothPanel | null;
- stage:RigStageContext;
- parts:PartExplorer | null;
- readOnly:string | null;
- switchingSide:boolean;
- pairJobsUI:ReturnType<typeof createJobUiState>;
- player:RigPlayer | null;
- readonly physicsPanel:PhysicsPanel | null;
- editRevision:number;
- setData:(value:ReturnType<typeof pairSideData>)=>void;
- assets:ModelAssets | null;
- overlays:RigOverlays | null;
- viewport:RigStageContext['viewport'];
- idleAdjust:BoneAdjust | null;
- dialAdjust:BoneAdjust | null;
- animAdjust:BoneAdjust | null;
- turnAdjust:BoneAdjust | null;
- inputRoot:Document|HTMLElement;
- populateChestBones:() => void;
- refreshPhysics:() => void;
- refreshAnimationInspection:() => void;
- readonly meshEditor:MeshEditor | null;
- readonly weightsView:WeightsView | null;
- updateChestMapping:() => void;
- readonly bonesPanel:BonesPanel | null;
- readonly idlePanel:IdlePanel | null;
- readonly rigFieldsPanel:RigFieldsPanel | null;
- readonly readingsPanel:ReadingsPanel | null;
- renderReadingTicks:(force?: boolean) => void;
- loadRequirements:() => Promise<void>;
- renderStrip:() => void | undefined;
- pairTransport:ReturnType<typeof bindPairTransport>|null;
- time:number;
- applyEnvironment:() => void;
- setAdjust:(reposeHeld?: boolean) => void;
- environmentApplied:() => boolean;
- persistence:PersistenceConnection | null;
- renderEnvironment:() => void;
- pairThumbnails:Partial<Record<PairSide, PartThumbnails>>;
- assetUrl:(path: string, base?: string) => string;
- readSetupChest:(p: RigPlayer | null) => { x: number; y: number; } | null;
- readonly disposed:boolean;
- stageLoadInputs:(url:string,hash:string,signal:AbortSignal)=>{fetch:typeof fetch;setsUrl:string|null};
- createInspectionPlayer:(root:HTMLElement,loaded:ModelAssets)=>RigPlayer;
- readonly activation:number;
- boneSetup:(document: unknown) => BoneSetup;
- duration:number;
- readonly joltQueue:readonly unknown[];
- stepEnvironment:(dt: number) => void;
- turnPad:TurnPad | null;
- readonly appearance:ReturnType<typeof bindAppearance>|null;
- paneFrame:PairContext['viewport']['paneFrame'];
- applyControlLayers:(value: { images: boolean; meshes: boolean; bones: boolean; }) => void;
- pairReview:ReturnType<typeof bindPairReview>|null;
- canRepeatIdle:() => boolean;
- readonly stripBusy:boolean;
- pairToolBusy:() => boolean;
- readonly video:HTMLVideoElement|null;
- dispatchSharedControl:(command: ControlCommand, signal: AbortSignal, draftBusy: () => boolean, layersAvailable: boolean) => boolean;
- updateCamera:PairContext['viewport']['updateCamera'];
- hiddenControlPlayback:boolean;
- commentPreviewRefusal:(preview: string) => string;
- commentCaptureRefusal:() => string | null;
- openReview:() => void;
- persistenceOptions:{signal:AbortSignal;root?:HTMLElement;url?:URL;active?:()=>boolean;whenActive?:()=>Promise<void>};
- readonly workspace:WorkspaceUI | null;
- readonly inspectorBlocks:InspectorBlocks | null;
- renderChest:() => void;
- restoreEnvironment:() => void;
- draftConflict:boolean;
- animation:string;
- actReadOnly:string | null;
- setScreenTitle:(title: string) => void;
- referenceSize:{ width: number; height: number; } | null;
- bind:() => void;
- bindAnimationInspection:() => void;
- renderDropNotices:() => void;
- cameraAction:PairContext['viewport']['cameraAction'];
- fitActiveCamera:PairContext['viewport']['fitActiveCamera'];
- mayRender:() => boolean;
- clipMoved:(move: ClipMove) => void;
- sendComments:HTMLButtonElement;
- download:(name: string, content: string, mime: string) => void;
- updateStripControls:() => void;
- environmentInputs:string[];
- syncEnvironmentInputs:() => void;
- refreshApplied:() => Promise<void>;
- renderIdle:() => void;
- playPreview:() => Promise<void>;
- markScreenReady:() => void;
- bindScreenControl:(adapter:Parameters<typeof connectControl>[0])=>void;
-};
+import {bindSideBuilds,pairSideData,type PairContext} from './pair-side-builds.ts';
 
 /** One ordered comparison per mounted workspace. Mutable editor state follows focus. */
 export function bindPairScreen(live:PairContext){
@@ -198,13 +46,8 @@ export function bindPairScreen(live:PairContext){
   button,lifecycle,waitForActive,fitCamera,isActive,toolSide,layers,showInspector,managed,
   select,text,input,viewDisposers,onScreenLanguage}=stage;
 
-function captureSideBuild(){
- return {inspectedModel:live.inspectedModel,stageSource:live.stageSource,stageModelHash:live.stageModelHash,rebuildStatus:live.rebuildStatus,appliedOnStage:live.appliedOnStage,stageCheck:live.stageCheck,appliedHistory:live.appliedHistory,stripPending:live.stripPending,stripView:live.stripView,
-  readoutStage:live.readoutStage,partModel:live.partModel,inspectionSourceState:live.inspectionSourceState,setupChestWorld:live.setupChestWorld,inspectedDocument:live.inspectedDocument,inspectedDocumentReason:live.inspectedDocumentReason,stageDocumentSet:live.stageDocumentSet,
-  chestFormPart:live.chestFormPart,readingsJob:live.readingsJob,stageClock:live.stageClock};
-}
-type SideBuild=ReturnType<typeof captureSideBuild>;
-const sideBuilds:Partial<Record<PairSide,SideBuild>>={};
+const {captureSideBuild,restoreSideBuild}=bindSideBuilds(live);
+const sideBuilds:Partial<Record<PairSide,ReturnType<typeof captureSideBuild>>>={};
 const sideInputs:Partial<Record<PairSide,ReturnType<typeof captureInputs>>>={};
 let defaultSideInputs:ReturnType<typeof captureInputs>={};
 const sideAnimation:Partial<Record<PairSide,ReturnType<AnimationInspectionPanel['exportSideState']>>>={};
@@ -225,11 +68,6 @@ const pairMode=()=>selectedInspector(screenDom)==='rig'?'setup' as const:selecte
 const pairBinding=():InspectionBinding=>({mode:'compare',sourceHash:live.pairData!.sourceHash,
  rigs:[live.pairData!.a.reviewedSource.rig?.sha256??null,live.pairData!.b.reviewedSource.rig?.sha256??null]});
 
-function restoreSideBuild(state:SideBuild):void {
- ({inspectedModel:live.inspectedModel,stageSource:live.stageSource,stageModelHash:live.stageModelHash,rebuildStatus:live.rebuildStatus,appliedOnStage:live.appliedOnStage,stageCheck:live.stageCheck,appliedHistory:live.appliedHistory,stripPending:live.stripPending,stripView:live.stripView,
-  readoutStage:live.readoutStage,partModel:live.partModel,inspectionSourceState:live.inspectionSourceState,setupChestWorld:live.setupChestWorld,inspectedDocument:live.inspectedDocument,inspectedDocumentReason:live.inspectedDocumentReason,stageDocumentSet:live.stageDocumentSet,
-  chestFormPart:live.chestFormPart,readingsJob:live.readingsJob,stageClock:live.stageClock}=state);
-}
 function readSideJobState(side:PairSide):StageJobScreen['state'] {
  return side===live.editSide?rigStageJobState:sideBuilds[side]!;
 }
@@ -315,7 +153,7 @@ function projectPairParts():void {
   [label,live.pairData![side].manifest.title,label],'en'));
 }
 function setEditSide(next:PairSide):void {
- if(next===live.editSide||live.switchingSide||!sideBuilds[next]||pairGesture!==null)return;
+ if((next!=='a'&&next!=='b')||next===live.editSide||live.switchingSide||!sideBuilds[next]||pairGesture!==null)return;
  const previous=live.editSide,definition=live.pairData![next];
  pairJobsUI.leave(previous);
  const oldPlayer=live.player;

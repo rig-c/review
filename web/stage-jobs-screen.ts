@@ -2,7 +2,8 @@ import {type PairSide} from './pair-transport.ts';
 import {loadPartModel} from './part-selection.ts';
 import {AnimationInspectionPanel} from './animation-inspection.ts';
 import {PartThumbnails,pageRegionTable} from './part-thumbnails.ts';
-import {loadModel,type BoneAdjust} from '@rig-c/play';
+import {bindStageInspection,overlayTriangles} from './stage-inspection.ts';
+import {loadModel} from '@rig-c/play';
 import {type OverlayCircle,type OverlayRegion} from './rig-overlays.ts';
 import {bindDensityStripJobs} from './density-strip-panel.ts';
 import {assertMeshPatch,countsText,meshApplyOutcome,meshPatchOps,triangleAgreement,type MeshEntry} from '../src/mesh-entry.ts';
@@ -354,6 +355,8 @@ function renderApplied():void {
  renderAppliedPanel(renderAppliedBlocks,readAppliedStage,()=>live.rebuildBusy&&(!paired||live.pairRebuildOwner===live.editSide)||!!live.readOnly,el,screenDom);
 }
 function appliedStatus(text:string,error=false):void {setAppliedStatus(el('applied-status'),text,error);}
+const {replay,sampleLocals}=bindStageInspection(live,pause,p=>drawRig(()=>drawPlayer(p)),renderTransport,
+ ()=>environmentApplied()?environmentFor(wind.read(),gravityValue()):null);
 async function undoApply():Promise<UndoView|null> {
  return stageUndoApply(stageJobs());
 }
@@ -375,7 +378,7 @@ live.publicEditor={
  /** Inspection only: one slot's posed world geometry on the drawn frame (what the stage drew), for comparing against `rigc render --geometry`. */
  posed:(slot:string)=>{const frame=heldSceneCamera()?.pose??live.player?.posedFrame();const found=frame?.order.find(item=>item.slot===slot);return found?JSON.parse(JSON.stringify(found,(key,value)=>key==='bitmap'||key==='image'||key==='page'?undefined:value)):null;},
  ...(paired?{pickedSide:()=>live.editSide,pickSide:(side:PairSide)=>live.setEditSide(side),mode:pairModeForEditor}:{}),
- bone:(name:string,side?:PairSide)=>{const current=side&&paired?pairPlayers[side]:live.player;return current?JSON.parse(JSON.stringify(current.bone(name))):null;},
+ bone:(name:string,side?:PairSide)=>{const current=side!==undefined&&paired?(side==='a'||side==='b'?pairPlayers[side]:null):live.player;return current?JSON.parse(JSON.stringify(current.bone(name))):null;},
  /** Inspection only (#100): Edit Mesh's setup-space source (crop px per vertex, unrounded) and its drawn vertices as page client pixels. */
  meshEdit:()=>{
   const session=live.meshEditor?.session(),overlay=live.meshEditor?.overlay();if(!session||!overlay)return null;
@@ -385,20 +388,7 @@ live.publicEditor={
  },
  /** Inspection only: a world point (y up) as page client pixels on the rig pane, the projection the overlays draw with. */
  screen:(x:number,y:number)=>{const p=rigProject()(x,y),pane=el('rig-root').parentElement!,view=pane.getBoundingClientRect(),authored=!!heldSceneCamera();return {x:p.x+view.left+(authored?pane.clientLeft:0),y:p.y+view.top+(authored?pane.clientTop:0)};},
- /**
-  * Inspection only, a fixed schedule: pause, reopen the track at 0 and step it `round(t/dt)` times by `dt`. With `steps`
-  * (`rigc-environment/1` steps: x right, y down) each step is set before the step that poses the first frame at or after
-  * its `t`, the way `rigc render --environment` steps a build; without, the environment as it stands. The page's own
-  * environment is put back afterwards; no jolt is replayed and the wind clock is untouched.
-  */
- replay:(t:number,dt:number,steps:readonly {t:number;wind?:[number,number];gravity?:[number,number]}[]=[])=>{
-  if(!live.player?.current||!(dt>0)||!(t>=0))return null;
-  const at=(k:number)=>{for(const step of steps)if(Math.max(0,Math.ceil(step.t/dt-1e-9))===k)live.player!.environment({...(step.wind?{wind:step.wind}:{}),...(step.gravity?{gravity:step.gravity}:{})});};
-  pause();if(steps.length)live.player.environment(null);at(0);live.player.seek(0);live.player.hold(false);live.player.resume();
-  try{for(let k=1,n=Math.round(t/dt);k<=n;k++){at(k);live.player.frame(dt);}}finally{live.player.hold(true);live.player.pause();}
-  drawRig(()=>drawPlayer(live.player!));live.time=live.player.time;renderTransport();
-  const posedTime=live.player.time;if(steps.length){if(environmentApplied())live.player.environment(environmentFor(wind.read(),gravityValue()));else live.player.environment(null);}
-  return posedTime;},
+ replay,
  /** Readings (#108): run (the pickers' choice, or the given readings), the last job, the ticks drawn and the worst lines shown. */
  /** #112: the exported schedule of a clip (the drawn one by default), Use for readings, and Check under this world. */
  world:{schedule:(name?:string)=>{const w=worldFor(name??live.animation);return 'error' in w?w:{text:w.text,sha256:w.sha256,summary:w.summary,form:w.export.form,tolerance:w.export.tolerance};},use:(on:boolean)=>{input('environment-use').checked=on;input('environment-use').dispatchEvent(new Event('change'));return useWorld();},check:()=>runEnvironmentCheck(),lines:()=>[...el('environment-check-lines').children].map(c=>c.textContent??'')},
@@ -414,7 +404,7 @@ live.publicEditor={
  mesh:{part:()=>live.meshPanel?.part()??null,select:(part:string)=>{live.meshPanel?.select(part);renderDropNotices();},entry:()=>live.meshPanel?.entry()??null,configEntry:()=>live.meshPanel?.configEntry()??null,set:(path:string[],value:import('../src/config-patch.ts').JsonValue|undefined)=>live.meshPanel?.set(path,value),setEntry:(entry:MeshEntry)=>live.meshPanel?.setEntry(entry),
   regions:()=>live.meshPanel?.regions.list()??[],addRegion:(region:import('../src/mesh-entry.ts').MeshRegion)=>live.meshPanel?.regions.add(region),moveRegion:(region:number,vertex:number,to:[number,number])=>live.meshPanel?.regions.move(region,vertex,to),drawRegions:(on:boolean)=>live.meshPanel?.regions.draw(on),placing:()=>live.meshPanel?.regions.placing()??null,
   precheck:()=>live.meshPanel?.precheck()??[],apply:()=>{const part=live.meshPanel?.part(),entry=live.meshPanel?.entry();return part&&entry?applyMesh(part,entry):Promise.resolve(null);},reset:()=>resetMeshBuild(),folds:()=>meshFolds(),
-  overlayTriangles:(slot:string)=>live.lastOverlay?.meshTriangles[slot]??null,status:()=>el('mesh-status').textContent,counts:()=>[...screenDom.querySelectorAll('#mesh-counts code')].map(c=>c.textContent),readout:()=>[...screenDom.querySelectorAll('#mesh-readout code')].map(c=>c.textContent),pending:()=>input('mesh-pending').value,lastPatch:()=>lastMeshPatch?JSON.parse(JSON.stringify(lastMeshPatch)):null,
+  overlayTriangles:(slot:string)=>overlayTriangles(live.lastOverlay?.meshTriangles,slot),status:()=>el('mesh-status').textContent,counts:()=>[...screenDom.querySelectorAll('#mesh-counts code')].map(c=>c.textContent),readout:()=>[...screenDom.querySelectorAll('#mesh-readout code')].map(c=>c.textContent),pending:()=>input('mesh-pending').value,lastPatch:()=>lastMeshPatch?JSON.parse(JSON.stringify(lastMeshPatch)):null,
   /** #173: the density strip — build N values, the view, load a row as pending, back, close. */
   strip:{build:(values:number[])=>buildDensityStrip(values),view:()=>live.stripView?JSON.parse(JSON.stringify(live.stripView)):null,load:(i:number)=>stageLoadStripRow(stageJobs(), i),back:()=>stageStripBack(stageJobs()),close:()=>closeDensityStrip(),pending:()=>live.stripPending?{index:live.stripPending.index,candidate:live.stripPending.candidate}:null,
    applied:()=>live.appliedOnStage?JSON.parse(JSON.stringify(live.appliedOnStage)):null,stageHash:()=>live.stageModelHash}},
@@ -474,6 +464,7 @@ live.publicEditor={
   status:()=>screenDom.querySelector('[data-animation-editor-status]')?.textContent??'',
  },
  stage:(side?:PairSide)=>{
+  if(paired&&side!==undefined&&side!=='a'&&side!=='b')return null;
   const bound=side&&paired?live.readSideJobState(side):rigStageJobState,rig=side&&paired?pairPlayers[side]:live.player;
   return {modelHash:bound.stageModelHash,inspectedHash:bound.inspectedModel?.sha256??null,
    applied:bound.appliedOnStage?structuredClone(bound.appliedOnStage):null,animation:rig?.current??live.animation,
@@ -617,20 +608,6 @@ const resetPhysicsBuild=panelRebuilds.reset.bind(null,'physics');
 const applyIdle=panelRebuilds.apply.bind(null,'idle');
 /** Idle Reset: the preview cleared, no pending op, and the inspected build back under the same world. */
 const resetIdleBuild=panelRebuilds.reset.bind(null,'idle');
-/**
- * Inspection only (#104 bar 1): pause, reopen the track at 0 and step it `n` times by `dt`, reading `bone`'s locals on
- * every pose after the timelines and the preview's adjust (when one is set) — what the pose holds before constraints.
- */
-function sampleLocals(bone:string,dt:number,n:number):{t:number;rotation:number;x:number;y:number;scaleX:number;scaleY:number;shearX:number;shearY:number}[]|null {
- if(!live.player?.current||!(dt>0)||!Number.isInteger(n)||n<0)return null;
- const p=live.player,inner=p.adjust,rows=new Map<number,{t:number;rotation:number;x:number;y:number;scaleX:number;scaleY:number;shearX:number;shearY:number}>();
- let recording=false;
- const read:BoneAdjust=(bones,ctx)=>{inner?.(bones,ctx);if(!recording)return;const l=bones.bone(bone);rows.set(ctx.trackTime??0,{t:ctx.trackTime??0,rotation:l.rotation,x:l.x,y:l.y,scaleX:l.scaleX,scaleY:l.scaleY,shearX:l.shearX,shearY:l.shearY});};
- pause();p.adjust=read;
- try{p.seek(0);recording=true;p.repose();p.hold(false);p.resume();for(let k=1;k<=n;k++)p.frame(dt);}
- finally{recording=false;p.hold(true);p.pause();p.adjust=inner;drawRig(()=>drawPlayer(p));live.time=p.time;renderTransport();}
- return [...rows.values()].sort((a,b)=>a.t-b.t);
-}
 async function resetRebuild(world:StageWorld|null=null):Promise<void> {
  return stageResetRebuild(stageJobs(),world,paired?pairSinks[live.editSide]:undefined);
 }
