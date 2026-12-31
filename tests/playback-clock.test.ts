@@ -1,3 +1,4 @@
+import {inspectorSource} from './helpers/inspector-source.ts';
 import {controllerSource} from './helpers/rig-controller-source.ts';
 import {expect,test} from 'bun:test';
 import {readFile} from 'node:fs/promises';
@@ -118,7 +119,7 @@ test('#559 successor preserves full-precision seek and paused samples at the pla
 
 test('#559 successor uses the shared immediate-seek input binding without a deferred change handler',async()=>{
  const main=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('playback-screen');
- const inspector=await readFile(new URL('../web/inspector-blocks.ts',import.meta.url),'utf8');
+ const inspector=await inspectorSource();
  expect(main).toContain('transportControls.bindTime()');
  const binding=inspector.match(/input\('scrub'\)\.oninput = \(\) => \{[^}]+\};/)![0];
  const calls:string[]=[],scrub={value:'0.375',oninput:null as null|(()=>void)};

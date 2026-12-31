@@ -25,7 +25,7 @@ const expected = {
 const fractionalTake = { duration: 10 / 3, loop: false };
 async function frameTransportRenderer() {
   const main = controllerSource('playback-screen');
-  const inspector = await Bun.file(new URL('../web/inspector-blocks.ts', import.meta.url)).text();
+  const inspector = await Bun.file(new URL('../web/inspector-transport.ts', import.meta.url)).text();
   const start = main.indexOf('function renderFrameTransport(): void {');
   const end = main.indexOf('function activeTransportClock()', start);
   const ownerStart = inspector.indexOf('export function renderRigFrameTransport(');
