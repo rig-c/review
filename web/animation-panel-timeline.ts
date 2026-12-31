@@ -1,11 +1,12 @@
-import type {AnimationInspectionPanel,SelectedAnimationKey} from './animation-inspection.ts';
+import type {AnimationInspectionPanel} from './animation-inspection.ts';
+import {bindLaneBoxSelection} from './animation-lane-selection.ts';
 import type {AnimationView} from './animation-panel-view.ts';
 import type {AnimationKeyInspector} from './animation-panel-keys.ts';
 import {filterTracks} from '../src/animation-inspection.ts';
 import {cleanMotionNumber,type TrackClassification} from '../src/animation-ops.ts';
 import {actionButton as button} from './view-controls.ts';
 import {formatSeconds} from './format-seconds.ts';
-import {buildRulerTicks,intersectsKey,timelinePercent} from './animation-timeline-math.ts';
+import {buildRulerTicks,timelinePercent} from './animation-timeline-math.ts';
 
 type View=Pick<AnimationView,'animation'|'at'|'autoSyncPoseModeFromProperty'|'builder'|'channel'|'inspection'|'isBusy'|'options'|'readDraftTrackKeys'|'renderChannels'|'runtimeDuration'|'selectedKey'|'selectedKeys'|'source'|'track'|'zoom'>;
 type Actions=Pick<AnimationInspectionPanel,'value'|'gateInfo'|'tracksInfo'|'isKeySelected'|'show'|'insertKey'|'toggleKeySelection'|'setEditorStatus'|'selectedKeysInfo'|'moveSelection'|'applyOp'>;
@@ -137,7 +138,10 @@ export class AnimationTimeline {
   list.className='animation-lanes';
   list.dataset.animationLanes='';
   pane.append(list);
-  this.bindLaneBoxSelection(list);
+  bindLaneBoxSelection(list,this.view,this.panel,()=>{
+   this.syncTimelineKeysInPlace();
+   this.keys.sync();
+  },()=>this.effectiveEnd(),()=>this.placePlayheads());
 
   // Sticky top time ruler with ticks and scrub support
   const ruler=document.createElement('div');
@@ -242,6 +246,7 @@ export class AnimationTimeline {
       }
       const liveTrack=this.view.inspection?.tracks.find(t=>t.pointer===trackPointer)??track;
       const liveIdx=Number(mark.dataset.keyIndex??index);
+      if(!Number.isInteger(liveIdx)||!liveTrack.keys[liveIdx])return;
       const liveKey=liveTrack.keys[liveIdx]??key;
       this.view.track=liveTrack;this.view.channel=0;this.view.renderChannels();
       if(isEditable&&cls){
@@ -360,152 +365,6 @@ export class AnimationTimeline {
   if(prevScrollLeft>0)list.scrollLeft=prevScrollLeft;
  }
 
- /**
-  * Box-drag selection (>= 3 px) across `.animation-lanes` / `.animation-key-lane`,
-  * while a plain click (< 3 px) on an empty editable `.animation-key-lane` seeks the playhead.
-  * Playhead scrub remains on `.animation-ruler-track`.
-  */
- private bindLaneBoxSelection(list:HTMLElement){
-  let activeBox:{
-   pointerId:number;
-   startX:number;
-   startY:number;
-   shiftKey:boolean;
-   baseSelection:SelectedAnimationKey[];
-   clickedLane:HTMLElement|null;
-   clickedRow:HTMLElement|null;
-   moved:boolean;
-   boxEl:HTMLElement|null;
-  }|null=null;
-
-  list.addEventListener('pointerdown',e=>{
-   if(!e.isPrimary||e.button!==0||this.view.isBusy)return;
-   const rawTarget=e.target as (Element&{dataset?:DOMStringMap;className?:string})|null;
-   const hitInteractive=rawTarget?.closest?.('button,input,select,textarea,[data-animation-ruler],[data-lane-head]');
-   if(hitInteractive)return;
-   const clickedLane=rawTarget?.closest?.<HTMLElement>('.animation-key-lane')??(rawTarget?.className?.includes('animation-key-lane')?rawTarget as unknown as HTMLElement:null);
-   const clickedRow=rawTarget?.closest?.<HTMLElement>('.animation-lane,.animation-readonly-lane')??(clickedLane?.parentElement as HTMLElement|null)??null;
-   e.preventDefault();
-   if(typeof window!=='undefined'&&typeof window.getSelection==='function'){
-    window.getSelection()?.removeAllRanges?.();
-   }
-   activeBox={
-    pointerId:e.pointerId,
-    startX:e.clientX,
-    startY:e.clientY,
-    shiftKey:e.shiftKey,
-    baseSelection:e.shiftKey?this.panel.selectedKeysInfo():[],
-    clickedLane,
-    clickedRow,
-    moved:false,
-    boxEl:null,
-   };
-   list.setPointerCapture?.(e.pointerId);
-  });
-
-  list.addEventListener('pointermove',e=>{
-   if(!activeBox||activeBox.pointerId!==e.pointerId)return;
-   const dist=Math.hypot(e.clientX-activeBox.startX,e.clientY-activeBox.startY);
-   if(!activeBox.moved&&dist<3)return;
-   activeBox.moved=true;
-   e.preventDefault();
-   if(typeof window!=='undefined'&&typeof window.getSelection==='function'){
-    window.getSelection()?.removeAllRanges?.();
-   }
-   const listRect=list.getBoundingClientRect();
-   const minX=Math.min(activeBox.startX,e.clientX);
-   const maxX=Math.max(activeBox.startX,e.clientX);
-   const minY=Math.min(activeBox.startY,e.clientY);
-   const maxY=Math.max(activeBox.startY,e.clientY);
-
-   if(!activeBox.boxEl){
-    const boxEl=document.createElement('div');
-    boxEl.className='animation-selection-box';
-    boxEl.dataset.selectionBox='';
-    list.append(boxEl);
-    activeBox.boxEl=boxEl;
-   }
-   activeBox.boxEl.style.left=`${minX-listRect.left+(list.scrollLeft||0)}px`;
-   activeBox.boxEl.style.top=`${minY-listRect.top+(list.scrollTop||0)}px`;
-   activeBox.boxEl.style.width=`${maxX-minX}px`;
-   activeBox.boxEl.style.height=`${maxY-minY}px`;
-
-   const merged=new Map<string,SelectedAnimationKey>();
-   for(const s of activeBox.baseSelection){
-    merged.set(`${s.trackIndex}:${s.keyIndex}`,s);
-   }
-   const skippedReadonly=new Set<string>();
-   const allMarks=list.querySelectorAll<HTMLButtonElement>('.animation-key');
-   for(const mark of allMarks){
-    const r=mark.getBoundingClientRect();
-    if(!intersectsKey(r,minX,maxX,minY,maxY))continue;
-    if(mark.dataset.editable==='true'&&mark.dataset.sourceTrack!==undefined){
-     const tr=Number(mark.dataset.sourceTrack);
-     const kIdx=Number(mark.dataset.keyIndex);
-     merged.set(`${tr}:${kIdx}`,{
-      animation:this.view.animation,
-      trackIndex:tr,
-      keyIndex:kIdx,
-      pointer:mark.dataset.track??'',
-     });
-    }else{
-     skippedReadonly.add(`${mark.dataset.target??''}.${mark.dataset.timeline??''}`);
-    }
-   }
-   this.view.selectedKeys=[...merged.values()];
-   this.view.selectedKey=this.view.selectedKeys.at(-1)??null;
-   this.syncTimelineKeysInPlace();
-   this.keys.sync();
-   if(skippedReadonly.size>0){
-    this.panel.setEditorStatus(
-     `Selected ${this.view.selectedKeys.length} editable key(s); skipped read-only track(s): ${[...skippedReadonly].join(', ')} (ANIMATION_TRACK_READ_ONLY).`,
-     false,
-    );
-   }else{
-    this.panel.setEditorStatus(
-     `Selected ${this.view.selectedKeys.length} key(s) across ${new Set(this.view.selectedKeys.map(s=>s.trackIndex)).size} track(s).`,
-     false,
-    );
-   }
-  });
-
-  const endBox=(e:PointerEvent)=>{
-   if(!activeBox||activeBox.pointerId!==e.pointerId)return;
-   const box=activeBox;
-   activeBox=null;
-   if(list.hasPointerCapture?.(e.pointerId))list.releasePointerCapture(e.pointerId);
-   if(box.boxEl)box.boxEl.remove();
-   if(!box.moved&&box.clickedLane){
-    const rowEditable=box.clickedRow?.dataset.editable==='true';
-    const roReason=box.clickedRow?.dataset.readonlyReason;
-    if(!rowEditable&&roReason){
-     this.panel.setEditorStatus(roReason,true);
-     return;
-    }
-    if(rowEditable){
-     if(!box.shiftKey){
-      this.view.selectedKey=null;
-      this.view.selectedKeys=[];
-      this.syncTimelineKeysInPlace();
-      this.keys.sync();
-     }
-     const rect=box.clickedLane.getBoundingClientRect();
-     if(rect.width>0){
-      const end=this.effectiveEnd();
-      const ratio=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));
-      const rawTime=cleanMotionNumber(ratio*end);
-      this.view.at=rawTime;
-      this.placePlayheads();
-      const maxSeek=this.view.runtimeDuration>0?Math.min(end,this.view.runtimeDuration):end;
-      this.view.options.seek(cleanMotionNumber(Math.min(maxSeek,rawTime)));
-     }
-    }
-   }
-  };
-  list.addEventListener('pointerup',endBox);
-  list.addEventListener('pointercancel',endBox);
- }
-
  private bindRulerScrub(rulerTrack:HTMLElement){
   let scrubbingId:number|null=null;
   const scrubAt=(clientX:number)=>{
@@ -552,12 +411,13 @@ export class AnimationTimeline {
    if(!e.isPrimary||e.button!==0||this.view.isBusy)return;
    e.preventDefault();
    e.stopPropagation();
+   const liveTrack=this.view.inspection?.tracks.find(t=>t.pointer===trackPointer);
+   const liveIdx=Number(mark.dataset.keyIndex??keyIndex);
+   if(!Number.isInteger(liveIdx)||!liveTrack?.keys[liveIdx])return;
    this.suppressNextKeyClick=true;
    // Immediately select the key in place on pointerdown without rebuilding the DOM,
    // so pressing and dragging an unselected key works in a single gesture with zero layout shift.
-   const liveTrack=this.view.inspection?.tracks.find(t=>t.pointer===trackPointer)??null;
-   const liveIdx=Number(mark.dataset.keyIndex??keyIndex);
-   if(liveTrack)this.view.track=liveTrack;
+   this.view.track=liveTrack;
    this.view.channel=0;
    if(e.shiftKey){
     this.panel.toggleKeySelection(trackIndex,liveIdx,trackPointer);

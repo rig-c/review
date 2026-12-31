@@ -9,7 +9,6 @@ import {
 import {
  AnimationOpBuilder,
  checkAnimationEditGate,
- classifyAnimationTracks,
  overlayDraftOnInspection,
  type AnimationEditGate,
  type AnimationSourceOp,
@@ -24,7 +23,7 @@ import {animationPreviewAdjust} from './preview.ts';
 import {actionButton as button} from './view-controls.ts';
 import {formatSeconds} from './format-seconds.ts';
 import {isMotionNumber} from '../src/animation-ops-curves.ts';
-import type {DraftKey} from './animation-timeline-math.ts';
+import {AnimationDraftCache} from './animation-draft-cache.ts';
 import type {AnimationView} from './animation-panel-view.ts';
 import {AnimationDock} from './animation-panel-dock.ts';
 import {AnimationKeyInspector} from './animation-panel-keys.ts';
@@ -108,12 +107,7 @@ export class AnimationInspectionPanel {
  private sourceFallbackReason:string|null=null;
  private builder:AnimationOpBuilder|null=null;
  private appliedOps:AnimationSourceOp[]=[];
- private cachedDraftText:string|null=null;
- private cachedDraftDoc:unknown=undefined;
- private cachedTracksKey='';
- private cachedTracks:TrackClassification[]=[];
- private cachedGateKey='';
- private cachedGate:AnimationEditGate|null=null;
+ private readonly draft=new AnimationDraftCache();
  private selectedKey:SelectedAnimationKey|null=null;
  private selectedKeys:SelectedAnimationKey[]=[];
  private lastNonEmptyAnimation='';
@@ -147,8 +141,8 @@ export class AnimationInspectionPanel {
    set selectedKey(value){panel.selectedKey=value;},
    get selectedKeys(){return panel.selectedKeys;},
    set selectedKeys(value){panel.selectedKeys=value;},
-   draftDocument:()=>this.draftDocument(),
-   readDraftTrackKeys:index=>this.readDraftTrackKeys(index),
+   draftDocument:()=>this.draft.document(this.builder),
+   readDraftTrackKeys:index=>this.draft.keys(this.builder,this.animation,index),
    autoSyncPoseModeFromProperty:property=>this.autoSyncPoseModeFromProperty(property),
    renderChannels:()=>this.renderChannels(),
   };
@@ -373,15 +367,6 @@ export class AnimationInspectionPanel {
   this.renderSelection();
  }
 
- private draftDocument():unknown{
-  if(!this.builder)return undefined;
-  const text=this.builder.text;
-  if(text===this.cachedDraftText)return this.cachedDraftDoc;
-  this.cachedDraftText=text;
-  try{this.cachedDraftDoc=JSON.parse(text);}catch{this.cachedDraftDoc=undefined;}
-  return this.cachedDraftDoc;
- }
-
  gateInfo():AnimationEditGate{
   if(!this.animation){
    return {editable:false,code:'ANIMATION_NOT_IN_SOURCE',reason:'No animation selected.',note:null};
@@ -416,22 +401,11 @@ export class AnimationInspectionPanel {
    const clean=r.replace(/^ANIMATION_SOURCE_MISSING:\s*/,'');
    return {editable:false,code:'ANIMATION_SOURCE_MISSING',reason:clean,note:null};
   }
-  const gateKey=`${this.animation}\0${this.source.path??''}\0${this.builder?.text??''}`;
-  if(gateKey===this.cachedGateKey&&this.cachedGate)return this.cachedGate;
-  const gate=checkAnimationEditGate(this.animation,this.source.path,this.draftDocument());
-  this.cachedGateKey=gateKey;
-  this.cachedGate=gate;
-  return gate;
+  return this.draft.gate(this.builder,this.animation,this.source.path);
  }
 
  tracksInfo():TrackClassification[]{
-  const doc=this.draftDocument();
-  if(!doc||!this.animation)return [];
-  const key=`${this.animation}\0${this.builder?.text??''}`;
-  if(key===this.cachedTracksKey)return this.cachedTracks;
-  this.cachedTracksKey=key;
-  this.cachedTracks=classifyAnimationTracks(doc,this.animation);
-  return this.cachedTracks;
+  return this.draft.tracks(this.builder,this.animation);
  }
 
  hasUnappliedPreview():boolean{
@@ -717,12 +691,6 @@ export class AnimationInspectionPanel {
 
  selectKey(trackIndex:number,keyIndex:number):boolean{
   return this.keySelection.selectKey(trackIndex,keyIndex);
- }
-
- private readDraftTrackKeys(trackIndex:number):DraftKey[]{
-  const doc=this.draftDocument() as {animations?:Record<string,{tracks?:Array<{keys?:DraftKey[]}>}>}|undefined;
-  const keys=doc?.animations?.[this.animation]?.tracks?.[trackIndex]?.keys;
-  return Array.isArray(keys)?keys:[];
  }
 
  private has(value:InspectionTarget){return !value||!!this.inspection&&(value.kind==='bone'?this.inspection.bones:this.inspection.slots).some(x=>x.name===value.name);}
