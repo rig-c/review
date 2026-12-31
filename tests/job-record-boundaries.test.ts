@@ -25,7 +25,7 @@ test('whole act deadline includes its upper endpoint and requires a value',()=>{
 
 test('invalid or credentialed locators refuse without disclosing input',()=>{
  for(const [url,code] of [['secret','JOB_REQUEST_INVALID'],[locator+'?secret','JOB_LOOPBACK_REQUIRED'],
-  [locator.replace('127','secret@127'),'JOB_LOOPBACK_REQUIRED']]){
+  [locator.replace('127','secret@127'),'JOB_LOOPBACK_REQUIRED']] as const){
   let failure;
   try{parseJobCLI(['next',url]);}catch(error){failure=jobFailure(error);}
   expect(failure?.error).toEqual({code,message:code});
@@ -69,7 +69,9 @@ test('a checkpoint tile needs both path and hash and resolves the correct side',
  const pair={before:{path:'constructor',sha256:'a'.repeat(64)},after:{path:'toString',sha256:'b'.repeat(64)}};
  const record=screen({host:{checkpointPairs:new Map([['__proto__',pair]])}});
  expect(record.checkpointPairTile(pair.before.path,pair.after.sha256)).toBeUndefined();
- expect(record.checkpointPairTile(pair.after.path,pair.after.sha256)).toEqual({pair,side:'after'});
+ const tile=record.checkpointPairTile(pair.after.path,pair.after.sha256);
+ expect(Object.is(tile?.pair,pair)).toBe(true);
+ expect(tile?.side).toBe('after');
  expect(record.recordPictures()).toEqual([pair.before,pair.after]);
 });
 

@@ -3,7 +3,7 @@ import {JOB_API_SCHEMA, JOB_COMMENT_ONLY_ACT_SCHEMA, JOB_ENABLED_ACT_KINDS, jobR
 import {assertJobApiSchema, jobFailure, jobId, jobInteger, jobObject, jobWaitLimitMs, parseJobRequest, parseRecordAct} from './job-api.ts';
 import {JobError} from './job-store.ts';
 import {flags, required, jobLocator, type JobCLIOptions} from './job-cli-input.ts';
-import {fetchActCommand} from './job-fetch-act.ts';
+import {fetchActCommand, parseConsumerAct} from './job-fetch-act.ts';
 export type {JobCLIOptions} from './job-cli-input.ts';
 
 const commonFlags = ['generation', 'key', 'request-id'];

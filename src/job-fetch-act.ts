@@ -51,7 +51,7 @@ const consumerCommentsDecoders = {
   [JOB_COMMENT_ONLY_ACT_SCHEMA]: parseCommentOnlyAct,
 } as const;
 
-function parseConsumerAct(bytes: Buffer, job: string, actId: string): ConsumerAct {
+export function parseConsumerAct(bytes: Buffer, job: string, actId: string): ConsumerAct {
   let value: unknown;
   try { value = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes)); }
   catch { throw new JobError('JOB_REQUEST_INVALID'); }
