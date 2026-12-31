@@ -68,11 +68,11 @@ test('comment method, origin, media and own shadow fields refuse before a valid 
   for (const key of shadows) {
     await send.exact(key, {body: JSON.stringify({...payload, [key]: true})}, 400, err('JOB_ACT_INVALID'));
   }
-  const file = Bun.file(partsCommentsPath(pkg));
-  expect(await file.exists()).toBe(false);
+  const path = partsCommentsPath(pkg);
+  expect(await Bun.file(path).exists()).toBe(false);
   const {raw} = await send.read('append', {body}, 200, 'parts');
   expect(JSON.parse(raw).sendId).toBe(sendId);
-  expect((await file.json()).sends).toMatchObject([{sendId, value: payload.value}]);
+  expect(JSON.parse(await readFile(path, 'utf8')).sends).toMatchObject([{sendId, value: payload.value}]);
 }));
 
 test('Parts image index refuses inherited names and accepts zero with the same extra query', () => withParts(async (origin, _, path) => {
