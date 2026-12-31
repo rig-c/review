@@ -13,7 +13,15 @@ export function controllerSource(...controllers:Controller[]):string {
  if(startPorts<0||endPorts<startPorts)throw Error('Missing rig screen ports');
  const ports=main.slice(startPorts,endPorts);
  return controllers.map(name=>{
-  const source=readFileSync(new URL('../../web/'+name+'.ts',import.meta.url),'utf8');
+  let source=readFileSync(new URL('../../web/'+name+'.ts',import.meta.url),'utf8');
+  if(name==='record-screen'){
+   // Follow the extracted parts mount so existing slices exercise its actual body.
+   const parts=readFileSync(new URL('../../web/record-parts.ts',import.meta.url),'utf8');
+   const start=parts.indexOf('async function startParts('),end=parts.indexOf(' return startParts;',start);
+   const binding=/ const startParts=bindRecordParts\(live,\{[^}]+\}\);/;
+   if(start<0||end<start||!binding.test(source))throw Error('Unbound record parts');
+   source=source.replace(binding,()=>parts.slice(start,end));
+  }
   const file=ts.createSourceFile(name+'.ts',source,ts.ScriptTarget.Latest,true);
   const factory=file.statements.find(ts.isFunctionDeclaration);
   if(!factory?.body||!factory.name||!main.includes('='+factory.name.text+'(ports)'))throw Error('Unbound controller '+name);
