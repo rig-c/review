@@ -1,4 +1,7 @@
-import {rigHost,type CheckpointPairView,type RigHost} from './rig-host.ts';
+import {requestRigData,rigAssetUrl,rigReferenceUrl} from './rig-screen-source.ts';
+import {showWaitingRig,waitForRigPublication} from './rig-screen-preload.ts';
+import {bindRigRecovery,bindRigWindowEvents} from './rig-screen-events.ts';
+import {rigHost,type CheckpointPairView} from './rig-host.ts';
 import {takeSample} from './scene-plates.ts';
 import type {InterviewSubjectEntry} from '../src/joined-project.ts';
 import {mountOwnerWorkspace} from './owner-workspace.ts';
@@ -439,24 +442,13 @@ function clearCommentRefusal(): void {
 }
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  if(managed)lifecycle.signal.throwIfAborted();
-  const method = (init?.method ?? 'GET').toUpperCase();
-  const hosted = host?.read(path, method); if (hosted) return await hosted as T;
-  const route=paired&&path.startsWith('/api/')&&!path.startsWith('/api/compare')&&path!=='/api/access'?pairSidePrefix(editSide)+path.slice('/api'.length):path;
-  const request=method==='GET'||method==='HEAD'?init:{...init,headers:access.headers(init?.headers)};
-  const signal=managed?(init?.signal?AbortSignal.any([init.signal,lifecycle.signal]):lifecycle.signal):init?.signal;
-  try{
-   const response=await fetch(access.route(route),managed?{...request,signal}:request);
-   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
-   return await response.json() as T;
-  }finally{if(managed)await waitForActive();}
+  return requestRigData<T>(ports,path,init);
 }
 
-function referenceUrl(reference:Reference):string {return data.explicitReference?.id===reference.id?access.route(data.explicitReference.url):data.sourcePainting?.id===reference.id?access.route(data.sourcePainting.url):assetUrl(reference.path);}
+function referenceUrl(reference:Reference):string {return rigReferenceUrl(ports,reference);}
 
 function assetUrl(path: string, base=access.route('/assets/')): string {
-  if (!path || path.startsWith('/') || /[\\%?#\x00-\x1f]/.test(path) || /^[a-zA-Z]:/.test(path) || path.split('/').some(part => !part || part === '.' || part === '..')) throw new Error(`Unsupported package asset path: ${path}`);
-  return base + path.split('/').map(encodeURIComponent).join('/');
+  return rigAssetUrl(path,base);
 }
 
 function setView(value: typeof view):void {return presentSetView(stage, value);}
@@ -487,7 +479,7 @@ function bind(): void {
   button('strip-export').onclick = () => { void exportStrip(); };
   bindChestForm({el,button,render:renderChest,exportChest});
   // A discarded local draft restores the form after its button's own handler; re-read the tool then.
-  for (const id of ['draft-recovery', 'review-draft-recovery']) el(id).addEventListener('click', () => { renderChest(); restoreEnvironment(); physicsPanel?.restore(); bonesPanel?.restore(); cutsPanel?.restore(); clothPanel?.restore(); idlePanel?.restore(); rigFieldsPanel?.restore(); syncCorrectionStage(); });
+  bindRigRecovery(el,lifecycle.signal,() => { renderChest(); restoreEnvironment(); physicsPanel?.restore(); bonesPanel?.restore(); cutsPanel?.restore(); clothPanel?.restore(); idlePanel?.restore(); rigFieldsPanel?.restore(); syncCorrectionStage(); });
   for (const id of ['strip-scope', ...paired?[]:['strip-reference'], 'strip-format']) select(id).onchange = () => stripStatus('Selection changed. Check the ranges, animation and reference video before downloading.');
   bindRigReferenceControls(stage);
   const transportControls=rigTransportControls({input,select,button,play:button('play'),text,playing:()=>playing,animation:()=>animation,chooseAnimation,
@@ -555,10 +547,7 @@ function bind(): void {
   transportControls.bindRepeat();environmentPanel.bind();
   bindCommentDetailFocus(el,pause);
   bindInspector();
-  if(!paired)document.addEventListener('visibilitychange',()=>{if(!isActive())return;if(document.hidden){const resume=playing;pause();suspendedPreview=resume;}else if(suspendedPreview){suspendedPreview=false;void playPreview();}},{signal:lifecycle.signal});
-  const resize = viewport.observeResize();
-  window.addEventListener('beforeunload', event => { if (isActive()&&(dirty||pairReview?.dirty)) { event.preventDefault(); event.returnValue = ''; } },{signal:lifecycle.signal});
-  viewDisposers.push(()=>resize.disconnect());
+  bindRigWindowEvents(ports);
 }
 
 /** The one shell and block binding, for either subject. */
@@ -587,39 +576,27 @@ async function start(): Promise<void> {
     if(paired){await startOrderedPair();return;}
     if(host?.waiting){
       bindWorkspace(false,true);
-      el('rig-pane').hidden=false;el('reference-pane').hidden=false;
-      const partStatus=screenRoot.querySelector<HTMLElement>('[data-part-status]')!;
-      const loadingCopy=[['message',sourceTextContent(el('message'))],['layout-state',sourceTextContent(el('layout-state'))]] as const,partStatusCopy=sourceTextContent(partStatus);
-      for(const id of ['package-title','revision','rig-empty','reference-empty','dirty','message','layout-state'])text(id,'');
-      setSourceText(partStatus,'');
-      const controls=[...screenRoot.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLButtonElement>('input,select,textarea,button')]
-        .filter(control=>control.id!=='settings-language').map(control=>({control,disabled:control.disabled}));
-      for(const {control}of controls)control.disabled=true;
+      const restoreWaitingRig=showWaitingRig(ports);
       renderAskHeadline(t('job.waiting',undefined,'en'));syncJobActRow();
       await workspace?.settle();if(disposed)return;
-      const next=await new Promise<RigHost>((resolve,reject)=>{
-        lifecycle.signal.addEventListener('abort',()=>reject(new Error('JOB_PRELOAD_CANCELLED')),{once:true});
-        host!.attach({publish:resolve,
-          message:(value,error,diagnostic)=>message(value,error,false,diagnostic),syncActRow:syncJobActRow,progress:setJobProgress,suspend:()=>{},dispose:disposeScreen});
-      });
+      const next=await waitForRigPublication(lifecycle.signal,publish=>host!.attach({publish,
+        message:(value,error,diagnostic)=>message(value,error,false,diagnostic),syncActRow:syncJobActRow,progress:setJobProgress,suspend:()=>{},dispose:disposeScreen}));
       if(disposed)return;
       host=next;access=next.access;
-      for(const [id,value]of loadingCopy)text(id,value);
-      setSourceText(partStatus,partStatusCopy);
-      for(const {control,disabled}of controls)control.disabled=disabled;
+      restoreWaitingRig();
       if(next.subject==='parts')preparePartsProvider();
     }
     if(host?.record&&!host.record.hasPicture){await startRecord();return;}
     let writes: { capabilityRequired: boolean; control?: boolean };
     const opened=await api<ReviewResponse|PartsSubjectEntry|InterviewSubjectEntry>('/api/review');
     await waitForActive();
-    if('subject' in opened&&opened.subject==='interview'){
+    if(Object.hasOwn(opened,'subject')&&'subject' in opened&&opened.subject==='interview'){
       await startRecord(opened);
       return;
     }
     const [saved,accessState]=await Promise.all([api<ReviewSession|PartsSubjectSession>('/api/session'),api<{capabilityRequired:boolean;control?:boolean}>('/api/access')]);
     await waitForActive();
-    if('subject' in opened&&opened.subject==='parts'){
+    if(Object.hasOwn(opened,'subject')&&'subject' in opened&&opened.subject==='parts'){
       if(managed&&!partsOnly)preparePartsProvider();
       await startParts(opened,saved as PartsSubjectSession,accessState);return;
     }
