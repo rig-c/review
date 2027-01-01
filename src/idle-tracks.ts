@@ -8,13 +8,20 @@
  * `KEYS_PER_PERIOD` keys per period with the sine's exact Hermite tangents as bezier handles. A chain track keys
  * `rotate` on every link, link `i` at phase `phase + lag·i` and amplitude `amps[i]`, about 0 (`idleMotion`).
  */
-import { formatPointer, parsePointer, type JsonValue, type PatchOp } from './config-patch.ts';
 import { finite, isObject } from './setup-mesh.ts';
-import { same } from './value-checks.ts';
+import {
+  chainLinks, entryChanged, isChain, orderedEntries, type ChainTrack, type IdleSource,
+  type IdleSourceResult, type IdleState, type IdleTrack, type SingleProp,
+} from './idle-tracks-state.ts';
 
-/** rig-parts `SINGLE_PROPS` (`src/config.ts`). */
-export const SINGLE_PROPS = ['rotate', 'translatex', 'translatey', 'scalex', 'scaley', 'shearx', 'sheary'] as const;
-export type SingleProp = typeof SINGLE_PROPS[number];
+export {
+  SINGLE_PROPS, addTrack, entryChanged, idleSource, initialState, isChain, orderedEntries,
+  removeTrack, setBlink, setField, setLinkAmp, type BlinkField, type ChainField, type ChainTrack,
+  type IdleEntry, type IdleSource, type IdleSourceResult, type IdleState, type IdleTrack,
+  type SingleField, type SingleProp,
+} from './idle-tracks-state.ts';
+export { idleDraftState, idleDraftText, idleOps, stateFromOps } from './idle-tracks-draft.ts';
+
 /** rig-parts `periodFits` (`src/config.ts`): `duration / period` within this of a whole number. */
 const PERIOD_SLACK = 1e-9;
 /** The periods the panel offers: `duration / n` for n = 1 … this. A typed period is still checked, never offered. */
@@ -32,60 +39,6 @@ export const AMP_RANGE: Readonly<Record<SingleProp, { min: number; max: number; 
   rotate: { min: -10, max: 10, step: 0.05 }, translatex: { min: -10, max: 10, step: 0.1 }, translatey: { min: -10, max: 10, step: 0.1 },
   scalex: { min: -0.05, max: 0.05, step: 0.001 }, scaley: { min: -0.05, max: 0.05, step: 0.001 }, shearx: { min: -10, max: 10, step: 0.1 }, sheary: { min: -10, max: 10, step: 0.1 },
 };
-
-interface SingleTrack { bone: string; prop: SingleProp; amp: number; period: number; phase: number; base?: number }
-export interface ChainTrack { chain: string; amps: number[]; period: number; phase: number; lag: number }
-export type IdleTrack = SingleTrack | ChainTrack;
-interface IdleBlink { t: number; eyes: string[]; brows?: string[]; squash: number; brow_drop?: number; [key: string]: JsonValue | undefined }
-export const isChain = (track: IdleTrack): track is ChainTrack => 'chain' in track;
-
-/** The handoff config's idle as written: duration, tracks (each as written), blink, and the bones and chains it declares. */
-export interface IdleSource { duration: number; tracks: IdleTrack[]; blink: IdleBlink | null; bones: string[]; chains: Record<string, number> }
-export type IdleSourceResult = { available: true; source: IdleSource } | { available: false; reason: string };
-/** One track of the edited idle: `origin` is its index in the handoff config (null for a track the panel added). */
-export interface IdleEntry { key: string; origin: number | null; track: IdleTrack }
-export interface IdleState { entries: IdleEntry[]; blink: IdleBlink | null }
-
-const clone = <T>(v: T): T => structuredClone(v);
-const unavailable = (reason: string): IdleSourceResult => ({ available: false, reason: `IDLE_TRACKS_UNAVAILABLE: ${reason}` });
-
-/**
- * Reads `config.motion` and `config.bones` (shapes only: what the panel needs to draw and edit). Anything the panel
- * cannot read as the producer's track shapes makes the panel unavailable by name; values are the producer's to judge.
- */
-export function idleSource(config: unknown): IdleSourceResult {
-  if (!isObject(config)) return unavailable('the handoff config is not an object');
-  const motion = config.motion;
-  if (!isObject(motion)) return unavailable('the handoff config states no motion');
-  if (!finite(motion.duration) || motion.duration <= 0) return unavailable('config.motion.duration is not a positive number');
-  if (!Array.isArray(motion.tracks)) return unavailable('config.motion.tracks is not a list');
-  const tracks: IdleTrack[] = [];
-  for (const [i, raw] of motion.tracks.entries()) {
-    if (!isObject(raw)) return unavailable(`config.motion.tracks[${i}] is not an object`);
-    if ('chain' in raw) {
-      if (typeof raw.chain !== 'string' || !Array.isArray(raw.amps) || !raw.amps.every(finite) || !finite(raw.period) || !finite(raw.phase) || !finite(raw.lag)) return unavailable(`config.motion.tracks[${i}] is not a chain track {chain, amps, period, phase, lag}`);
-    } else if (typeof raw.bone !== 'string' || !SINGLE_PROPS.includes(raw.prop as SingleProp) || !finite(raw.amp) || !finite(raw.period) || !finite(raw.phase) || ('base' in raw && !finite(raw.base))) {
-      return unavailable(`config.motion.tracks[${i}] is not a single track {bone, prop, amp, period, phase, base?}`);
-    }
-    tracks.push(clone(raw) as unknown as IdleTrack);
-  }
-  let blink: IdleBlink | null = null;
-  if (motion.blink !== undefined) {
-    const b = motion.blink;
-    if (!isObject(b) || !finite(b.t) || !finite(b.squash) || !Array.isArray(b.eyes)) return unavailable('config.motion.blink is not {t, eyes, squash, …}');
-    blink = clone(b) as unknown as IdleBlink;
-  }
-  const bones: string[] = [], chains: Record<string, number> = {};
-  for (const entry of Array.isArray(config.bones) ? config.bones : []) {
-    if (!isObject(entry)) continue;
-    if (typeof entry.chain === 'string' && Array.isArray(entry.points)) { chains[entry.chain] = entry.points.length; entry.points.forEach((_, k) => bones.push(`${entry.chain}${k}`)); }
-    else if (typeof entry.name === 'string') bones.push(entry.name);
-  }
-  return { available: true, source: { duration: motion.duration, tracks, blink, bones, chains } };
-}
-
-/** The state the panel starts from: every track as written, in order, keyed by its config index. */
-export const initialState = (source: IdleSource): IdleState => ({ entries: source.tracks.map((track, i) => ({ key: `o${i}`, origin: i, track: clone(track) })), blink: clone(source.blink) });
 
 /** The producer's sine (rig-parts `sineTrack`): `base + amp·sin(2π(t/period − phase))`. */
 export function sineValue(p: { amp: number; period: number; phase: number; base?: number }, t: number): number {
@@ -113,9 +66,6 @@ const round6 = (x: number) => Number(x.toFixed(6));
 /** The producer's refusal line without its `FAIL  ` lead and its `(see rig-parts guide …)` tail: `CODE: object — detail`. */
 const producerLine = (code: string, object: string, detail: string) => `${code}: ${object} — ${detail}`;
 
-/** The patched config's track order: the kept tracks in config order, then the added ones (the ops apply in that order). */
-export const orderedEntries = (state: IdleState) => [...state.entries.filter(e => e.origin !== null).sort((a, b) => a.origin! - b.origin!), ...state.entries.filter(e => e.origin === null)];
-
 /**
  * Review's pre-checks, run before Apply on the idle the patch would produce, under the producer's names and in its words
  * (rig-parts `checkMotion`, `refuseSharedTargets`, the rig stage's `RIG_BLINK_INSIDE_IDLE`). Each line is the producer's
@@ -134,7 +84,7 @@ export function precheck(source: IdleSource, state: IdleState): string[] {
     const at = `${p}.tracks[${i}]`;
     if (isChain(track)) {
       periodLine(`${at}.period`, track.period);
-      const links = source.chains[track.chain];
+      const links = chainLinks(source, track.chain);
       if (links === undefined) out.push(producerLine('CONFIG_NAME_RESOLVES', `${at}.chain`, `is ${JSON.stringify(track.chain)}; a chain declared in config.bones is required`));
       else for (let k = 0; k < links; k++) claim(`${track.chain}${k}.rotate`, `${at} (chain "${track.chain}", link ${k})`);
       return;
@@ -161,137 +111,6 @@ export function precheck(source: IdleSource, state: IdleState): string[] {
     if (!(blink.t > 0 && blink.t + span < duration)) out.push(producerLine('RIG_BLINK_INSIDE_IDLE', `${p}.blink.t`, `is ${blink.t} s; the blink's keys run from t to t + ${round6(span)} s between the idle's first key at 0 and its last at ${duration} s, so 0 < t < ${round6(duration - span)} is required`));
   }
   return out;
-}
-
-// ---- edits (immutable) -------------------------------------------------------------------------------------------
-
-const entryOf = (state: IdleState, key: string) => { const e = state.entries.find(x => x.key === key); if (!e) throw new Error(`IDLE_TRACK_UNKNOWN: ${key}`); return e; };
-const replaceEntry = (state: IdleState, key: string, track: IdleTrack): IdleState => ({ ...state, entries: state.entries.map(e => e.key === key ? { ...e, track } : e) });
-const assertFinite = (value: number, what: string) => { if (!finite(value)) throw new Error(`IDLE_VALUE_INVALID: ${what} must be a finite number`); };
-
-export type SingleField = 'amp' | 'period' | 'phase' | 'base';
-export type ChainField = 'period' | 'phase' | 'lag';
-/** Set one field of a track. `base: null` takes the field out (the sine about 0, as an absent base is written). */
-export function setField(state: IdleState, key: string, field: SingleField | ChainField, value: number | null): IdleState {
-  const entry = entryOf(state, key), track = clone(entry.track) as unknown as Record<string, unknown>;
-  if (isChain(entry.track) ? !['period', 'phase', 'lag'].includes(field) : !['amp', 'period', 'phase', 'base'].includes(field)) throw new Error(`IDLE_FIELD_UNKNOWN: ${field} is not a field of a ${isChain(entry.track) ? 'chain' : 'single'} track`);
-  if (value === null) { if (field !== 'base') throw new Error(`IDLE_VALUE_INVALID: ${field} cannot be absent`); delete track.base; }
-  else { assertFinite(value, field); track[field] = value; }
-  return replaceEntry(state, key, track as unknown as IdleTrack);
-}
-/** Set one chain link's amplitude (`amps[link]`). */
-export function setLinkAmp(state: IdleState, key: string, link: number, value: number): IdleState {
-  const entry = entryOf(state, key);
-  if (!isChain(entry.track)) throw new Error(`IDLE_FIELD_UNKNOWN: ${key} is not a chain track`);
-  if (!Number.isInteger(link) || link < 0 || link >= entry.track.amps.length) throw new Error(`IDLE_LINK_UNKNOWN: link ${link} of ${entry.track.chain}`);
-  assertFinite(value, `amps[${link}]`);
-  const amps = [...entry.track.amps]; amps[link] = value;
-  return replaceEntry(state, key, { ...entry.track, amps });
-}
-/**
- * Add a track: a single track on `bone`/`prop`, or a chain track on a declared chain (one amplitude per link). It starts
- * still (amplitude 0) on the whole idle's period at phase 0, so adding it changes nothing until a value is set.
- */
-export function addTrack(source: IdleSource, state: IdleState, spec: { bone: string; prop: string } | { chain: string }): IdleState {
-  let track: IdleTrack;
-  if ('chain' in spec) {
-    const links = source.chains[spec.chain];
-    if (links === undefined) throw new Error(`IDLE_CHAIN_UNKNOWN: ${spec.chain} is not a chain config.bones declares`);
-    track = { chain: spec.chain, amps: Array.from({ length: links }, () => 0), period: source.duration, phase: 0, lag: 0 };
-  } else {
-    if (!SINGLE_PROPS.includes(spec.prop as SingleProp)) throw new Error(`IDLE_PROP_UNKNOWN: ${spec.prop} (one of ${SINGLE_PROPS.join(', ')})`);
-    if (!spec.bone) throw new Error('IDLE_BONE_UNKNOWN: name a bone');
-    track = { bone: spec.bone, prop: spec.prop as SingleProp, amp: 0, period: source.duration, phase: 0 };
-  }
-  const n = Math.max(-1, ...state.entries.filter(e => e.origin === null).map(e => Number(e.key.slice(1)))) + 1;
-  return { ...state, entries: [...state.entries, { key: `n${n}`, origin: null, track }] };
-}
-export function removeTrack(state: IdleState, key: string): IdleState { entryOf(state, key); return { ...state, entries: state.entries.filter(e => e.key !== key) }; }
-export type BlinkField = 't' | 'squash' | 'brow_drop';
-export function setBlink(state: IdleState, field: BlinkField, value: number): IdleState {
-  if (!state.blink) throw new Error('IDLE_BLINK_ABSENT: the config states no motion.blink');
-  if (field === 'brow_drop' && state.blink.brow_drop === undefined) throw new Error('IDLE_BLINK_ABSENT: the config states no blink.brow_drop (no brows group)');
-  assertFinite(value, `blink.${field}`);
-  return { ...state, blink: { ...state.blink, [field]: value } };
-}
-
-// ---- ops ---------------------------------------------------------------------------------------------------------
-
-/** The order fields are diffed in (then any other key, sorted), so the same edit always gives the same ops. */
-const FIELD_ORDER = ['bone', 'prop', 'chain', 'amp', 'amps', 'period', 'phase', 'lag', 'base', 't', 'squash', 'brow_drop'];
-const keyOrder = (a: Record<string, unknown>, b: Record<string, unknown>) => { const all = [...new Set([...Object.keys(a), ...Object.keys(b)])]; return [...FIELD_ORDER.filter(k => all.includes(k)), ...all.filter(k => !FIELD_ORDER.includes(k)).sort()]; };
-function diffObject(path: (string | number)[], before: Record<string, unknown>, after: Record<string, unknown>, ops: PatchOp[]): void {
-  for (const k of keyOrder(before, after)) {
-    const had = Object.hasOwn(before, k), has = Object.hasOwn(after, k), at = formatPointer([...path, k]);
-    if (had && !has) ops.push({ op: 'remove', path: at });
-    else if (!had && has) ops.push({ op: 'add', path: at, value: clone(after[k]) as JsonValue });
-    else if (!same(before[k], after[k])) {
-      const x = before[k], y = after[k];
-      if (k === 'amps' && Array.isArray(x) && Array.isArray(y) && x.length === y.length) y.forEach((v, i) => { if (!same(x[i], v)) ops.push({ op: 'replace', path: formatPointer([...path, k, i]), value: v as JsonValue }); });
-      else ops.push({ op: 'replace', path: at, value: clone(y) as JsonValue });
-    }
-  }
-}
-/**
- * The pending edits as config patch ops, applied in order: field ops on the kept tracks at their config index, then the
- * removed tracks from the highest index down, then the added tracks appended (`add /motion/tracks/-`), then the blink's
- * fields. Empty when the state is the config's own.
- */
-export function idleOps(source: IdleSource, state: IdleState): PatchOp[] {
-  const ops: PatchOp[] = [];
-  const kept = state.entries.filter(e => e.origin !== null).sort((a, b) => a.origin! - b.origin!);
-  for (const e of kept) diffObject(['motion', 'tracks', e.origin!], source.tracks[e.origin!] as unknown as Record<string, unknown>, e.track as unknown as Record<string, unknown>, ops);
-  const keptOrigins = new Set(kept.map(e => e.origin));
-  for (let i = source.tracks.length - 1; i >= 0; i--) if (!keptOrigins.has(i)) ops.push({ op: 'remove', path: formatPointer(['motion', 'tracks', i]) });
-  for (const e of state.entries.filter(x => x.origin === null)) ops.push({ op: 'add', path: '/motion/tracks/-', value: clone(e.track) as unknown as JsonValue });
-  if (source.blink && state.blink) diffObject(['motion', 'blink'], source.blink as Record<string, unknown>, state.blink as Record<string, unknown>, ops);
-  return ops;
-}
-
-/**
- * The state back from ops (the draft, a submitted patch): the inverse of `idleOps`. Refused by name unless the ops are
- * exactly what `idleOps` writes for the state they give back — a hand-made op the panel cannot show is never half-read.
- */
-export function stateFromOps(source: IdleSource, ops: readonly PatchOp[]): IdleState {
-  let state = initialState(source);
-  const tracks = new Map(state.entries.map(e => [e.origin!, clone(e.track) as unknown as Record<string, JsonValue>]));
-  const removed = new Set<number>(), added: IdleTrack[] = [];
-  let blink = clone(state.blink) as Record<string, JsonValue> | null;
-  const bad = (i: number, why: string): never => { throw new Error(`IDLE_DRAFT_UNREADABLE: ops[${i}] ${why}`); };
-  ops.forEach((op, i) => {
-    const t = parsePointer(op.path);
-    if (t[0] !== 'motion') bad(i, `${op.path} is not under /motion`);
-    if (t[1] === 'tracks') {
-      if (t.length === 3 && t[2] === '-' && op.op === 'add') { added.push(clone(op.value) as unknown as IdleTrack); return; }
-      const index = Number(t[2]);
-      if (!/^(0|[1-9][0-9]*)$/.test(t[2] ?? '') || !tracks.has(index)) bad(i, `${op.path} names no config track`);
-      if (t.length === 3 && op.op === 'remove') { removed.add(index); return; }
-      const track = tracks.get(index)!;
-      if (t.length === 4) { if (op.op === 'remove') delete track[t[3]!]; else track[t[3]!] = clone(op.value!); return; }
-      if (t.length === 5 && t[3] === 'amps' && Array.isArray(track.amps) && op.op === 'replace') { track.amps[Number(t[4])] = clone(op.value!); return; }
-      bad(i, `${op.op} ${op.path} is not an idle track edit`);
-    }
-    if (t[1] === 'blink' && t.length === 3 && blink) { if (op.op === 'remove') delete blink[t[2]!]; else blink[t[2]!] = clone(op.value!); return; }
-    bad(i, `${op.op} ${op.path} is not an idle edit`);
-  });
-  state = { entries: [...[...tracks].filter(([i]) => !removed.has(i)).map(([i, track]) => ({ key: `o${i}`, origin: i, track: track as unknown as IdleTrack })), ...added.map((track, k) => ({ key: `n${k}`, origin: null, track }))], blink: blink as IdleBlink | null };
-  if (!same(idleOps(source, state), ops)) throw new Error('IDLE_DRAFT_UNREADABLE: the ops are not the ones the panel writes for the idle they describe');
-  return state;
-}
-
-/** Whether a track differs from the config's own (a new track always does). */
-export function entryChanged(source: IdleSource, entry: IdleEntry): boolean { return entry.origin === null || !same(source.tracks[entry.origin], entry.track); }
-
-/** The draft's record of the panel: the pending ops (nothing about the preview). */
-const IDLE_DRAFT_SCHEMA = 'rig-review-idle-draft/1';
-export const idleDraftText = (ops: readonly PatchOp[]) => JSON.stringify({ schema: IDLE_DRAFT_SCHEMA, ops });
-/** The state a draft records, or the config's own when the draft is absent, foreign or no longer applies. */
-export function idleDraftState(text: string, source: IdleSource): IdleState {
-  try {
-    const doc = JSON.parse(text) as unknown;
-    if (!isObject(doc) || doc.schema !== IDLE_DRAFT_SCHEMA || !Array.isArray(doc.ops)) return initialState(source);
-    return stateFromOps(source, doc.ops as PatchOp[]);
-  } catch { return initialState(source); }
 }
 
 // ---- which bone the idle keys, and what the preview writes ---------------------------------------------------------

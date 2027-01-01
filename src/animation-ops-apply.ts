@@ -1,30 +1,11 @@
-import {
-  cleanMotionNumber,
-  compiledKeyTime,
-  isMotionArray,
-  isMotionNumber,
-  retimeCurveX,
-  translateCurveY,
-  type EasingTuple,
-} from './animation-ops-curves.ts';
-import {
-  applySpanReplacements,
-  buildCurveElementsReplacement,
-  buildKeyEasingEdits,
-  detectKeyObjectStyle,
-  formatKeyObjectLiteral,
-  formatNumberWithRawStyle,
-  type SpanReplacement,
-} from './animation-ops-format.ts';
+import { cleanMotionNumber, compiledKeyTime, isMotionArray, isMotionNumber, type EasingTuple } from './animation-ops-curves.ts';
+import { deleteKeyEdits, insertKeyEdits, keyValueEdits, retimeKeyEdits } from './animation-ops-apply-spans.ts';
+import { applySpanReplacements, buildKeyEasingEdits, type SpanReplacement } from './animation-ops-format.ts';
 import { resolveEditableTrack } from './animation-ops-gate.ts';
+import { draftTrackToInspectionTrack } from './animation-ops-overlay.ts';
 import type { AnimationSourceOp } from './animation-ops-parse.ts';
-import {
-  jsonValueSpan,
-  readRawArrayElements,
-  resolveArrayNode,
-  resolveObjectNode,
-} from './animation-ops-spans.ts';
-import { isRecord } from './checkpoint-evidence-packet.ts';
+import { jsonValueSpan, resolveObjectNode } from './animation-ops-spans.ts';
+import { isObject as isRecord } from './setup-mesh.ts';
 
 export interface AppliedAnimationOpsResult {
   text: string;
@@ -35,7 +16,7 @@ function requireEasing(
   name: string,
   local: unknown,
   fallback?: Readonly<Record<string, EasingTuple>>,
-): void {
+): EasingTuple {
   if (name === 'stepped') {
     throw new Error('ANIMATION_EASING_STEPPED_USE_CURVE: "stepped" is a curve mode; use curve: "stepped"');
   }
@@ -46,6 +27,7 @@ function requireEasing(
   if (typeof name !== 'string' || !name || !isMotionArray(tuple) || tuple.length !== 4) {
     throw new Error(`ANIMATION_EASING_UNKNOWN: unknown easing "${name}"`);
   }
+  return [tuple[0]!, tuple[1]!, tuple[2]!, tuple[3]!];
 }
 
 /**
@@ -63,17 +45,39 @@ export function applyAnimationOp(
   const { doc, classification, keys } = resolveEditableTrack(text, op.animation, op.track, hasTurnDial);
   const channels = classification.channels;
   const keysPath = ['animations', op.animation, 'tracks', op.track, 'keys'] as const;
+  const track = { text, keysPath, keys, channels, baseText };
 
   const trackLabel = `animation "${op.animation}" track ${op.track} ("${classification.target}.${classification.property}")`;
 
-  // Existing segments share the same storage limits as inserted ones. Legacy stepped
-  // easing is already a hold and does not require a named tuple.
+  let easings: Map<string, EasingTuple> | undefined;
+  function useEasing(name: string) {
+    easings ??= new Map<string, EasingTuple>();
+    if (!easings.has(name)) easings.set(name, requireEasing(name, doc.easings, fallbackEasings));
+  }
+  // Legacy stepped easing is already a hold and does not require a named tuple.
   for (const key of keys) {
-    if (key.ease !== undefined && key.ease !== 'stepped') requireEasing(key.ease, doc.easings, fallbackEasings);
+    if (key.ease !== undefined && key.ease !== 'stepped') useEasing(key.ease);
     if (key.curve !== undefined && key.curve !== 'stepped' &&
         (!isMotionArray(key.curve) || key.curve.length !== channels * 4)) {
       throw new Error(`ANIMATION_CURVE_INVALID: expected ${channels * 4} finite numbers`);
     }
+  }
+
+  function finish(edits: SpanReplacement[]): AppliedAnimationOpsResult {
+    const result = applySpanReplacements(text, edits);
+    if (!easings || !edits.length) return result;
+    // Finite normalized handles can overflow after scaling by the edited segment.
+    // Project the stored literals and new neighbors exactly as preview does.
+    type DraftTrack = Parameters<typeof draftTrackToInspectionTrack>[0];
+    const draft = JSON.parse(result.text) as { animations: Record<string, { tracks: DraftTrack[] }> };
+    const edited = draft.animations[op.animation]!.tracks[op.track]!;
+    const projected = draftTrackToInspectionTrack(edited, undefined, Object.fromEntries(easings));
+    for (const key of projected.keys) {
+      if (Array.isArray(key.curve) && !isMotionArray(key.curve)) {
+        throw new Error('ANIMATION_NUMBER_NONFINITE: named easing handle');
+      }
+    }
+    return result;
   }
 
   if (op.op === 'set_key_time') {
@@ -87,62 +91,7 @@ export function applyAnimationOp(
         `ANIMATION_KEY_TIME_INVALID: ${trackLabel} key ${op.key} time must be a finite number >= 0, got ${String(op.time)}`,
       );
     }
-    const currentKey = keys[op.key]!;
-    const tSpan = jsonValueSpan(text, [...keysPath, op.key, 't']);
-    if (!tSpan) throw new Error('ANIMATION_SPAN_NOT_FOUND: key.t');
-    const rawT = text.slice(tSpan.start, tSpan.end);
-    const baseTSpan = baseText ? jsonValueSpan(baseText, [...keysPath, op.key, 't']) : null;
-    const baseRawT = baseTSpan && baseText ? baseText.slice(baseTSpan.start, baseTSpan.end) : undefined;
-    // Retime against the literal that will actually be stored, including restored base precision.
-    const nextTimeStr = formatNumberWithRawStyle(op.time, rawT, baseRawT);
-    const nextTime = Number(nextTimeStr);
-    if (currentKey.t === nextTime) return { text, changedSpans: [] };
-    const prevKey = op.key > 0 ? keys[op.key - 1] : undefined;
-    const nextKey = op.key + 1 < keys.length ? keys[op.key + 1] : undefined;
-    if (prevKey && (nextTime <= prevKey.t || compiledKeyTime(nextTime) <= compiledKeyTime(prevKey.t))) {
-      throw new Error(
-        `ANIMATION_KEY_ORDER: ${trackLabel} key ${op.key} time ${nextTime} must be > previous key ${op.key - 1} time ${prevKey.t}`,
-      );
-    }
-    if (nextKey && (nextTime >= nextKey.t || compiledKeyTime(nextTime) >= compiledKeyTime(nextKey.t))) {
-      throw new Error(
-        `ANIMATION_KEY_ORDER: ${trackLabel} key ${op.key} time ${nextTime} must be < next key ${op.key + 1} time ${nextKey.t}`,
-      );
-    }
-
-    const edits: SpanReplacement[] = [{ start: tSpan.start, end: tSpan.end, replacement: nextTimeStr }];
-
-    // Law 1 on previous key's curve if segment [prevKey.t, currentKey.t] -> [prevKey.t, nextTime]
-    if (prevKey && Array.isArray(prevKey.curve)) {
-      const retimedPrev = retimeCurveX(
-        prevKey.curve,
-        channels,
-        prevKey.t,
-        currentKey.t,
-        prevKey.t,
-        nextTime,
-      );
-      const prevKeyObj = resolveObjectNode(text, [...keysPath, op.key - 1]);
-      const basePrevCurve = readRawArrayElements(baseText, [...keysPath, op.key - 1, 'curve']);
-      edits.push(...buildCurveElementsReplacement(text, prevKeyObj, retimedPrev, basePrevCurve));
-    }
-
-    // Law 1 on current key's curve if segment [currentKey.t, nextKey.t] -> [nextTime, nextKey.t]
-    if (nextKey && Array.isArray(currentKey.curve)) {
-      const retimedCurr = retimeCurveX(
-        currentKey.curve,
-        channels,
-        currentKey.t,
-        nextKey.t,
-        nextTime,
-        nextKey.t,
-      );
-      const currKeyObj = resolveObjectNode(text, [...keysPath, op.key]);
-      const baseCurrCurve = readRawArrayElements(baseText, [...keysPath, op.key, 'curve']);
-      edits.push(...buildCurveElementsReplacement(text, currKeyObj, retimedCurr, baseCurrCurve));
-    }
-
-    return applySpanReplacements(text, edits);
+    return finish(retimeKeyEdits(track, op.key, op.time, trackLabel));
   }
 
   if (op.op === 'set_key_value') {
@@ -168,43 +117,7 @@ export function applyAnimationOp(
         nextValues[c] = op.value[c]!;
       }
     }
-
-    // Only a changed literal can move an endpoint-owned handle.
-    const deltas = nextValues.map(() => 0);
-    const edits: SpanReplacement[] = [];
-    const vArray = resolveArrayNode(text, [...keysPath, op.key, 'v']);
-    const baseVElems = readRawArrayElements(baseText, [...keysPath, op.key, 'v']);
-    for (let c = 0; c < channels; c++) {
-      if (nextValues[c] === currentKey.v[c]) continue;
-      const elemSpan = vArray.elements[c]!;
-      const rawV = text.slice(elemSpan.start, elemSpan.end);
-      const nextStr = formatNumberWithRawStyle(nextValues[c]!, rawV, baseVElems?.[c]);
-      if (rawV !== nextStr) {
-        deltas[c] = cleanMotionNumber(Number(nextStr) - currentKey.v[c]!);
-        edits.push({ start: elemSpan.start, end: elemSpan.end, replacement: nextStr });
-      }
-    }
-
-    if (edits.length === 0) return { text, changedSpans: [] };
-
-    // Law 2 on current key's outgoing handle cy1
-    if (op.key + 1 < keys.length && Array.isArray(currentKey.curve)) {
-      const translatedCurr = translateCurveY(currentKey.curve, channels, 'outgoing', deltas);
-      const currKeyObj = resolveObjectNode(text, [...keysPath, op.key]);
-      const baseCurrCurve = readRawArrayElements(baseText, [...keysPath, op.key, 'curve']);
-      edits.push(...buildCurveElementsReplacement(text, currKeyObj, translatedCurr, baseCurrCurve));
-    }
-
-    // Law 2 on previous key's incoming handle cy2
-    const prevKey = op.key > 0 ? keys[op.key - 1] : undefined;
-    if (prevKey && Array.isArray(prevKey.curve)) {
-      const translatedPrev = translateCurveY(prevKey.curve, channels, 'incoming', deltas);
-      const prevKeyObj = resolveObjectNode(text, [...keysPath, op.key - 1]);
-      const basePrevCurve = readRawArrayElements(baseText, [...keysPath, op.key - 1, 'curve']);
-      edits.push(...buildCurveElementsReplacement(text, prevKeyObj, translatedPrev, basePrevCurve));
-    }
-
-    return applySpanReplacements(text, edits);
+    return finish(keyValueEdits(track, op.key, nextValues));
   }
 
   if (op.op === 'set_key_curve') {
@@ -226,7 +139,7 @@ export function applyAnimationOp(
     const baseCurveRaw =
       baseCurveSpan && baseText ? baseText.slice(baseCurveSpan.start, baseCurveSpan.end) : undefined;
     const edits = buildKeyEasingEdits(text, keyObj, { curve: op.curve, ease: null }, baseCurveRaw);
-    return applySpanReplacements(text, edits);
+    return finish(edits);
   }
 
   if (op.op === 'set_key_ease') {
@@ -236,10 +149,10 @@ export function applyAnimationOp(
     if (op.ease !== null && op.key === keys.length - 1) {
       throw new Error('ANIMATION_LAST_KEY_EASING: the last key of a track cannot carry an easing');
     }
-    if (op.ease !== null) requireEasing(op.ease, doc.easings, fallbackEasings);
+    if (op.ease !== null) useEasing(op.ease);
     const keyObj = resolveObjectNode(text, [...keysPath, op.key]);
     const edits = buildKeyEasingEdits(text, keyObj, { ease: op.ease, curve: null });
-    return applySpanReplacements(text, edits);
+    return finish(edits);
   }
 
   if (op.op === 'insert_key') {
@@ -277,68 +190,11 @@ export function applyAnimationOp(
         throw new Error(`ANIMATION_CURVE_INVALID: expected ${channels * 4} finite numbers`);
       }
     }
-    if (op.ease !== undefined) requireEasing(op.ease, doc.easings, fallbackEasings);
+    if (op.ease !== undefined) useEasing(op.ease);
 
-    const keysArray = resolveArrayNode(text, keysPath);
-    const refKeyIndex = targetIdx > 0 ? targetIdx - 1 : 0;
-    const refKeyObj = resolveObjectNode(text, [...keysPath, refKeyIndex]);
-    const style = detectKeyObjectStyle(text, refKeyObj);
-    const newKeyLiteral = formatKeyObjectLiteral(style, {
-      t: insertTime,
-      v: op.value.map(cleanMotionNumber),
-      ease: op.ease,
-      curve: op.curve,
-    });
-
-    let elemSep = style.memberSep;
-    if (keysArray.elements.length >= 2) {
-      const sepIdx = Math.min(targetIdx > 0 ? targetIdx - 1 : 0, keysArray.elements.length - 2);
-      elemSep = text.slice(
-        keysArray.elements[sepIdx]!.end,
-        keysArray.elements[sepIdx + 1]!.start,
-      );
-    } else if (keysArray.elements.length === 1) {
-      const lead = text.slice(keysArray.start + 1, keysArray.elements[0]!.start);
-      elemSep = lead.includes('\n') ? `,${lead}` : style.memberSep;
-    }
-
-    const edits: SpanReplacement[] = [];
-
-    // If inserted between [targetIdx - 1, targetIdx], retime previous key's numeric curve
-    if (targetIdx > 0 && targetIdx < keys.length) {
-      const prevKey = keys[targetIdx - 1]!;
-      const nextKey = keys[targetIdx]!;
-      if (Array.isArray(prevKey.curve)) {
-        const retimedPrev = retimeCurveX(
-          prevKey.curve,
-          channels,
-          prevKey.t,
-          nextKey.t,
-          prevKey.t,
-          insertTime,
-        );
-        const prevKeyObj = resolveObjectNode(text, [...keysPath, targetIdx - 1]);
-        edits.push(...buildCurveElementsReplacement(text, prevKeyObj, retimedPrev));
-      }
-    }
-
-    if (targetIdx > 0) {
-      const prevElem = keysArray.elements[targetIdx - 1]!;
-      edits.push({
-        start: prevElem.end,
-        end: prevElem.end,
-        replacement: `${elemSep}${newKeyLiteral}`,
-      });
-    } else {
-      const firstElem = keysArray.elements[0]!;
-      edits.push({
-        start: firstElem.start,
-        end: firstElem.start,
-        replacement: `${newKeyLiteral}${elemSep}`,
-      });
-    }
-
-    return applySpanReplacements(text, edits);
+    return finish(insertKeyEdits(track, targetIdx, {
+      t: insertTime, v: op.value, ease: op.ease, curve: op.curve,
+    }));
   }
 
   if (op.op === 'delete_key') {
@@ -352,47 +208,7 @@ export function applyAnimationOp(
         `ANIMATION_TRACK_MIN_KEYS: ${trackLabel} cannot delete key ${op.key}; cannot delete the only key on a track (has ${keys.length})`,
       );
     }
-
-    const keysArray = resolveArrayNode(text, keysPath);
-    const edits: SpanReplacement[] = [];
-
-    // If deleting the last key, strip any curve/ease on the new last key (key - 1)
-    if (op.key === keys.length - 1) {
-      const newLastKey = keys[op.key - 1]!;
-      if (newLastKey.curve !== undefined || newLastKey.ease !== undefined) {
-        const prevKeyObj = resolveObjectNode(text, [...keysPath, op.key - 1]);
-        edits.push(...buildKeyEasingEdits(text, prevKeyObj, { curve: null, ease: null }));
-      }
-    } else if (op.key > 0) {
-      // Deleting an interior key: retime previous key's numeric curve to the new next key
-      const prevKey = keys[op.key - 1]!;
-      const currKey = keys[op.key]!;
-      const nextKey = keys[op.key + 1]!;
-      if (Array.isArray(prevKey.curve)) {
-        const retimedPrev = retimeCurveX(
-          prevKey.curve,
-          channels,
-          prevKey.t,
-          currKey.t,
-          prevKey.t,
-          nextKey.t,
-        );
-        const prevKeyObj = resolveObjectNode(text, [...keysPath, op.key - 1]);
-        edits.push(...buildCurveElementsReplacement(text, prevKeyObj, retimedPrev));
-      }
-    }
-
-    if (op.key > 0) {
-      const prevElem = keysArray.elements[op.key - 1]!;
-      const currElem = keysArray.elements[op.key]!;
-      edits.push({ start: prevElem.end, end: currElem.end, replacement: '' });
-    } else {
-      const currElem = keysArray.elements[0]!;
-      const nextElem = keysArray.elements[1]!;
-      edits.push({ start: currElem.start, end: nextElem.start, replacement: '' });
-    }
-
-    return applySpanReplacements(text, edits);
+    return finish(deleteKeyEdits(track, op.key));
   }
 
   const exhaustive: never = op;
