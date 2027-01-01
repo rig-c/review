@@ -125,6 +125,7 @@ test('#709 job-window rig verdict mount and capture path are deleted, not hidden
   const controls = (await Promise.all([
     './job-window-checkpoints.test.ts',
     './job-window-events.test.ts',
+    './job-window-diagnostics.test.ts',
     './job-window-forms.test.ts',
     './job-window-host.test.ts',
     './job-window-parts.test.ts',

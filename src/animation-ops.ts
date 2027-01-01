@@ -1,6 +1,7 @@
 import { applyAnimationOp, type AppliedAnimationOpsResult } from './animation-ops-apply.ts';
 import { cleanMotionNumber, isMotionArray, isMotionNumber, type EasingTuple } from './animation-ops-curves.ts';
 import { resolveEditableTrack } from './animation-ops-gate.ts';
+import { groupSelectionsByTrack, orderedDeleteKeys, orderedMoveKeys } from './animation-ops-selection.ts';
 import type { AnimationSourceOp } from './animation-ops-parse.ts';
 
 export { applyAnimationOp, type AppliedAnimationOpsResult } from './animation-ops-apply.ts';
@@ -30,6 +31,12 @@ export { animationOpsText, parseAnimationSourceOp, type AnimationSourceOp } from
 export { jsonValueSpan, type JsonSpan } from './animation-ops-spans.ts';
 
 export const MAX_ANIMATION_OPS = 200;
+
+function checkUndoGroup(groupId: number): void {
+  if (!Number.isSafeInteger(groupId) || groupId <= 0) {
+    throw new Error('ANIMATION_UNDO_GROUP_INVALID: expected a positive safe integer');
+  }
+}
 
 function coalesceSetKeyValueOp(
   textBefore: string,
@@ -69,16 +76,6 @@ function coalesceSetKeyValueOp(
     key: nextOp.key,
     value: merged,
   };
-}
-
-function groupSelectionsByTrack(selections: ReadonlyArray<{ track: number; key: number }>): Map<number, number[]> {
-  const byTrack = new Map<number, number[]>();
-  for (const sel of selections) {
-    const arr = byTrack.get(sel.track) ?? [];
-    if (arr.length === 0) byTrack.set(sel.track, arr);
-    if (!arr.includes(sel.key)) arr.push(sel.key);
-  }
-  return byTrack;
 }
 
 /**
@@ -124,6 +121,7 @@ export class AnimationOpBuilder {
 
   /** Roll back this synchronous batch on refusal, including any replaced history entries. */
   withUndoGroup<T>(groupId: number, fn: () => T): T {
+    checkUndoGroup(groupId);
     const savedText = this.currentText;
     const savedHistory = this.history.slice();
     this.explicitGroupDepth++;
@@ -149,6 +147,7 @@ export class AnimationOpBuilder {
   }
 
   unwindUndoGroup(groupId: number): void {
+    checkUndoGroup(groupId);
     let earliestTextBefore: string | undefined;
     while (
       this.history.length > 0 &&
@@ -391,10 +390,7 @@ export class AnimationOpBuilder {
       this.withInternalUndoGroup(groupId, () => {
         for (const track of sortedTracks) {
           const { keys } = resolveEditableTrack(this.currentText, animation, track);
-          const keyIndices = [...byTrack.get(track)!].sort((a, b) => {
-            const shiftA = targetTimes.get(`${track}:${a}`)! - keys[a]!.t;
-            return shiftA >= 0 ? b - a : a - b;
-          });
+          const keyIndices = orderedMoveKeys(byTrack.get(track)!, track, keys, targetTimes);
           for (const key of keyIndices) {
             const res = this.apply({
               op: 'set_key_time',
@@ -435,19 +431,7 @@ export class AnimationOpBuilder {
     for (const track of sortedTracks) {
       const { classification, keys } = resolveEditableTrack(this.currentText, animation, track);
       const trackLabel = `animation "${animation}" track ${track} ("${classification.target}.${classification.property}")`;
-      const keyIndices = [...byTrack.get(track)!].sort((a, b) => b - a);
-      for (const k of keyIndices) {
-        if (!Number.isInteger(k) || k < 0 || k >= keys.length) {
-          throw new Error(
-            `ANIMATION_KEY_OUT_OF_RANGE: ${trackLabel} key index ${k} out of [0, ${keys.length - 1}]`,
-          );
-        }
-      }
-      if (keys.length - keyIndices.length < 1) {
-        throw new Error(
-          `ANIMATION_TRACK_MIN_KEYS: ${trackLabel} cannot delete ${keyIndices.length} of ${keys.length} key(s); cannot delete the only key on a track`,
-        );
-      }
+      const keyIndices = orderedDeleteKeys(byTrack.get(track)!, keys.length, trackLabel);
       byTrack.set(track, keyIndices);
       totalSelected += keyIndices.length;
     }
