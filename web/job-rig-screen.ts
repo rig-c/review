@@ -7,9 +7,10 @@ import {jobPublicationRoutes} from './job-session-transport.ts';
 import type {JobWindowAsk} from './job-session-window.ts';
 import {commentPartsIssues,partsIssueComments,type PartsIssue} from '../src/parts-comment.ts';
 import type {PartsSubjectData} from './parts-viewport-provider.ts';
+import {jobRigScreenAnswers, jobRigScreenAsk, jobRigScreenSubject, questionPictures} from './job-rig-subject.ts';
 /** Card I (#709): a rig publication of a live job opens the one review screen (`main.ts`) instead of the job
  * window. The job keeps the transport, display acknowledgement and submission idempotency. */
-import {JOB_COMMENT_ONLY_ACT_SCHEMA,type ActV3,type DisplayPublicationV3,type JobCommentCarrier,type JobContextComment,type JobProgressV3,type JobPublishedChestLandmark,type JobResult,type PendingAskV3,type SourceV3,type UISubmissionV3} from '../src/job-contract.ts';
+import {JOB_COMMENT_ONLY_ACT_SCHEMA,type ActV3,type DisplayPublicationV3,type JobCommentCarrier,type JobContextComment,type JobProgressV3,type JobPublishedChestLandmark,type JobResult,type PendingAskV3,type UISubmissionV3} from '../src/job-contract.ts';
 import {canonicalJson} from '../src/canonical-json.ts';
 import {draftKey} from '../src/mesh-edit.ts';
 import type {Feedback, ReviewSession} from '../src/session.ts';
@@ -21,36 +22,8 @@ import {setRigHost, rigHost, type RigHost, type RigHostScreen, type RigHostNavig
 import {setSourceAttribute, setSourceText, sourceAttribute, sourceTextContent} from './i18n.ts';
 import type {InstanceAccess} from './instance-access.ts';
 
-/** The shared screen hosts model packages and parts drafts; records have their own shared host seam. */
-export function jobRigScreenSubject(source: SourceV3, rigDraftVerdict = false): boolean {
-  if ('record' in source) return false;
-  if((source.selector?.kind==='draft'||source.selector?.kind==='current'&&source.selector.output==='parts')&&source.parts)return true;
-  return !!source.model && (source.direction
-    ? source.selector?.kind === 'post' || source.selector?.kind === 'candidate' || (source.selector?.kind === 'current' && source.selector.output === 'direction')
-    : source.selector === null || source.selector.kind === 'rig' || (source.selector.kind === 'current' && source.selector.output === 'rig') || (source.selector.kind === 'draft' && rigDraftVerdict));
-}
-/** Rig and direction verdict subjects still identify which pending asks can accompany the screen. */
-export function jobRigScreenAnswers(ask: Pick<PendingAskV3, 'subject'>, _checkpoints: ReadonlySet<string>): boolean {
-  const subject = ask.subject;
-  return subject.kind === 'review-verdict' && (subject.stage === 'rig-review' || subject.stage === 'direction-review');
-}
-/** #1048: the sealed identities the server attached to the record's question images (none elsewhere). */
-function questionPictures(questions:readonly {readonly images:readonly {readonly name:string;readonly url:string;readonly path?:string;readonly sha256?:string}[]}[]|undefined,instance?:(url:string)=>string):{questionPictures?:{name:string;src?:string;path:string;sha256:string}[]} {
-  const seen=new Set<string>(),rows:{name:string;src?:string;path:string;sha256:string}[]=[];
-  for(const question of questions??[])for(const image of question.images){
-    if(!image.path||!image.sha256)continue;
-    const key=image.path+'\0'+image.sha256;if(seen.has(key))continue;seen.add(key);
-    rows.push({name:image.name,...(instance?{src:instance(image.url)}:{}),path:image.path,sha256:image.sha256});
-  }
-  return rows.length?{questionPictures:rows}:{};
-}
-/** One ask-availability check for both the route and its retained modal forms. */
-export function jobRigScreenAsk(display:DisplayPublicationV3,ask:PendingAskV3,checkpoints:ReadonlySet<string>):boolean {
-  const source=display.publication.source;
-  if(ask.subject.kind==='checkpoint')return false;
-  return !!source.model&&jobRigScreenAnswers(ask,checkpoints)&&
-    (ask.subject.kind!=='review-verdict'||ask.subject.stage===(source.direction?'direction-review':'rig-review'));
-}
+export {jobRigScreenAnswers, jobRigScreenAsk, jobRigScreenSubject};
+
 export function jobRigScreenRoute(display: DisplayPublicationV3, pending: readonly PendingAskV3[],
   checkpoints: ReadonlySet<string>): boolean {
   const source=display.publication.source,id=display.publication.publicationId;
@@ -149,8 +122,11 @@ export function createJobRigScreen(options: {
           if(signal.aborted)throw new Error('JOB_PRELOAD_CANCELLED');
           const candidate = result.value;
           if(jobPublicationRoutes(candidate,location.origin).jobId!==jobId)throw new Error('JOB_DISPLAY_MISMATCH');
-          if (candidate.publication.publicationId !== previous || candidate.publication.generation >= generation) throw new Error('JOB_DISPLAY_MISMATCH');
-          generation = candidate.publication.generation;
+          const priorGeneration = candidate.publication.generation;
+          if (candidate.publication.publicationId !== previous || !Number.isSafeInteger(generation) ||
+              !Number.isSafeInteger(priorGeneration) || priorGeneration < 1 || priorGeneration >= generation)
+            throw new Error('JOB_DISPLAY_MISMATCH');
+          generation = priorGeneration;
           if (jobRigScreenSubject(candidate.publication.source, candidate.rigDraftVerdict)) {picture = await prepare(candidate, signal, true);break;}
           previous = candidate.publication.previousPublicationId;
         }
