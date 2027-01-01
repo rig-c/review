@@ -106,7 +106,13 @@ const point=(x:number,y:number):OverlayPoint=>({x,y});
 const finite=(p:OverlayPoint)=>Number.isFinite(p.x)&&Number.isFinite(p.y);
 const message=(error:unknown)=>error instanceof Error?error.message:String(error);
 
-function meshLines(frame:PosedFrame,warnings:string[],triangles:Record<string,number>={}):OverlayLine[]{
+// Slot names are data, including __proto__ and constructor. Keep missing slots absent in snapshots too.
+function triangleCounts(source?:Record<string,number>):Record<string,number>{
+ const counts:Record<string,number>=Object.create(null);
+ return source?Object.assign(counts,source):counts;
+}
+
+function meshLines(frame:PosedFrame,warnings:string[],triangles:Record<string,number>):OverlayLine[]{
  const lines:OverlayLine[]=[];
  for(const slot of frame.order){
   if(slot.kind!=='mesh')continue;
@@ -130,7 +136,7 @@ function meshLines(frame:PosedFrame,warnings:string[],triangles:Record<string,nu
 
 /** Takes copies; later seeks cannot turn an old overlay into a prepared pose. */
 export function captureRigGeometry(player:OverlayPlayer,specs:readonly BoneOverlaySpec[],layers:Pick<RigOverlaySettings,'mesh'|'bones'>,frame?:PosedFrame,selectedSlot?:string|null):RigOverlayGeometry{
- const geometry:RigOverlayGeometry={selection:[],mesh:[],meshTriangles:{},bones:[],joints:[],warnings:[],captured:{mesh:false,bones:false}};
+ const geometry:RigOverlayGeometry={selection:[],mesh:[],meshTriangles:triangleCounts(),bones:[],joints:[],warnings:[],captured:{mesh:false,bones:false}};
  if(selectedSlot){try{const bounds=partBounds(frame??player.posedFrame(null),selectedSlot);if(bounds){const {x,y,width,height}=bounds,points=[point(x,y),point(x+width,y),point(x+width,y+height),point(x,y+height)];geometry.selection=points.map((from,i)=>({from,to:points[(i+1)%4]!,slot:selectedSlot}));}}catch(error){geometry.warnings.push(`Selection bounds unavailable: ${message(error)}`);}}
  if(layers.mesh){
   try{geometry.mesh=meshLines(frame??player.posedFrame(),geometry.warnings,geometry.meshTriangles);geometry.captured.mesh=true;}
@@ -365,9 +371,9 @@ export class RigOverlays {
   if(this.disposed)return;this.clear();this.host.rigRoot.style.visibility=this.visibility;this.host.canvas.style.pointerEvents=this.pointerEvents;this.disposed=true;
  }
  private snapshot(canvasAvailable:boolean,needsCapture:boolean,warnings:string[]):OverlaySnapshot{
-  return {available:this.playerAvailable&&canvasAvailable,needsCapture,meshEdges:this.geometry?.mesh.length??0,meshTriangles:{...(this.geometry?.meshTriangles??{})},boneCount:this.geometry?.joints.length??0,capabilities:{images:this.playerAvailable,mesh:this.playerAvailable&&canvasAvailable,bones:this.playerAvailable&&canvasAvailable},warnings};
+  return {available:this.playerAvailable&&canvasAvailable,needsCapture,meshEdges:this.geometry?.mesh.length??0,meshTriangles:triangleCounts(this.geometry?.meshTriangles),boneCount:this.geometry?.joints.length??0,capabilities:{images:this.playerAvailable,mesh:this.playerAvailable&&canvasAvailable,bones:this.playerAvailable&&canvasAvailable},warnings};
  }
- private unavailable(warning:string):OverlaySnapshot{return {available:false,needsCapture:false,meshEdges:0,meshTriangles:{},boneCount:0,capabilities:{images:false,mesh:false,bones:false},warnings:[warning]};}
+ private unavailable(warning:string):OverlaySnapshot{return {available:false,needsCapture:false,meshEdges:0,meshTriangles:triangleCounts(),boneCount:0,capabilities:{images:false,mesh:false,bones:false},warnings:[warning]};}
 }
 
 type OverlaySide=Exclude<ControlPart['side'],'single'>;

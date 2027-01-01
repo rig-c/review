@@ -2,79 +2,10 @@
 import {WorkspacePreferenceStore,panelBounds,defaultWorkspacePanels,type WorkspaceLanguage,type WorkspacePreferences,type WorkspaceTheme} from './workspace-preferences.ts';
 import {allocateWorkspaceLayout,bindWorkspaceSeparator,bindWorkspaceDrawer,defaultWorkspaceColumns,InspectorScrollMemory,inspectorTabs,settleAnimationFrames,workspaceMinimums,workspaceStageStackMinimum,type InspectorTab,type WorkspaceColumns,type WorkspacePanel,type SeparatorRange,type DesiredWorkspacePanels,type WorkspaceLayoutSpace} from './workspace-layout.ts';
 import {bindDomI18n,getLanguage,getLinkLanguage,resolveLanguage,setLanguagePreference,setLinkLanguage,setSourceAttribute,tr,onLanguageChange} from './i18n.ts';
-import {panelMake,actionButton,labelledControl} from './view-controls.ts';
+import {panelMake,labelledControl} from './view-controls.ts';
 import type {InterviewSet} from '../src/interview-project.ts';
-
-/** Header availability belongs to the shared shell, independently of the removed step chips. */
-export function bindHeaderModeAvailability(options:{model:boolean;preRig?:boolean;parts?:boolean;root?:Pick<Document,'querySelectorAll'>}):()=>void {
- const root=options.root??document,reason=options.preRig?'RIG_VERSION_UNAVAILABLE: this draft has no recorded rig review package.':!options.model?'MODEL_UNAVAILABLE: no compiled model is supplied in this inspection.':null;
- if(!reason)return ()=>{};
- const modes=[...root.querySelectorAll<HTMLButtonElement>('[data-mode]')].map(button=>({button,disabled:button.disabled,title:button.getAttribute('title'),description:button.getAttribute('aria-description'),pressed:button.getAttribute('aria-pressed')}));
- const render=()=>{const text=tr(reason);for(const {button}of modes){if(options.parts&&button.dataset.mode==='rig')continue;button.disabled=true;button.title=text;button.setAttribute('title',text);button.setAttribute('aria-description',text);if(button.getAttribute('aria-pressed')!=='false')button.setAttribute('aria-pressed','false');}};
- const refuse=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();render();};
- const observer=new MutationObserver(render);for(const {button}of modes){observer.observe(button,{attributes:true,attributeFilter:['aria-pressed']});button.addEventListener('click',refuse,true);}
- const off=onLanguageChange(render);render();
- return ()=>{off();observer.disconnect();for(const {button,disabled,title,description,pressed}of modes){button.removeEventListener('click',refuse,true);button.disabled=disabled;button.title=title??'';if(title===null)button.removeAttribute('title');else button.setAttribute('title',title);if(description===null)button.removeAttribute('aria-description');else button.setAttribute('aria-description',description);if(pressed===null)button.removeAttribute('aria-pressed');else button.setAttribute('aria-pressed',pressed);}};
-}
-
-export interface WorkspaceStatusBarOptions {
- message:HTMLElement|string;readouts:readonly HTMLElement[];source?:HTMLElement;container?:'div';
-}
-/** One C11 DOM constructor; screens supply their existing readout and source nodes. */
-export function mountStatusBar(options:{placement:'inline';message:HTMLElement|string}):{message:HTMLElement};
-export function mountStatusBar(options:WorkspaceStatusBarOptions):{footer:HTMLElement;message:HTMLElement};
-export function mountStatusBar(options:WorkspaceStatusBarOptions|{placement:'inline';message:HTMLElement|string}):{footer?:HTMLElement;message:HTMLElement} {
- const message=typeof options.message==='string'?panelMake('span',{id:'message',className:'status-message',textContent:options.message}):options.message;
- message.setAttribute('role','status');message.setAttribute('aria-live','polite');
- // Retained hosts already place their status in the header; preserve that node and geometry.
- if('placement' in options)return {message};
- const readouts=panelMake('div',{className:'status-readouts'},...options.readouts);readouts.setAttribute('aria-label','Status');
- const footer=panelMake(options.container??'footer',{className:'status-bar'},message,readouts);
- if(options.source)footer.append(options.source);
- return {footer,message};
-}
-
-export interface WorkspaceHeaderOptions {
- compatibility:'rigStep1'|'owner';embedded?:boolean;paired?:boolean;title?:string;revision?:string;home?:HTMLElement;
-}
-export interface WorkspaceHeader {
- header:HTMLElement;actRow:HTMLElement|null;title:HTMLElement;subtitle:HTMLElement|null;modeSwitch:HTMLElement|null;dirty:HTMLElement|null;
- stages:HTMLElement|null;status:HTMLParagraphElement|null;language:HTMLSelectElement|null;languageLabel:HTMLLabelElement|null;
- dispose:()=>void;
-}
-function workspaceLanguagePicker(id:string):HTMLSelectElement {
- const language=panelMake('select',{id});
- language.dataset.appPreference='';
- for(const [value,label] of [['en','En'],['ko','Kr']])language.append(panelMake('option',{value,textContent:label}));
- language.setAttribute('aria-label','Language');
- return language;
-}
-export function mountWorkspaceShell(options:WorkspaceHeaderOptions):WorkspaceHeader {
- const rig=options.compatibility==='rigStep1',paired=!!options.paired;
- const header=panelMake('header',{className:'topbar'});
- header.append(panelMake('div',{className:'brand'},panelMake('span',{className:'brand-mark'},'r'),'rig review'));
- const title=panelMake('strong',{id:'package-title',textContent:options.title??(rig?'Review package':'')});
- const subtitle=rig?panelMake('span',{id:'revision',className:'subtle',textContent:options.revision??''}):null;
- header.append(subtitle?panelMake('div',{},title,subtitle):title);
- const modeSwitch=panelMake('div',{className:'mode-switch'});
- modeSwitch.setAttribute('role','group');modeSwitch.setAttribute('aria-label','Mode');
- for(const [mode,label] of [['rig','Setup'],['playback','Animate'],['compare','Compare']] as const){
-  const button=actionButton(label,null);button.dataset.mode=mode;button.setAttribute('aria-pressed',String(mode===(paired?'compare':'rig')));
-  if(mode==='compare'&&!paired){button.disabled=true;button.title='No second build supplied: reopen with --compare <built> --reference <video>';}
-  else if(rig){button.dataset.inspector=mode;button.setAttribute('aria-controls','inspector-'+mode);}
-  modeSwitch.append(button);
- }
- header.append(modeSwitch);
- const dirty=rig?panelMake('span',{id:'dirty',className:'subtle',textContent:'Loading…'}):null;
- if(dirty)header.append(panelMake('div',{className:'top-actions'},dirty));
- const language=workspaceLanguagePicker('settings-language');
- const languageLabel=paired&&options.embedded?labelledControl('Language ',language):null;
- if(!languageLabel)header.append(language);
- if(options.embedded&&rig)header.hidden=true;
- const actRow=rig?panelMake('div',{id:'workspace-act-row',className:'workspace-act-row',hidden:!paired}):null;
- options.home?.prepend(header,...actRow?[actRow]:[]);
- return {header,actRow,title,subtitle,modeSwitch,dirty,stages:null,status:null,language,languageLabel,dispose(){header.remove();actRow?.remove();languageLabel?.remove();}};
-}
+import {workspaceLanguagePicker} from './workspace-shell.ts';
+export {bindHeaderModeAvailability,mountStatusBar,mountWorkspaceShell,type WorkspaceHeader,type WorkspaceHeaderOptions,type WorkspaceStatusBarOptions} from './workspace-shell.ts';
 
 /** Reachable effective bounds, accounting for the other panel's saved desired size. */
 export function workspaceResizeRange(available:WorkspaceLayoutSpace,desired:DesiredWorkspacePanels,panel:WorkspacePanel,columns:WorkspaceColumns=defaultWorkspaceColumns):SeparatorRange {
@@ -386,7 +317,12 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
     const compact=collapsed||effective.inspectorMode==='drawer';bottomBody!.hidden=collapsed;
     if(bottom.act.parentElement!==bottom.actHome)bottom.actHome.append(bottom.act);
     const collapseLabel=tr(collapsed?'Expand bottom panel':'Collapse bottom panel');
-    inspector!.dataset.collapsed=String(compact);bottom.collapse.setAttribute('aria-expanded',String(!collapsed));bottom.collapse.textContent=collapsed?'⌃':'⌄';bottom.collapse.setAttribute('aria-label',collapseLabel);bottom.collapse.setAttribute('title',collapseLabel);
+    const glyph=collapsed?'⌃':'⌄';
+    if(inspector!.dataset.collapsed!==String(compact))inspector!.dataset.collapsed=String(compact);
+    if(bottom.collapse.textContent!==glyph)bottom.collapse.textContent=glyph;
+    if(bottom.collapse.getAttribute('aria-expanded')!==String(!collapsed))bottom.collapse.setAttribute('aria-expanded',String(!collapsed));
+    if(bottom.collapse.getAttribute('aria-label')!==collapseLabel)bottom.collapse.setAttribute('aria-label',collapseLabel);
+    if(bottom.collapse.getAttribute('title')!==collapseLabel)bottom.collapse.setAttribute('title',collapseLabel);
     if(compact)bottomHeight=boxHeight(bottomHeading!);
    }
    if(empty&&inspector){handles.inspectorHeight.hidden=true;bottomHeight=0;}
@@ -437,32 +373,40 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
   if(!communicationKey)return;communicationRevealed=true;layoutNow();
   if(effective.communicationMode==='drawer'&&!dialogs[communicationKey].open){for(const dialog of Object.values(dialogs))if(dialog.open)dialog.close();buttons[communicationKey].click();}
  };
+ // An embedded screen can hand its controls to another workspace before disposal.
+ const bindControl=(control:HTMLElement,property:'onchange'|'onclick',handler:()=>void)=>{
+  control[property]=handler;
+  disposers.push(()=>{if(control[property]===handler)control[property]=null;});
+ };
  if(bottom){
   const closed=()=>{if(disposed||dialogs.inspectorHeight.open)return;apply();bottom.strip.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus({preventScroll:true});};
   dialogs.inspectorHeight.addEventListener('close',closed);
-  bottom.collapse.onclick=()=>{capture();collapsed=!collapsed;try{localStorage.setItem(bottomCollapseKey,String(collapsed));}catch{}if(dialogs.inspectorHeight.open)dialogs.inspectorHeight.close();apply();if(!collapsed)revealInspector();};
-  disposers.push(()=>{bottom.collapse.onclick=null;dialogs.inspectorHeight.removeEventListener('close',closed);});
+  bindControl(bottom.collapse,'onclick',()=>{capture();collapsed=!collapsed;try{localStorage.setItem(bottomCollapseKey,String(collapsed));}catch{}if(dialogs.inspectorHeight.open)dialogs.inspectorHeight.close();apply();if(!collapsed)revealInspector();});
+  disposers.push(()=>dialogs.inspectorHeight.removeEventListener('close',closed));
  }
  if(leftCollapse&&columns.left){
   const trigger=buttons[columns.left];
   leftCollapse.setAttribute('aria-controls',sourceList.id='workspace-left-body');
-  leftCollapse.onclick=()=>{leftCollapsed=true;layoutNow();trigger.focus({preventScroll:true});};
-  disposers.push(()=>{leftCollapse.onclick=null;});
+  bindControl(leftCollapse,'onclick',()=>{leftCollapsed=true;layoutNow();trigger.focus({preventScroll:true});});
  }
  if(theme&&language&&sync&&idle&&settingsToggle){
-  theme.onchange=()=>{store.update({theme:theme.value as WorkspaceTheme});options.defaultTheme(store.get().theme);};sync.onchange=()=>{store.update({defaultCameraSync:sync.checked});};idle.onchange=()=>{store.update({defaultIdleRepeat:idle.checked});};require<HTMLButtonElement>('settings-reset').onclick=()=>store.resetLayout();settingsToggle.onclick=()=>{store.update({settingsCollapsed:!store.get().settingsCollapsed});};
+  bindControl(theme,'onchange',()=>{store.update({theme:theme.value as WorkspaceTheme});options.defaultTheme(store.get().theme);});
+  bindControl(sync,'onchange',()=>{store.update({defaultCameraSync:sync.checked});});
+  bindControl(idle,'onchange',()=>{store.update({defaultIdleRepeat:idle.checked});});
+  bindControl(require('settings-reset'),'onclick',()=>store.resetLayout());
+  bindControl(settingsToggle,'onclick',()=>{store.update({settingsCollapsed:!store.get().settingsCollapsed});});
   const chooseLanguage=(picker:HTMLSelectElement,save:boolean)=>{
    const value=picker.value as WorkspaceLanguage;
    setLinkLanguage(null);
    if(save)store.update({language:value});
    setLanguagePreference(save?store.get().language:value);
   };
-  language.onchange=()=>chooseLanguage(language,!ownerRoot);
-  if(pairLanguage)pairLanguage.onchange=()=>chooseLanguage(pairLanguage,true);
+  bindControl(language,'onchange',()=>chooseLanguage(language,!ownerRoot));
+  if(pairLanguage)bindControl(pairLanguage,'onchange',()=>chooseLanguage(pairLanguage,true));
   if(ownerRoot){
    const syncLanguage=(value:string)=>{language.value=value;if(pairLanguage)pairLanguage.value=value;};
    const offLanguage=onLanguageChange(syncLanguage);syncLanguage(getLanguage());
-   disposers.push(()=>{offLanguage();language.onchange=null;if(pairLanguage)pairLanguage.onchange=null;});
+   disposers.push(offLanguage);
   }
  }
  bindDomI18n(document);const unsubscribe=store.subscribe(value=>{desired={...value.panels};renderSettings();schedule();});renderSettings();

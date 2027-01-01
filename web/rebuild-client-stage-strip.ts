@@ -29,7 +29,9 @@ export async function stageStripBack(screen:StageJobScreen,ui?:ScopedJobUiSink):
 
 export async function stageLoadStripRow(screen:StageJobScreen,index:number):Promise<{line:string;ok:boolean}|{error:string}> {
  const {state,stripLoad:options}=screen;
- const view=state.stripView,row=view?.rows[index];
+ const view=state.stripView;
+ const row=view&&Number.isInteger(index)&&index>=0&&index<view.rows.length&&Object.hasOwn(view.rows,index)
+  ?view.rows[index]:undefined;
  if(!view||!row)return {error:'DENSITY_STRIP_NOT_FOUND'};
  if(!row.modelUrl||!row.modelHash){
   const text=`DENSITY_STRIP_ROW_NOT_LOADABLE: ${row.value} — ${row.applied?'applied already':row.verdict}`;

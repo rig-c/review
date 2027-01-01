@@ -1,9 +1,11 @@
+import { allowsTextTranslation, applyMutations, applySubtree, CONTEXT_LOWER_KEYS, isExemptElement } from './i18n-dom.ts';
 import { enCatalog } from './catalog-en.ts';
 import { koCatalog } from './catalog-ko.ts';
 import type { WorkspaceLanguage } from './workspace-preferences.ts';
 import { currentLanguage, updateLanguage, type NavigatorLanguageLike, type ResolvedLanguage } from './i18n-language.ts';
 import { getEnToKoMap, getKoToEnMap, getPatterns } from './i18n-patterns.ts';
 
+export { CONTEXT_LOWER_KEYS, isExemptElement } from './i18n-dom.ts';
 export {
   getLanguage, getLanguagePreference, getLinkLanguage, languageFromSearch, resolveLanguage,
   setLinkLanguage, syncDocumentLanguage, type NavigatorLanguageLike, type ResolvedLanguage
@@ -245,85 +247,6 @@ function normalizeHtmlKey(html: string): string {
   return html.replace(/\s+/g, ' ').trim();
 }
 
-export const CONTEXT_LOWER_KEYS = new Set([
-  'back',
-  'bone',
-  'box',
-  'from',
-  'front',
-  'root',
-  'silhouette',
-  'slot',
-  'tip',
-  'to',
-  'turbulence',
-  'vs'
-]);
-
-export function isExemptElement(el: Element | null): boolean {
-  let cur: Element | null = el;
-  while (cur) {
-    if (cur.getAttribute?.('translate') === 'no') return true;
-    const id = cur.id;
-    if (
-      id === 'target-names' ||
-      id === 'feedback-target-names' ||
-      id === 'lm-bones' ||
-      id === 'applied-diff' ||
-      id === 'trace'
-    ) {
-      return true;
-    }
-    const cls = typeof cur.className === 'string' ? cur.className : '';
-    if (
-      cls.includes('feedback-summary') ||
-      cls.includes('feedback-heading') ||
-      cls.includes('feedback-json') ||
-      cls.includes('stage-comment-summary') ||
-      cls.includes('part-slot-name') ||
-      cls.includes('animation-lane-label') ||
-      cls.includes('animation-tree-bone-name') ||
-      cls.includes('stage-comment-pin') ||
-      cls.includes('stage-hover-label')
-    ) {
-      return true;
-    }
-    const tag = cur.tagName?.toUpperCase();
-    const parentCls = typeof cur.parentElement?.className === 'string' ? cur.parentElement.className : '';
-    if (tag === 'BUTTON' && parentCls.includes('stage-comment-item')) {
-      return true;
-    }
-    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'KBD') {
-      return true;
-    }
-    if (tag === 'CODE') {
-      const parentHint = cur.closest('p.hint');
-      if (!parentHint) return true;
-    }
-    if (tag === 'OPTION') {
-      const parentSelect = cur.parentElement;
-      const selectId = parentSelect?.id;
-      if (
-        (selectId === 'animation' ||
-          selectId === 'animation-select' ||
-          selectId === 'bones-select' ||
-          selectId === 'weights-bone' ||
-          selectId === 'mesh-segment-bone' ||
-          selectId === 'chest-0-bone' ||
-          selectId === 'chest-1-bone' ||
-          selectId === 'person-select' ||
-          parentSelect?.getAttribute?.('data-cuts-add') === 'from' ||
-          Boolean(parentSelect?.closest?.('#rig-fields-region'))) &&
-        (cur as HTMLOptionElement).value !== ''
-      ) {
-        return true;
-      }
-    }
-    cur = cur.parentElement;
-  }
-  return false;
-}
-
 function applyElementI18n(el: Element, lang: ResolvedLanguage, pending?: { attr: string; value: string }): void {
   if (!el || typeof el.getAttribute !== 'function' || isExemptElement(el)) {
     if (pending) el.setAttribute(pending.attr, pending.value);
@@ -413,21 +336,7 @@ function translatedText(node: Node, lang: ResolvedLanguage, raw: string): string
     enText = existing.en;
   }
 
-  const enTrimmed = enText.trim().replace(/ \*$/, '');
-  if (CONTEXT_LOWER_KEYS.has(enTrimmed) || (/^[a-z0-9_.-]+$/.test(enTrimmed) && enTrimmed !== 'none')) {
-    const parentTag = parent.tagName?.toUpperCase();
-    const allow =
-      parentTag === 'LABEL' ||
-      (parentTag === 'SPAN' && (enTrimmed === 'vs' || Boolean(parent.parentElement?.classList?.contains('cloth-field')))) ||
-      (parentTag === 'OPTION' &&
-        (enTrimmed === 'silhouette' ||
-          enTrimmed === 'box' ||
-          enTrimmed === 'front' ||
-          enTrimmed === 'back' ||
-          parent.parentElement?.id === 'cuts-add' ||
-          parent.parentElement?.getAttribute?.('data-cuts-add') === 'draw'));
-    if (!allow) return raw;
-  }
+  if (!allowsTextTranslation(parent, enText)) return raw;
 
   const nextText = lang === 'ko' ? tr(enText, 'ko') : enText;
   textNodeSource.set(node, { en: enText, lastApplied: nextText });
@@ -516,12 +425,14 @@ export function setSourceAttribute(el: Element, attr: string, value: string): bo
   return true;
 }
 
+const domVisitor = { element: applyElementI18n, text: applyTextNodeI18n, settled: settledRecord };
+
 export function applyDomI18n(root: Document | Element = boundRoot ?? document): void {
   if (!root || isApplyingDom) return;
   isApplyingDom = true;
   try {
     const lang = currentLanguage;
-    if ('documentElement' in root && root.documentElement) {
+    if ('documentElement' in root && root.documentElement && root.documentElement.lang !== lang) {
       root.documentElement.lang = lang;
     }
     const rootEl: Element | null =
@@ -534,22 +445,7 @@ export function applyDomI18n(root: Document | Element = boundRoot ?? document): 
             : null;
     if (!rootEl) return;
 
-    applyElementI18n(rootEl, lang);
-    const elements = typeof rootEl.querySelectorAll === 'function' ? rootEl.querySelectorAll('*') : null;
-    if (elements) {
-      for (const el of elements) {
-        applyElementI18n(el, lang);
-      }
-    }
-
-    const doc = 'ownerDocument' in rootEl && rootEl.ownerDocument ? rootEl.ownerDocument : (root as Document);
-    if (doc && typeof doc.createTreeWalker === 'function') {
-      const walker = doc.createTreeWalker(rootEl, 4 /* NodeFilter.SHOW_TEXT */);
-      let current: Node | null;
-      while ((current = walker.nextNode())) {
-        applyTextNodeI18n(current, lang);
-      }
-    }
+    applySubtree(rootEl, lang, domVisitor, root as Document);
   } finally {
     isApplyingDom = false;
   }
@@ -585,36 +481,7 @@ export function bindDomI18n(root?: Document | Element | null): void {
         isApplyingDom = true;
         try {
           const lang = currentLanguage;
-          for (const m of mutations) {
-            if (settledRecord(m)) continue;
-            if (m.type === 'characterData') {
-              applyTextNodeI18n(m.target, lang);
-            } else if (m.type === 'attributes' && m.target.nodeType === 1) {
-              applyElementI18n(m.target as Element, lang);
-            } else if (m.type === 'childList') {
-              if (m.target.nodeType === 1) {
-                applyElementI18n(m.target as Element, lang);
-              }
-              for (const added of m.addedNodes) {
-                if (added.nodeType === 3) {
-                  applyTextNodeI18n(added, lang);
-                } else if (added.nodeType === 1) {
-                  const el = added as Element;
-                  applyElementI18n(el, lang);
-                  const descendants = el.querySelectorAll?.('*');
-                  if (descendants) {
-                    for (const d of descendants) applyElementI18n(d, lang);
-                  }
-                  const doc = el.ownerDocument;
-                  if (doc && typeof doc.createTreeWalker === 'function') {
-                    const w = doc.createTreeWalker(el, 4);
-                    let n: Node | null;
-                    while ((n = w.nextNode())) applyTextNodeI18n(n, lang);
-                  }
-                }
-              }
-            }
-          }
+          applyMutations(mutations, lang, domVisitor);
         } finally {
           isApplyingDom = false;
         }

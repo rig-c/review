@@ -2,11 +2,14 @@ import type {AnimationInspectionPanel} from './animation-inspection.ts';
 import {bindLaneBoxSelection} from './animation-lane-selection.ts';
 import type {AnimationView} from './animation-panel-view.ts';
 import type {AnimationKeyInspector} from './animation-panel-keys.ts';
+import {isMotionNumber} from '../src/animation-ops-curves.ts';
 import {filterTracks} from '../src/animation-inspection.ts';
 import {cleanMotionNumber,type TrackClassification} from '../src/animation-ops.ts';
 import {actionButton as button} from './view-controls.ts';
 import {formatSeconds} from './format-seconds.ts';
-import {buildRulerTicks,timelinePercent} from './animation-timeline-math.ts';
+import {mountTimelineRuler} from './animation-panel-ruler.ts';
+import {setSourceAttribute,sourceAttribute} from './i18n.ts';
+import {timelinePercent} from './animation-timeline-math.ts';
 
 type View=Pick<AnimationView,'animation'|'at'|'autoSyncPoseModeFromProperty'|'builder'|'channel'|'inspection'|'isBusy'|'options'|'readDraftTrackKeys'|'renderChannels'|'runtimeDuration'|'selectedKey'|'selectedKeys'|'source'|'track'|'zoom'>;
 type Actions=Pick<AnimationInspectionPanel,'value'|'gateInfo'|'tracksInfo'|'isKeySelected'|'show'|'insertKey'|'toggleKeySelection'|'setEditorStatus'|'selectedKeysInfo'|'moveSelection'|'applyOp'>;
@@ -17,6 +20,8 @@ export class AnimationTimeline {
 
  private playheadNodes:ArrayLike<HTMLElement>|null=null; private readonly playheadTranslate=new WeakMap<HTMLElement,string>();
  private suppressNextKeyClick=false;
+ private scrubbingId:number|null=null;
+ private ruler:ReturnType<typeof mountTimelineRuler>|null=null;
  private lastDockClientHeight=0;
  private lastLanesHeight=186;
  private draggingKey:{
@@ -32,7 +37,14 @@ export class AnimationTimeline {
   end:number;
  }|null=null;
 
+ private cancelScrub(){
+  const id=this.scrubbingId,track=this.ruler?.track;
+  this.scrubbingId=null;
+  if(id!==null&&track?.hasPointerCapture?.(id))track.releasePointerCapture(id);
+ }
+
  cancelDrag(){
+  this.cancelScrub();
   this.draggingKey=null;
   this.suppressNextKeyClick=false;
  }
@@ -40,24 +52,16 @@ export class AnimationTimeline {
  syncDockHeight(fromResize=false){
   const lanes=this.view.options.host.querySelector<HTMLElement>('.animation-lanes');
   if(!lanes)return;
-  if(typeof this.view.options.host.closest!=='function'){
-   lanes.style.height=`${this.lastLanesHeight}px`;
-   lanes.style.maxHeight=`${this.lastLanesHeight}px`;
-   return;
-  }
-  const panel=this.view.options.host.closest<HTMLElement>('[data-inspector-panel]')??this.view.options.host.closest<HTMLElement>('.inspector');
-  if(!panel||panel.clientHeight<=0){
-   lanes.style.height=`${this.lastLanesHeight}px`;
-   lanes.style.maxHeight=`${this.lastLanesHeight}px`;
-   return;
-  }
-  if(fromResize||panel.clientHeight!==this.lastDockClientHeight){
+  const host=this.view.options.host;
+  const panel=host.closest?.<HTMLElement>('[data-inspector-panel]')??host.closest?.<HTMLElement>('.inspector');
+  if(panel&&panel.clientHeight>0&&(fromResize||panel.clientHeight!==this.lastDockClientHeight)){
    this.lastDockClientHeight=panel.clientHeight;
    const overhead=panel.hasAttribute('data-inspector-panel')?129:159;
    this.lastLanesHeight=Math.max(104,Math.floor(panel.clientHeight-overhead));
   }
-  lanes.style.height=`${this.lastLanesHeight}px`;
-  lanes.style.maxHeight=`${this.lastLanesHeight}px`;
+  const height=`${this.lastLanesHeight}px`;
+  if(lanes.style.height!==height)lanes.style.height=height;
+  if(lanes.style.maxHeight!==height)lanes.style.maxHeight=height;
  }
 
  private effectiveEnd():number{
@@ -69,22 +73,7 @@ export class AnimationTimeline {
  }
 
  private syncRulerInPlace(end:number){
-  const cleanEnd=formatSeconds(end);
-  const axis=this.view.options.host.querySelector<HTMLElement>('.animation-axis');
-  if(axis)axis.textContent=`0 s → ${cleanEnd} s`;
-  const rulerTrack=this.view.options.host.querySelector<HTMLElement>('[data-animation-ruler-track]');
-  if(!rulerTrack)return;
-  for(const oldTick of [...rulerTrack.querySelectorAll('.animation-ruler-tick')])oldTick.remove();
-  const playhead=rulerTrack.querySelector('[data-playhead]');
-  for(const tickTime of buildRulerTicks(end,this.view.zoom)){
-   const tick=document.createElement('span');
-   tick.className='animation-ruler-tick';
-   tick.dataset.rulerTick=formatSeconds(tickTime);
-   tick.style.left=`${timelinePercent(tickTime,end)}%`;
-   tick.textContent=`${formatSeconds(tickTime)} s`;
-   rulerTrack.append(tick);
-  }
-  if(playhead)rulerTrack.append(playhead);
+  this.ruler?.sync(end,this.view.zoom);
  }
 
  syncTimelineKeysInPlace(){
@@ -99,15 +88,17 @@ export class AnimationTimeline {
    const srcTrack=mark.dataset.sourceTrack!==undefined?Number(mark.dataset.sourceTrack):undefined;
    const isEditable=mark.dataset.editable==='true';
    const isSelected=isEditable&&srcTrack!==undefined&&this.panel.isKeySelected(srcTrack,kIdx);
-   mark.classList.toggle('selected',isSelected);
-   mark.setAttribute('aria-pressed',String(isSelected));
+   if(mark.classList.contains('selected')!==isSelected)mark.classList.toggle('selected',isSelected);
+   if(mark.getAttribute('aria-pressed')!==String(isSelected))mark.setAttribute('aria-pressed',String(isSelected));
    if(track&&track.keys[kIdx]){
     const key=track.keys[kIdx]!;
     const cleanT=formatSeconds(key.time);
-    mark.dataset.keyTime=cleanT;
-    mark.style.left=`${timelinePercent(key.time,end)}%`;
-    mark.title=`${track.target} · ${track.name} · key ${kIdx} · ${cleanT} s${isEditable?' (drag to retime)':' (read-only)'}`;
-    mark.setAttribute('aria-label',mark.title);
+    if(mark.dataset.keyTime!==cleanT)mark.dataset.keyTime=cleanT;
+    const left=`${timelinePercent(key.time,end)}%`;
+    if(mark.style.left!==left)mark.style.left=left;
+    const title=`${track.target} · ${track.name} · key ${kIdx} · ${cleanT} s${isEditable?' (drag to retime)':' (read-only)'}`;
+    if((sourceAttribute(mark,'title')??mark.title)!==title)mark.title=title;
+    setSourceAttribute(mark,'aria-label',title);
    }
   }
   this.placePlayheads();
@@ -118,6 +109,8 @@ export class AnimationTimeline {
   const prevLanes=pane.querySelector<HTMLElement>('.animation-lanes');
   const prevScrollTop=prevLanes?.scrollTop??0;
   const prevScrollLeft=prevLanes?.scrollLeft??0;
+  this.cancelScrub();
+  this.ruler=null;
   pane.replaceChildren();
   if(!this.view.inspection)return;
   this.keys.render(pane);
@@ -131,7 +124,6 @@ export class AnimationTimeline {
 
   const tracks=filterTracks(this.view.inspection,this.panel.value());
   const end=this.effectiveEnd();
-  const cleanEnd=formatSeconds(end);
   const rowWidth=this.view.zoom>1?`calc(190px + (100% - 190px) * ${this.view.zoom})`:'100%';
 
   const list=document.createElement('div');
@@ -143,36 +135,9 @@ export class AnimationTimeline {
    this.keys.sync();
   },()=>this.effectiveEnd(),()=>this.placePlayheads());
 
-  // Sticky top time ruler with ticks and scrub support
-  const ruler=document.createElement('div');
-  ruler.className='animation-ruler';
-  ruler.dataset.animationRuler='';
-  ruler.style.width=rowWidth;
-  const rulerCorner=document.createElement('div');
-  rulerCorner.className='animation-ruler-corner';
-  const axis=document.createElement('div');
-  axis.className='animation-axis';
-  axis.textContent=`0 s → ${cleanEnd} s`;
-  rulerCorner.append(axis);
-
-  const rulerTrack=document.createElement('div');
-  rulerTrack.className='animation-ruler-track';
-  rulerTrack.dataset.animationRulerTrack='';
-  for(const tickTime of buildRulerTicks(end,this.view.zoom)){
-   const tick=document.createElement('span');
-   tick.className='animation-ruler-tick';
-   tick.dataset.rulerTick=formatSeconds(tickTime);
-   tick.style.left=`${timelinePercent(tickTime,end)}%`;
-   tick.textContent=`${formatSeconds(tickTime)} s`;
-   rulerTrack.append(tick);
-  }
-  const rulerPlayhead=document.createElement('span');
-  rulerPlayhead.className='animation-playhead';
-  rulerPlayhead.dataset.playhead='';
-  rulerTrack.append(rulerPlayhead);
-  this.bindRulerScrub(rulerTrack);
-  ruler.append(rulerCorner,rulerTrack);
-  list.append(ruler);
+  this.ruler=mountTimelineRuler(list,rowWidth);
+  this.ruler.sync(end,this.view.zoom);
+  this.bindRulerScrub(this.ruler.track);
 
   const matchedSourceIndices=new Set<number>();
 
@@ -366,10 +331,9 @@ export class AnimationTimeline {
  }
 
  private bindRulerScrub(rulerTrack:HTMLElement){
-  let scrubbingId:number|null=null;
   const scrubAt=(clientX:number)=>{
    const rect=rulerTrack.getBoundingClientRect();
-   if(rect.width<=0)return;
+   if(!Number.isFinite(clientX)||!Number.isFinite(rect.left)||!Number.isFinite(rect.width)||rect.width<=0)return;
    const end=this.effectiveEnd();
    const ratio=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));
    const rawTime=cleanMotionNumber(ratio*end);
@@ -380,21 +344,19 @@ export class AnimationTimeline {
    this.view.options.seek(target);
   };
   rulerTrack.addEventListener('pointerdown',e=>{
-   if(!e.isPrimary||e.button!==0)return;
+   if(this.ruler?.track!==rulerTrack||!e.isPrimary||e.button!==0||!Number.isFinite(e.clientX))return;
    e.preventDefault();
    e.stopPropagation();
-   scrubbingId=e.pointerId;
+   this.scrubbingId=e.pointerId;
    rulerTrack.setPointerCapture?.(e.pointerId);
    scrubAt(e.clientX);
   });
   rulerTrack.addEventListener('pointermove',e=>{
-   if(scrubbingId!==e.pointerId)return;
+   if(this.ruler?.track!==rulerTrack||this.scrubbingId!==e.pointerId)return;
    scrubAt(e.clientX);
   });
   const endScrub=(e:PointerEvent)=>{
-   if(scrubbingId!==e.pointerId)return;
-   scrubbingId=null;
-   if(rulerTrack.hasPointerCapture?.(e.pointerId))rulerTrack.releasePointerCapture(e.pointerId);
+   if(this.ruler?.track===rulerTrack&&this.scrubbingId===e.pointerId)this.cancelScrub();
   };
   rulerTrack.addEventListener('pointerup',endScrub);
   rulerTrack.addEventListener('pointercancel',endScrub);
@@ -408,7 +370,7 @@ export class AnimationTimeline {
   trackPointer:string,
  ){
   mark.addEventListener('pointerdown',e=>{
-   if(!e.isPrimary||e.button!==0||this.view.isBusy)return;
+   if(!e.isPrimary||e.button!==0||this.view.isBusy||!Number.isFinite(e.clientX))return;
    e.preventDefault();
    e.stopPropagation();
    const liveTrack=this.view.inspection?.tracks.find(t=>t.pointer===trackPointer);
@@ -455,14 +417,15 @@ export class AnimationTimeline {
 
   mark.addEventListener('pointermove',e=>{
    const drag=this.draggingKey;
-   if(!drag||drag.pointerId!==e.pointerId)return;
+   if(!drag||drag.pointerId!==e.pointerId||!Number.isFinite(e.clientX))return;
    if(!drag.moved&&Math.abs(e.clientX-drag.startX)<1)return;
-   drag.moved=true;
-   this.view.selectedKey={animation:this.view.animation,trackIndex:drag.trackIndex,keyIndex:drag.keyIndex,pointer:trackPointer};
    const rect=drag.laneEl.getBoundingClientRect();
-   if(rect.width<=0)return;
+   if(!Number.isFinite(rect.left)||!Number.isFinite(rect.width)||rect.width<=0)return;
    const ratio=Math.max(0,(e.clientX-rect.left)/rect.width);
    const rawTime=Math.round(ratio*drag.end*10000)/10000;
+   if(!isMotionNumber(rawTime))return;
+   drag.moved=true;
+   this.view.selectedKey={animation:this.view.animation,trackIndex:drag.trackIndex,keyIndex:drag.keyIndex,pointer:trackPointer};
    if(this.view.selectedKeys.length>1&&this.panel.isKeySelected(drag.trackIndex,drag.keyIndex)){
     const anchorKey=this.view.readDraftTrackKeys(drag.trackIndex)[drag.keyIndex];
     if(!anchorKey)return;
