@@ -4,6 +4,7 @@ import {symlink, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {JobStore} from '../src/job-store.ts';
 import {readPreviousBuildFile} from '../src/manifest.ts';
+import {bindDomI18n, getLanguagePreference, getLinkLanguage, setLanguagePreference, setLinkLanguage, tr, unbindDomI18n} from '../web/i18n.ts';
 import {createViewControls, inspectionViewSwitch} from '../web/view-controls.ts';
 import {makeTestDoc} from './helpers/i18n-dom.ts';
 import {lifecycleFixture, sha256} from './helpers/server-lifecycle.ts';
@@ -51,17 +52,30 @@ test('previous asset reads require a nonnegative whole count of bytes already co
   }
 });
 
-test('repeating the same view and refusal leaves the menu accessibility attributes untouched', () => {
+test('Korean view refresh preserves the raw refusal and skips repeated accessibility writes', () => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const observer = Object.getOwnPropertyDescriptor(globalThis, 'MutationObserver');
+  const preference = getLanguagePreference(), link = getLinkLanguage();
   const {doc} = makeTestDoc();
   Object.defineProperty(globalThis, 'document', {configurable: true, value: doc});
   try {
+    // Enable synchronous translation at write time without relying on an earlier suite.
+    Object.defineProperty(globalThis, 'MutationObserver', {configurable: true, value: class {
+      observe() {}
+      disconnect() {}
+    }});
+    setLinkLanguage(null);
+    setLanguagePreference('ko');
+    bindDomI18n(document);
+    const reason = 'REFERENCE_ABSENT: not supplied';
+    expect(tr(reason)).not.toBe(reason);
     const controls = createViewControls({layout: 'rigStep1', viewSwitch: inspectionViewSwitch(undefined, true)});
     const buttons = [...controls.viewSwitch.querySelectorAll('button')];
     const difference = buttons.find(button => button.dataset.view === 'difference')!;
     controls.setMode('rig');
-    controls.setDisabled('difference', 'Unavailable');
-    expect(difference.getAttribute('aria-description')).toBe('Unavailable');
+    controls.setDisabled('difference', reason);
+    expect(difference.getAttribute('aria-description')).toBe(reason);
+    expect(difference.title).toBe(reason);
     const writes: string[] = [];
     const write = difference.setAttribute.bind(difference);
     difference.setAttribute = (name, value) => {
@@ -69,13 +83,19 @@ test('repeating the same view and refusal leaves the menu accessibility attribut
       write(name, value);
     };
     controls.setMode('rig');
-    controls.setDisabled('difference', 'Unavailable');
+    controls.setDisabled('difference', reason);
     expect(writes).toEqual([]);
+    expect(difference.getAttribute('aria-description')).toBe(reason);
     controls.setDisabled('difference', null);
     controls.setMode('difference');
     expect(difference.getAttribute('aria-description')).toBeNull();
     expect(difference.getAttribute('aria-pressed')).toBe('true');
   } finally {
+    unbindDomI18n();
+    if (observer) Object.defineProperty(globalThis, 'MutationObserver', observer);
+    else Reflect.deleteProperty(globalThis, 'MutationObserver');
+    setLinkLanguage(link);
+    setLanguagePreference(preference);
     if (previous) Object.defineProperty(globalThis, 'document', previous);
     else Reflect.deleteProperty(globalThis, 'document');
   }

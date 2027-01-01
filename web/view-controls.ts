@@ -126,8 +126,9 @@ export function createViewControls(options:ViewControlsOptions) {
   const {button}=item;
   if(button.disabled!==!!reason)button.disabled=!!reason;
   if(button.title!==(reason??''))button.title=reason??'';
-  if(reason)setSourceAttribute(button,'aria-description',reason);
-  else if(button.getAttribute?.('aria-description')!==null)button.removeAttribute('aria-description');
+  if(reason){
+   if(button.getAttribute?.('aria-description')!==reason)button.setAttribute('aria-description',reason);
+  }else if(button.getAttribute?.('aria-description')!==null)button.removeAttribute('aria-description');
  };
  let config=options.viewSwitch;
  let menuPlacement:ResizeObserver|null=null;
