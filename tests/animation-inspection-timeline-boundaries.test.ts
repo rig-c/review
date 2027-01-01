@@ -60,6 +60,24 @@ test('empty and sparse timelines clear marks before recovery', () => {
   expect(f.host.querySelectorAll('.animation-key')).toHaveLength(3);
 });
 
+test('a stored cubic must have four own values per channel', () => {
+  using f = selectedTilt(AnimationInspectionPanel);
+  const clip = f.model.animations[0];
+  const sparse = Array<number>(4);
+  const inherited = Array<number>(4);
+  Object.setPrototypeOf(inherited, [0, 0, 0.25, 10]);
+  for (const curve of [sparse, inherited]) {
+    const keys = [{time: 0, value: 0, curve}, {time: .35, value: 10}];
+    const bones = [{name: 'head', timelines: [{name: 'rotate', keys}]}];
+    f.panel.model({...f.model, animations: [{...clip, bones}]}, 'tilt');
+    expect(f.host.querySelector('[data-inspection-status]')?.textContent).toBe('ANIMATION_INSPECTION_UNAVAILABLE: invalid curve');
+    expect(f.panel.overlaidInspection()).toBeNull();
+    expect(f.host.querySelectorAll('.animation-key')).toHaveLength(0);
+  }
+  f.panel.model(f.model, 'tilt');
+  expect(f.host.querySelectorAll('.animation-key')).toHaveLength(3);
+});
+
 for (const name of ['__proto__', 'constructor']) {
   test(`own animation and bone ${name} select literally while inherited channels refuse`, () => {
     using f = selectedTilt(AnimationInspectionPanel);

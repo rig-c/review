@@ -7,6 +7,11 @@ type Actions=Pick<AnimationInspectionPanel,'gateInfo'|'tracksInfo'|'applyOp'|'se
 type View=Pick<AnimationView,'animation'|'inspection'|'selectedKey'|'selectedKeys'|'readDraftTrackKeys'|
  'options'|'autoSyncPoseModeFromProperty'|'track'|'channel'|'renderChannels'|'runtimeDuration'>;
 
+function ownIndex<T>(items:readonly T[],index:number):T|undefined{
+ if(!Number.isInteger(index)||index<0||index>=items.length||!Object.hasOwn(items,index))return undefined;
+ return items[index];
+}
+
 function sampleChannels(track:InspectionTrack|undefined,time:number,count:number,fallback?:readonly number[]){
  return Array.from({length:count},(_,channel)=>{
   const value=track?evaluateStoredChannel(track,channel,time):null;
@@ -18,9 +23,9 @@ function describeKey(view:View,tracks:readonly TrackClassification[]){
  const key=view.selectedKey;
  if(!key||key.animation!==view.animation)return null;
  const {animation,trackIndex,keyIndex}=key;
- const cls=tracks[trackIndex];
+ const cls=ownIndex(tracks,trackIndex);
  if(!cls?.editable)return null;
- const k=view.readDraftTrackKeys(trackIndex)[keyIndex];
+ const k=ownIndex(view.readDraftTrackKeys(trackIndex),keyIndex);
  if(!k)return null;
  const spec=CHANNELS[cls.property]??[];
  return {
@@ -63,10 +68,10 @@ export class AnimationKeySelection {
  private resolveEditableKey(trackIndex:number,keyIndex:number){
   const gate=this.panel.gateInfo();
   if(!gate.editable)return this.refuse(`${gate.code}: ${gate.reason}`);
-  const cls=this.panel.tracksInfo()[trackIndex];
+  const cls=ownIndex(this.panel.tracksInfo(),trackIndex);
   if(!cls)return this.refuse(`ANIMATION_TRACK_OUT_OF_RANGE: track ${trackIndex}`);
   if(!cls.editable)return this.refuse(`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`);
-  const k=this.view.readDraftTrackKeys(trackIndex)[keyIndex];
+  const k=ownIndex(this.view.readDraftTrackKeys(trackIndex),keyIndex);
   if(!k)return this.refuse(`ANIMATION_KEY_OUT_OF_RANGE: key ${keyIndex} on track ${trackIndex}`);
   const track=this.trackFor(cls);
   const key={animation:this.view.animation,trackIndex,keyIndex,pointer:track?.pointer??''};
@@ -109,14 +114,17 @@ export class AnimationKeySelection {
   const next:SelectedAnimationKey[]=[];
   const seen=new Set<string>();
   const skippedReadonly=new Set<string>();
-  for(const {track,key} of selections){
-   const cls=tracks[track];
+  for(let i=0;i<selections.length;i++){
+   const selection=ownIndex(selections,i);
+   if(!selection||!Object.hasOwn(selection,'track')||!Object.hasOwn(selection,'key'))continue;
+   const {track,key}=selection;
+   const cls=ownIndex(tracks,track);
    if(!cls)continue;
    if(!cls.editable){
     skippedReadonly.add(`${cls.target}.${cls.property}`);
     continue;
    }
-   if(!this.view.readDraftTrackKeys(track)[key])continue;
+   if(!ownIndex(this.view.readDraftTrackKeys(track),key))continue;
    const id=`${track}:${key}`;
    if(seen.has(id))continue;
    seen.add(id);

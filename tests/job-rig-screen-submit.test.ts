@@ -7,7 +7,7 @@ import {useTemporaryReviewState} from './helpers/temporary-review-state.ts';
 import {jobFixture} from './helpers/job-api-fixture.ts';
 import {seedHistoricalCheckpointAsk} from './helpers/historical-checkpoint-act.ts';
 import {fixtureAct, fixturePublication} from './helpers/job-window-fixture.ts';
-import {createJobRigScreen, type JobRigMeshScreen, type JobRigScreenPrepared} from '../web/job-rig-screen.ts';
+import {createJobRigScreen, type JobRigMeshHost, type JobRigMeshScreen, type JobRigScreenPrepared} from '../web/job-rig-screen.ts';
 import {rigHost, setRigHost, type RigHost} from '../web/rig-host.ts';
 import type {ReviewSession} from '../src/session.ts';
 import type {ActV3, DisplayPublicationV3, JobChestLandmarkValue, JobMeshEditValue, PendingAskV3, UISubmissionV3} from '../src/job-contract.ts';
@@ -114,6 +114,8 @@ test('#1233 historical checkpoint and rig asks stay pending after Send comments'
     const checkpoint = seedHistoricalCheckpointAsk(f.session, publication.publicationId, {kind: 'checkpoint', checkpointId: 'step-one'});
     const verdict = seedHistoricalVerdictAsk(f.session, publication.publicationId, {kind: 'review-verdict', stage: 'rig-review'});
     const requests: UISubmissionV3[] = [], initial = baseline();
+    let receipt: typeof page | null = null;
+    let preparing = true;
     const prepared: JobRigScreenPrepared = {jobRigScreen: true, display: {publication} as unknown as DisplayPublicationV3,
       entry: 'http://127.0.0.1:4318/retained/',
       review: {manifest: parseManifest({schema: 'rig-review/1', ...publication.source.package, title: 'Synthetic comments'}),
@@ -121,14 +123,20 @@ test('#1233 historical checkpoint and rig asks stay pending after Send comments'
     const screen = createJobRigScreen({host: {classList: {remove() {}}, replaceChildren() {}} as unknown as HTMLElement,
       pageId: page.pageId, access: {capability: 'synthetic-ui', headers: () => new Headers()},
       window: {
-        state: () => ({pending: f.session.status().pending as unknown as PendingAskV3[], receipt: page,
-          generation: f.session.status().generation, preparing: false, closed: false}),
+        state: () => ({pending: f.session.status().pending as unknown as PendingAskV3[], receipt,
+          generation: f.session.status().generation, preparing, closed: false}),
         async submit(input) {requests.push(input); return f.ports.commitUIAct(f.session.jobId, f.uiRequest(input));},
       }, routes: () => ({entry: prepared.entry, api: path => path}), refusal: String, translate: key => key,
       async load() {rigHost()!.displayed();}});
-    screen.commit(prepared);
+    const first = screen.commit(prepared);
     await screen.painted(prepared, new AbortController().signal);
-    const host = rigHost()!;
+    const host = rigHost() as JobRigMeshHost;
+    expect(host.commentReceiptReady?.()).toBe(false);
+    await expect(host.submitComments!([], ['Before display receipt'])).rejects.toThrow('JOB_ACT_SOURCE_STALE');
+    receipt = page;
+    preparing = false;
+    first.finalize();
+    expect(host.commentReceiptReady?.()).toBe(true);
     await expect(host.read('/api/session','PUT')).rejects.toThrow('JOB_REVIEW_READ_ONLY');
     await expect(host.read('/api/unknown','GET')).rejects.toThrow('JOB_REVIEW_READ_ONLY');
     expect(host).not.toHaveProperty('submit');
@@ -139,6 +147,27 @@ test('#1233 historical checkpoint and rig asks stay pending after Send comments'
     expect(requests[0]).not.toHaveProperty('askId');
     expect(f.session.status().pending.map(ask => [ask.askId, ask.status]))
       .toEqual([[checkpoint.askId, 'pending'], [verdict.askId, 'pending']]);
+
+    const next = await f.publish();
+    expect(next.publicationId).not.toBe(publication.publicationId);
+    const replacement: JobRigScreenPrepared = {...prepared, display: f.session.displayPublication(next.publicationId)};
+    preparing = true;
+    const swap = screen.commit(replacement);
+    await screen.painted(replacement, new AbortController().signal);
+    const active = rigHost() as JobRigMeshHost;
+    expect(active).not.toBe(host);
+    expect(active.commentReceiptReady?.()).toBe(false);
+    receipt = await f.display(next);
+    preparing = false;
+    swap.finalize();
+    expect(active.commentReceiptReady?.()).toBe(true);
+    expect(host.commentReceiptReady?.()).toBe(false);
+    await expect(host.submitComments!([], ['Draft from the old publication'])).rejects.toThrow('JOB_ACT_SOURCE_STALE');
+    expect(requests).toHaveLength(1);
+    expect(await active.submitComments!([], ['Comment on the new publication'])).toBe('job.saved');
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({kind: 'comments', publicationId: next.publicationId, displayedNonce: receipt.displayedNonce,
+      value: {comments: [{text: 'Comment on the new publication'}]}});
   } finally {
     setRigHost(null);
     if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument);

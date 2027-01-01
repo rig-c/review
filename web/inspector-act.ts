@@ -22,7 +22,7 @@ export interface RigActState {
  jobProgress:JobProgressV3|null;
  askSentence:string;
 }
-type ActHost=Pick<JobRigMeshHost,'unavailable'|'jobClosed'|'record'|'recordSubmission'|'verdictComments'|'checkpointPair'>;
+type ActHost=Pick<JobRigMeshHost,'unavailable'|'jobClosed'|'record'|'recordSubmission'|'verdictComments'|'checkpointPair'|'commentReceiptReady'>;
 interface RigActOptions {
  paired:boolean;
  state:RigActState;
@@ -131,7 +131,7 @@ export function bindRigAct(
   rigAsk.hidden=true;
   const {pendingComment,partsLoading,readOnly}=options.readSend();
   sendComments.hidden=!commentHost()||!!host?.jobClosed?.();
-  sendComments.disabled=blocked||!!(host?.record?actReadOnly:readOnly)||partsLoading||!hasUnsentContent()&&!pendingComment;
+  sendComments.disabled=blocked||host?.commentReceiptReady?.()===false||!!(host?.record?actReadOnly:readOnly)||partsLoading||!hasUnsentContent()&&!pendingComment;
   sendComments.classList.toggle('primary',!subjects.length);
   rigInspector.answersRendered=true;syncJobActRow(subjects);
  }

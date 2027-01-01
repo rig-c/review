@@ -216,6 +216,11 @@ async function run() {
         try {await page!.goto('about:blank');} finally {expectedDeparture = undefined;}
         await page!.goto(owner.href);
         await until(() => page!.evaluate<boolean>(`document.body.dataset.ready==='true'&&Array.from(document.querySelectorAll('.stage-comment-summary'),n=>n.textContent??'').some(t=>t.includes(${JSON.stringify(words)}))`), prefix + ' saved comment restored');
+        await until(() => page!.evaluate<boolean>(`(()=>{
+            const send=document.getElementById('send-comments');
+            return send instanceof HTMLButtonElement&&send.checkVisibility()&&!send.disabled&&!send.closest('[inert]');
+        })()`), prefix + ' Send comments enabled after reconnect');
+        observations[prefix + '-send-enabled-after-reconnect'] = true;
         await click(page!, '#send-comments');
         let commentAct: any;
         await until(async () => {

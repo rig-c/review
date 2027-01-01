@@ -28,6 +28,7 @@ test('#1200 formats the key move status while forwarding the exact delta', async
     renderChannels: noop,
     setEditorStatus: (value: string) => messages.push(value),
   };
+  Object.setPrototypeOf(panel, AnimationInspectionPanel.prototype);
   const move = AnimationInspectionPanel.prototype.moveSelection;
   const delta = 10 / 3;
   expect(move.call(panel as unknown as InstanceType<typeof AnimationInspectionPanel>, [{ track: 0, key: 0 }], delta).ok).toBe(true);
