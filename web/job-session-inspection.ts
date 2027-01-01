@@ -1,3 +1,4 @@
+import {jobBytes, jobDigest, jobJson, loadJobVideo, referenceHash, seekJobVideo} from './job-session-resources.ts';
 import {checkpointEvidencePair} from '../src/checkpoint-evidence-packet.ts';
 import type {DisplayPublicationV3, JobCheckpointEvidence, JobCheckpointTable, JobInterviewDiagnostics, JobPlanTextProjection, RecordSource} from '../src/job-contract.ts';
 import {isRecordSource, jobPlanTextForSource, sourceSnapshot} from './job-session-source.ts';
@@ -9,6 +10,8 @@ import type { DirectionInspection } from '../src/direction-inspection.ts';
 import type { SceneInspection } from '../src/scene-inspection.ts';
 import type { FeedbackCatalog } from '../src/feedback-validation.ts';
 import type { InterviewQuestion } from '../src/interview-project.ts';
+
+export {jobJson, mediaReady} from './job-session-resources.ts';
 
 type JobCheckpointEvidenceMetadata = Omit<JobCheckpointEvidence, 'tiles' | 'table'> & {
     tiles: readonly (JobCheckpointEvidence['tiles'][number] & {url: string})[];
@@ -91,80 +94,6 @@ export interface JobPreparedInspection {
     inspection: PartInspection | null;
     setupPose(setup?: boolean): void;
     dispose(): void;
-}
-/** One request per resource per preparation (#1050). Every caller in one preparation passes the same signal; a
- * later preparation (a republish, a reload) brings a new signal and so a new request. The URL carries the
- * publication id and instance key, so a republished resource never shares an older promise. */
-const jobBytesBySignal = new WeakMap<AbortSignal, Map<string, Promise<Uint8Array<ArrayBuffer>>>>();
-async function jobBytes(url: string, signal: AbortSignal, maximum: number, refusal?: { status: number; code: string }): Promise<Uint8Array<ArrayBuffer>> {
-    let shared = jobBytesBySignal.get(signal);
-    if (!shared) jobBytesBySignal.set(signal, shared = new Map());
-    const key = `${url}\n${maximum}\n${refusal ? `${refusal.status}:${refusal.code}` : ''}`;
-    let pending = shared.get(key);
-    if (!pending) shared.set(key, pending = readJobBytes(url, signal, maximum, refusal));
-    return (await pending).slice();
-}
-async function readJobBytes(url: string, signal: AbortSignal, maximum: number, refusal?: { status: number; code: string }): Promise<Uint8Array<ArrayBuffer>> {
-    const response = await fetch(url, { signal });
-    if (!response.ok || !response.body) {
-        void response.body?.cancel().catch(() => {});
-        throw new Error(response.status === refusal?.status ? refusal.code : 'JOB_PRELOAD_FAILED');
-    }
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    try {
-        for (;;) {
-            const next = await reader.read();
-            if (next.done)
-                break;
-            size += next.value.length;
-            if (size > maximum)
-                throw new Error('JOB_BODY_LIMIT', {cause: 'client: preload'});
-            chunks.push(next.value);
-        }
-    }
-    finally {
-        void reader.cancel().catch(() => { });
-        reader.releaseLock();
-    }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-        bytes.set(chunk, offset);
-        offset += chunk.length;
-    }
-    return bytes;
-}
-async function jobDigest(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-    return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-        .map(value => value.toString(16).padStart(2, '0')).join('');
-}
-export async function jobJson<Value>(url: string, signal: AbortSignal, refusal?: { status: number; code: string }): Promise<Value> {
-    const bytes = await jobBytes(url, signal, 2 * 1024 * 1024, refusal);
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as Value;
-}
-export function mediaReady(media: HTMLVideoElement, name: 'loadeddata' | 'seeked', signal: AbortSignal): Promise<void> {
-    return new Promise((resolve, reject) => {
-        const finish = (error?: Error) => {
-            clearTimeout(timer);
-            media.removeEventListener(name, loaded);
-            media.removeEventListener('error', failed);
-            signal.removeEventListener('abort', failed);
-            if (error)
-                reject(error);
-            else
-                resolve();
-        };
-        const loaded = () => finish();
-        const failed = () => finish(new Error('JOB_VISUAL_UNAVAILABLE'));
-        const timer = setTimeout(failed, 10000);
-        media.addEventListener(name, loaded, { once: true });
-        media.addEventListener('error', failed, { once: true });
-        signal.addEventListener('abort', failed, { once: true });
-        if (signal.aborted)
-            failed();
-    });
 }
 /** Prepare off-stage; modal-only callers may skip workspace visuals, never checkpoint evidence. */
 export async function prepareJobInspection(display: DisplayPublicationV3, signal: AbortSignal, formsOnly=false, preloadVisuals=true): Promise<JobPreparedInspection> {
@@ -345,16 +274,17 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
         for (const reference of preloadVisuals ? metadata.manifest?.references ?? [] : []) {
             if (reference.id === metadata.sourcePainting?.id) continue;
             preload.push((async () => {
+                const hash = referenceHash(metadata.referenceHashes, reference.id);
                 if (reference.type === 'image') {
                     const painting = !isRecordSource(source) ? source.parts?.images.find(entry =>
                         entry.role === 'painting' && reference.label === entry.role + ' ' + entry.path) : null;
-                    const element = await image(routes.asset(reference.path), painting?.sha256 ?? metadata.referenceHashes?.[reference.id]);
+                    const element = await image(routes.asset(reference.path), painting?.sha256 ?? hash);
                     element.alt = reference.label;
                     references.push({ id: reference.id, label: reference.label, element,
                         width: element.naturalWidth, height: element.naturalHeight, seek: async () => { } });
                 }
                 else if (reference.type === 'video') {
-                    const bytes = await visualBytes(routes.asset(reference.path), metadata.referenceHashes?.[reference.id]);
+                    const bytes = await visualBytes(routes.asset(reference.path), hash);
                     const element = document.createElement('video');
                     media.push(element);
                     const blob = URL.createObjectURL(new Blob([bytes.slice().buffer]));
@@ -362,25 +292,14 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
                     element.preload = 'auto';
                     element.muted = true;
                     element.playsInline = true;
-                    const ready = mediaReady(element, 'loadeddata', signal);
-                    element.src = blob;
-                    await ready;
+                    await loadJobVideo(element, blob, signal);
                     references.push({ id: reference.id, label: reference.label, element,
                         width: element.videoWidth, height: element.videoHeight,
-                        async seek(time, abort) {
-                            if (!Number.isFinite(time) || time < 0 || time > element.duration)
-                                throw new Error('REFERENCE_OUT_OF_DOMAIN');
-                            if (element.currentTime === time && element.readyState >= 2 && !element.seeking)
-                                return;
-                            const ready = mediaReady(element, 'seeked', abort);
-                            element.currentTime = time;
-                            await ready;
-                            while (element.seeking) await mediaReady(element, 'seeked', abort);
-                        } });
+                        seek: (time, abort) => seekJobVideo(element, time, abort) });
                 }
                 else {
                     // Pose references retain their own declared points. No inferred rig mapping.
-                    const bytes = await visualBytes(routes.asset(reference.path), metadata.referenceHashes?.[reference.id]);
+                    const bytes = await visualBytes(routes.asset(reference.path), hash);
                     const pose = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
                     const element = document.createElement('canvas');
                     if (!Number.isSafeInteger(pose.width) || !Number.isSafeInteger(pose.height) || pose.width <= 0 || pose.height <= 0) {
