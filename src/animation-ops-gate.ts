@@ -1,6 +1,6 @@
 import { CHANNELS } from './animation-inspection.ts';
-import { compiledKeyTime, isMotionArray, isMotionNumber } from './animation-ops-curves.ts';
-import { isRecord } from './checkpoint-evidence-packet.ts';
+import { hasMotionKeys, validateMotionKeys, type MotionKey } from './animation-ops-gate-keys.ts';
+import { isObject as isRecord } from './setup-mesh.ts';
 
 export const MOTION_SPEC_VERSION = 'rigc-motion/1';
 
@@ -28,110 +28,7 @@ export interface TrackClassification {
   reason: string | null;
 }
 
-export interface BoneConstraintInfo {
-  name: string;
-  kind: 'physics' | 'ik' | 'transform' | 'path' | 'slider';
-}
-
-/**
- * Inspect a compiled `rigc-compiled/3` model document to determine whether `boneName`
- * is driven by a constraint (`physics`, `ik`, `transform`, `path`, or `slider`).
- */
-export function findBoneConstraint(
-  modelDocument: unknown,
-  boneName: string,
-): BoneConstraintInfo | null {
-  if (!isRecord(modelDocument) || !boneName) return null;
-  const animations = Array.isArray(modelDocument.animations) ? modelDocument.animations : [];
-  const checkConstraint = (
-    raw: unknown,
-    fallbackKind?: BoneConstraintInfo['kind'],
-  ): BoneConstraintInfo | null => {
-    if (!isRecord(raw) || typeof raw.name !== 'string') return null;
-    const rec = isRecord(raw.record) ? raw.record : raw;
-    const kind = (
-      typeof raw.kind === 'string'
-        ? raw.kind
-        : typeof raw.type === 'string'
-          ? raw.type
-          : typeof rec.kind === 'string'
-            ? rec.kind
-            : typeof rec.type === 'string'
-              ? rec.type
-              : fallbackKind
-    ) as BoneConstraintInfo['kind'] | undefined;
-    if (!kind) return null;
-    const boneField =
-      typeof rec.bone === 'string'
-        ? rec.bone
-        : typeof raw.bone === 'string'
-          ? raw.bone
-          : undefined;
-    const bonesField = Array.isArray(rec.bones)
-      ? rec.bones
-      : Array.isArray(raw.bones)
-        ? raw.bones
-        : undefined;
-    if (kind === 'physics' && boneField === boneName) {
-      return { name: raw.name, kind: 'physics' };
-    }
-    if (
-      (kind === 'ik' || kind === 'transform' || kind === 'path') &&
-      (boneField === boneName || (bonesField !== undefined && bonesField.includes(boneName)))
-    ) {
-      return { name: raw.name, kind };
-    }
-    if (kind === 'slider') {
-      if (boneField === boneName || (bonesField !== undefined && bonesField.includes(boneName))) {
-        return { name: raw.name, kind: 'slider' };
-      }
-      if (
-        isRecord(rec.timelines) &&
-        Array.isArray(rec.timelines.bones) &&
-        rec.timelines.bones.some((b) => isRecord(b) && b.name === boneName)
-      ) {
-        return { name: raw.name, kind: 'slider' };
-      }
-      const animName =
-        typeof rec.animation === 'string'
-          ? rec.animation
-          : typeof raw.animation === 'string'
-            ? raw.animation
-            : undefined;
-      if (animName) {
-        const sliderAnim = animations.find(
-          (a) => isRecord(a) && a.name === animName && Array.isArray(a.bones),
-        ) as { bones?: unknown[] } | undefined;
-        if (sliderAnim?.bones?.some((b) => isRecord(b) && b.name === boneName)) {
-          return { name: raw.name, kind: 'slider' };
-        }
-      }
-    }
-    return null;
-  };
-  if (Array.isArray(modelDocument.constraints)) {
-    for (const raw of modelDocument.constraints) {
-      const hit = checkConstraint(raw);
-      if (hit) return hit;
-    }
-  }
-  for (const [field, kind] of [
-    ['physics', 'physics'],
-    ['ik', 'ik'],
-    ['transform', 'transform'],
-    ['path', 'path'],
-    ['sliders', 'slider'],
-  ] as const) {
-    const list = modelDocument[field];
-    if (Array.isArray(list)) {
-      for (const raw of list) {
-        const hit = checkConstraint(raw, kind);
-        if (hit) return hit;
-      }
-    }
-  }
-  return null;
-}
+export { findBoneConstraint, type BoneConstraintInfo } from './animation-ops-gate-constraints.ts';
 
 /**
  * Evaluate whether an animation in a package may be edited through `animations_from`.
@@ -199,155 +96,70 @@ export function checkAnimationEditGate(
   return { editable: true, code: 'OK', reason: null, note: null };
 }
 
-/**
- * Classify every track in `animations[animationName].tracks`:
- * only bone value tracks (`property in CHANNELS`) with finite numeric `v` arrays
- * and no `derive`, `lag`, or `stagger` are editable in v1.
- */
+interface ValidatedTrackContext {
+  doc: Record<string, unknown>;
+  classification: TrackClassification;
+  keys: MotionKey[];
+}
+
+function animationTracks(doc: unknown, name: string): unknown[] {
+  if (!isRecord(doc) || !isRecord(doc.animations) || !Object.hasOwn(doc.animations, name)) return [];
+  const anim = doc.animations[name];
+  return isRecord(anim) && Array.isArray(anim.tracks) ? anim.tracks : [];
+}
+
+function inspectTrack(tracks: unknown[], trackIndex: number) {
+  const raw = Object.hasOwn(tracks, trackIndex) ? tracks[trackIndex] : undefined;
+  const track = isRecord(raw) ? raw : null;
+  const property = typeof track?.property === 'string' ? track.property : '';
+  const row = (
+    targetKind: TrackClassification['targetKind'],
+    target: string,
+    channels: number,
+    reason: string | null,
+  ): TrackClassification => ({
+    trackIndex, targetKind, target, property, channels, editable: reason === null, reason,
+  });
+  if (!track) return { classification: row('unknown', '', 0, 'track entry is not an object') };
+  for (const kind of ['slot', 'group', 'physics', 'path', 'slider'] as const) {
+    const target = track[kind];
+    if (typeof target === 'string') {
+      return { classification: row(kind, target, 0, `${kind} track "${target}.${property}" is read-only in v1`) };
+    }
+  }
+  const bone = track.bone;
+  if (typeof bone !== 'string' || !bone.trim()) {
+    return { classification: row('unknown', '', 0, 'track has no bone target') };
+  }
+  if (property === 'inherit') {
+    return { classification: row('bone', bone, 0, `bone "${bone}" inherit track is stepped mode data (read-only in v1)`) };
+  }
+  const spec = Object.hasOwn(CHANNELS, property) ? CHANNELS[property] : undefined;
+  if (!spec) {
+    return { classification: row('bone', bone, 0, `bone "${bone}" property "${property}" is not an editable value timeline`) };
+  }
+  const channels = spec.length;
+  const label = `bone "${bone}.${property}"`;
+  if (track.lag !== undefined || track.stagger !== undefined) {
+    return { classification: row('bone', bone, channels, `${label} uses lag/stagger timing offset (read-only in v1)`) };
+  }
+  const keys: unknown[] = Array.isArray(track.keys) ? track.keys : [];
+  if (keys.some(k => isRecord(k) && k.derive !== undefined)) {
+    return { classification: row('bone', bone, channels, `${label} uses procedural derive keys (read-only in v1)`) };
+  }
+  if (!hasMotionKeys(keys, channels)) {
+    return { classification: row('bone', bone, channels, `${label} keys do not carry ${channels} finite numeric channel(s)`) };
+  }
+  return { classification: row('bone', bone, channels, null), keys };
+}
+
+/** Preserve the track indexes even when the supplied array has holes. */
 export function classifyAnimationTracks(
   motionDocument: unknown,
   animationName: string,
 ): TrackClassification[] {
-  if (!isRecord(motionDocument) || !isRecord(motionDocument.animations)) return [];
-  if (!Object.hasOwn(motionDocument.animations, animationName)) return [];
-  const anim = motionDocument.animations[animationName];
-  if (!isRecord(anim) || !Array.isArray(anim.tracks)) return [];
-
-  return anim.tracks.map((rawTrack, trackIndex): TrackClassification => {
-    if (!isRecord(rawTrack)) {
-      return {
-        trackIndex,
-        targetKind: 'unknown',
-        target: '',
-        property: '',
-        channels: 0,
-        editable: false,
-        reason: 'track entry is not an object',
-      };
-    }
-    const property = typeof rawTrack.property === 'string' ? rawTrack.property : '';
-    const keys = Array.isArray(rawTrack.keys) ? rawTrack.keys : [];
-
-    for (const kind of ['slot', 'group', 'physics', 'path', 'slider'] as const) {
-      if (typeof rawTrack[kind] === 'string') {
-        return {
-          trackIndex,
-          targetKind: kind,
-          target: rawTrack[kind] as string,
-          property,
-          channels: 0,
-          editable: false,
-          reason: `${kind} track "${rawTrack[kind] as string}.${property}" is read-only in v1`,
-        };
-      }
-    }
-
-    if (typeof rawTrack.bone !== 'string' || !rawTrack.bone.trim()) {
-      return {
-        trackIndex,
-        targetKind: 'unknown',
-        target: '',
-        property,
-        channels: 0,
-        editable: false,
-        reason: 'track has no bone target',
-      };
-    }
-
-    const bone = rawTrack.bone;
-    if (property === 'inherit') {
-      return {
-        trackIndex,
-        targetKind: 'bone',
-        target: bone,
-        property,
-        channels: 0,
-        editable: false,
-        reason: `bone "${bone}" inherit track is stepped mode data (read-only in v1)`,
-      };
-    }
-
-    const channelSpec = Object.hasOwn(CHANNELS, property) ? CHANNELS[property] : undefined;
-    if (!channelSpec) {
-      return {
-        trackIndex,
-        targetKind: 'bone',
-        target: bone,
-        property,
-        channels: 0,
-        editable: false,
-        reason: `bone "${bone}" property "${property}" is not an editable value timeline`,
-      };
-    }
-
-    const channels = channelSpec.length;
-    if (rawTrack.lag !== undefined || rawTrack.stagger !== undefined) {
-      return {
-        trackIndex,
-        targetKind: 'bone',
-        target: bone,
-        property,
-        channels,
-        editable: false,
-        reason: `bone "${bone}.${property}" uses lag/stagger timing offset (read-only in v1)`,
-      };
-    }
-
-    if (keys.some((k) => isRecord(k) && k.derive !== undefined)) {
-      return {
-        trackIndex,
-        targetKind: 'bone',
-        target: bone,
-        property,
-        channels,
-        editable: false,
-        reason: `bone "${bone}.${property}" uses procedural derive keys (read-only in v1)`,
-      };
-    }
-
-    if (
-      keys.length === 0 ||
-      keys.some(
-        (k) =>
-          !isRecord(k) ||
-          typeof k.t !== 'number' ||
-          !Number.isFinite(k.t) ||
-          !isMotionArray(k.v) ||
-          k.v.length !== channels,
-      )
-    ) {
-      return {
-        trackIndex,
-        targetKind: 'bone',
-        target: bone,
-        property,
-        channels,
-        editable: false,
-        reason: `bone "${bone}.${property}" keys do not carry ${channels} finite numeric channel(s)`,
-      };
-    }
-
-    return {
-      trackIndex,
-      targetKind: 'bone',
-      target: bone,
-      property,
-      channels,
-      editable: true,
-      reason: null,
-    };
-  });
-}
-
-interface ValidatedTrackContext {
-  doc: Record<string, unknown>;
-  classification: TrackClassification;
-  keys: Array<{
-    t: number;
-    v: number[];
-    ease?: string;
-    curve?: number[] | 'stepped';
-  }>;
+  const tracks = animationTracks(motionDocument, animationName);
+  return Array.from({ length: tracks.length }, (_, index) => inspectTrack(tracks, index).classification);
 }
 
 export function resolveEditableTrack(
@@ -366,31 +178,16 @@ export function resolveEditableTrack(
   if (!gate.editable) {
     throw new Error(`${gate.code}: ${gate.reason}`);
   }
-  const classifications = classifyAnimationTracks(doc, animation);
-  if (!Number.isInteger(trackIndex) || trackIndex < 0 || trackIndex >= classifications.length) {
+  const tracks = animationTracks(doc, animation);
+  if (!Number.isInteger(trackIndex) || trackIndex < 0 || trackIndex >= tracks.length) {
     throw new Error(
-      `ANIMATION_TRACK_OUT_OF_RANGE: animation "${animation}" has ${classifications.length} track(s), got index ${trackIndex}`,
+      `ANIMATION_TRACK_OUT_OF_RANGE: animation "${animation}" has ${tracks.length} track(s), got index ${trackIndex}`,
     );
   }
-  const classification = classifications[trackIndex]!;
-  if (!classification.editable) {
-    throw new Error(`ANIMATION_TRACK_READ_ONLY: ${classification.reason}`);
-  }
-  const animObj = (doc as { animations: Record<string, { tracks: Array<{ keys: ValidatedTrackContext['keys'] }> }> })
-    .animations[animation]!;
-  const keys = animObj.tracks[trackIndex]!.keys;
-  // Check only the edited track. A valid source interval must survive storage as well.
-  for (const [index, key] of keys.entries()) {
-    if (!isMotionNumber(key.t) || key.t < 0) {
-      throw new Error(`ANIMATION_KEY_TIME_INVALID: key time must be a finite number >= 0, got ${String(key.t)}`);
-    }
-    const previous = keys[index - 1];
-    if (previous && (key.t <= previous.t || compiledKeyTime(key.t) <= compiledKeyTime(previous.t))) {
-      throw new Error(`ANIMATION_KEY_ORDER: invalid segment [${previous.t}, ${key.t}]`);
-    }
-    if (key.ease !== undefined && key.curve !== undefined) {
-      throw new Error('ANIMATION_KEY_EASING_AND_CURVE: a key cannot carry both ease and curve');
-    }
-  }
+  // Only the requested track can refuse this edit. Stage prefixes locked rows with
+  // ANIMATION_TRACK_READ_ONLY, so keep specific segment errors out of classification.
+  const { classification, keys } = inspectTrack(tracks, trackIndex);
+  if (!keys) throw new Error(`ANIMATION_TRACK_READ_ONLY: ${classification.reason}`);
+  validateMotionKeys(keys);
   return { doc: doc as Record<string, unknown>, classification, keys };
 }

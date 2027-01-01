@@ -7,9 +7,8 @@ import {cleanMotionNumber,type TrackClassification} from '../src/animation-ops.t
 import {setSourceText} from './i18n.ts';
 import {formatSeconds} from './format-seconds.ts';
 import {curveBounds,curvePoint,curveValue,fullSegmentCubic,mergeEasings,numeric} from './animation-timeline-math.ts';
-import {svg} from './svg-elements.ts';
-
-const NS='http://www.w3.org/2000/svg';
+import {isMotionNumber} from '../src/animation-ops-curves.ts';
+import {CurvePlot} from './animation-panel-curves-plot.ts';
 
 type View=Pick<AnimationView,'animation'|'at'|'builder'|'channel'|'draftDocument'|'inspection'|'isBusy'|'options'|'readDraftTrackKeys'|'runtimeDuration'|'selectedKey'|'selectedKeys'|'source'|'track'>;
 type Actions=Pick<AnimationInspectionPanel,'value'|'tracksInfo'|'gateInfo'|'setEditorStatus'|'setKeyCurve'|'setKeyEase'>;
@@ -23,18 +22,16 @@ export class AnimationCurves {
   this.easeSelect=host.querySelector('[data-curve-ease]')!;
   this.curveReadonly=host.querySelector('[data-curve-readonly]')!;
   this.curvePlot=host.querySelector('[data-curve-plot]')!;
+  this.plot=new CurvePlot(this.curvePlot,e=>this.onCurveHandlePointerDown(e,e.currentTarget as SVGElement));
   this.readout=host.querySelector('[data-curve-readout]')!;
   host.querySelector<HTMLButtonElement>('[data-curve-seek]')!.onclick=()=>{const value=host.querySelector<HTMLInputElement>('[data-curve-time]')!.value.trim();options.seek(value?Number(value):NaN);};
-  this.channelSelect.onchange=()=>{this.unavailableChannel='';const [pointer,c]=JSON.parse(this.channelSelect.value) as [string,number];this.view.track=this.view.inspection?.tracks.find(t=>t.pointer===pointer)??null;this.view.channel=c;this.renderCurve();this.update(this.view.at,this.view.runtimeDuration);};
+  this.channelSelect.onchange=()=>{this.cancelDrag();this.unavailableChannel='';const [pointer,c]=JSON.parse(this.channelSelect.value) as [string,number];this.view.track=this.view.inspection?.tracks.find(t=>t.pointer===pointer)??null;this.view.channel=c;this.renderCurve();this.update(this.view.at,this.view.runtimeDuration);};
   this.segmentSelect.onchange=()=>{
+   this.cancelDrag();
    this.curveSegment=Math.max(0,Number(this.segmentSelect.value)||0);
    const cls=this.resolveTrackClassification(this.view.track);
    if(this.panel.gateInfo().editable&&cls?.editable&&this.view.track){
-    const sel={animation:this.view.animation,trackIndex:cls.trackIndex,keyIndex:this.curveSegment,pointer:this.view.track.pointer};
-    this.view.selectedKey=sel;
-    this.view.selectedKeys=[sel];
-    this.timeline.syncTimelineKeysInPlace();
-    this.keys.sync();
+    this.selectSegment(cls.trackIndex,this.view.track.pointer);
    }
    this.renderCurve();
   };
@@ -43,8 +40,7 @@ export class AnimationCurves {
  }
 
  private unavailableChannel='';
- private cursor:SVGElement|null=null;
- private plot:((t:number,v:number)=>{x:number;y:number})|null=null;
+ private readonly plot:CurvePlot;
  private channelSelect:HTMLSelectElement;
  private segmentSelect:HTMLSelectElement;
  private easeSelect:HTMLSelectElement;
@@ -123,6 +119,14 @@ export class AnimationCurves {
   }
  }
 
+ private selectSegment(trackIndex:number,pointer:string){
+  const sel={animation:this.view.animation,trackIndex,keyIndex:this.curveSegment,pointer};
+  this.view.selectedKey=sel;
+  this.view.selectedKeys=[sel];
+  this.timeline.syncTimelineKeysInPlace();
+  this.keys.sync();
+ }
+
  private renderCurveControls(
   t:InspectionTrack|null,
   segments:ReturnType<typeof channelSegments>,
@@ -130,105 +134,60 @@ export class AnimationCurves {
   trackEditable:boolean,
  ){
   const gate=this.panel.gateInfo();
-  this.segmentSelect.replaceChildren();
-  this.easeSelect.replaceChildren();
-  if(!t||segments.length===0){
-   const opt=document.createElement('option');
-   opt.value='0';
-   opt.textContent='No segments';
-   this.segmentSelect.append(opt);
-   this.segmentSelect.disabled=true;
-   const eOpt=document.createElement('option');
-   eOpt.value='linear';
-   eOpt.textContent='Linear';
-   this.easeSelect.append(eOpt);
-   this.easeSelect.disabled=true;
-   const reason=!gate.editable
-    ?`${gate.code}: ${gate.reason}`
-    :cls&&!cls.editable
-    ?`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`
-    :t
-    ?'Track has fewer than 2 keys (no curve segments).'
-    :'Select a bone channel.';
-   this.curveReadonly.hidden=false;
-   this.curveReadonly.textContent=reason;
-   this.curveReadonly.title=reason;
-   return;
-  }
-
-  if(
-   cls&&
-   this.view.selectedKey?.animation===this.view.animation&&
-   this.view.selectedKey.trackIndex===cls.trackIndex&&
-   this.view.selectedKey.keyIndex>=0&&
-   this.view.selectedKey.keyIndex<segments.length
-  ){
-   this.curveSegment=this.view.selectedKey.keyIndex;
-  }
-  this.curveSegment=Math.max(0,Math.min(this.curveSegment,segments.length-1));
-
-  segments.forEach((s,idx)=>{
-   const opt=document.createElement('option');
-   opt.value=String(idx);
-   opt.textContent=`#${idx} · ${formatSeconds(s.from[0])}s → ${formatSeconds(s.to[0])}s`;
-   if(idx===this.curveSegment)opt.selected=true;
-   this.segmentSelect.append(opt);
-  });
-  this.segmentSelect.disabled=segments.length<=1;
-
-  const easings=this.availableEasings();
-  const modeOptions:Array<[string,string]>=[
-   ['linear','Linear'],
-   ['cubic','Cubic Bézier (handles)'],
-   ['stepped','Stepped (hold)'],
-   ...Object.keys(easings).map((name):[string,string]=>[`ease:${name}`,`Ease: ${name}`]),
-  ];
-  for(const [val,label] of modeOptions){
-   const opt=document.createElement('option');
-   opt.value=val;
-   opt.textContent=label;
-   this.easeSelect.append(opt);
-  }
-
-  let currentMode='linear';
-  if(cls){
-   const rawKey=this.view.readDraftTrackKeys(cls.trackIndex)[this.curveSegment];
-   if(rawKey){
-    if(rawKey.curve==='stepped'||rawKey.ease==='stepped')currentMode='stepped';
-    else if(Array.isArray(rawKey.curve))currentMode='cubic';
-    else if(typeof rawKey.ease==='string'&&rawKey.ease){
-     const eVal=`ease:${rawKey.ease}`;
-     if(![...this.easeSelect.options].some(o=>o.value===eVal)){
-      const extra=document.createElement('option');
-      extra.value=eVal;
-      extra.textContent=`Ease: ${rawKey.ease}`;
-      this.easeSelect.append(extra);
-     }
-     currentMode=eVal;
-    }
+  const {segmentSelect,easeSelect,curveReadonly}=this;
+  const option=(select:HTMLSelectElement,value:string,label:string,selected=false)=>{
+   const node=document.createElement('option');
+   node.value=value;
+   node.textContent=label;
+   if(selected)node.selected=true;
+   select.append(node);
+  };
+  segmentSelect.replaceChildren();
+  easeSelect.replaceChildren();
+  const empty=!t||segments.length===0;
+  segmentSelect.disabled=segments.length<=1;
+  easeSelect.disabled=empty||this.view.isBusy||!trackEditable;
+  if(empty){
+   option(segmentSelect,'0','No segments');
+   option(easeSelect,'linear','Linear');
+  }else{
+   const key=this.view.selectedKey;
+   if(cls&&key?.animation===this.view.animation&&key.trackIndex===cls.trackIndex&&key.keyIndex>=0&&key.keyIndex<segments.length){
+    this.curveSegment=key.keyIndex;
    }
-  }else{
-   const seg=segments[this.curveSegment];
-   if(seg?.curve==='stepped')currentMode='stepped';
-   else if(Array.isArray(seg?.curve))currentMode='cubic';
+   this.curveSegment=Math.max(0,Math.min(this.curveSegment,segments.length-1));
+   segments.forEach((s,idx)=>{
+    option(segmentSelect,String(idx),`#${idx} · ${formatSeconds(s.from[0])}s → ${formatSeconds(s.to[0])}s`,idx===this.curveSegment);
+   });
+   option(easeSelect,'linear','Linear');
+   option(easeSelect,'cubic','Cubic Bézier (handles)');
+   option(easeSelect,'stepped','Stepped (hold)');
+   const names=new Set(Object.keys(this.availableEasings()));
+   const rawKey=cls?this.view.readDraftTrackKeys(cls.trackIndex)[this.curveSegment]:undefined;
+   const curve=cls?rawKey?.curve:segments[this.curveSegment]?.curve;
+   const ease=rawKey?.ease;
+   let mode='linear';
+   if(curve==='stepped'||ease==='stepped')mode='stepped';
+   else if(Array.isArray(curve))mode='cubic';
+   else if(typeof ease==='string'&&ease){
+    names.add(ease);
+    mode=`ease:${ease}`;
+   }
+   for(const name of names)option(easeSelect,`ease:${name}`,`Ease: ${name}`);
+   easeSelect.value=mode;
   }
-  this.easeSelect.value=currentMode;
-  this.easeSelect.disabled=this.view.isBusy||!trackEditable;
 
-  if(!trackEditable){
-   const readonlyReason=!gate.editable
-    ?`${gate.code}: ${gate.reason}`
-    :cls&&!cls.editable
-    ?`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`
-    :`ANIMATION_TRACK_READ_ONLY: bone track "${t.target}.${t.name}" is not an editable source track in ${this.view.source?.path??'animations_from'}`;
-   this.curveReadonly.hidden=false;
-   this.curveReadonly.textContent=readonlyReason;
-   this.curveReadonly.title=readonlyReason;
-  }else{
-   this.curveReadonly.hidden=true;
-   this.curveReadonly.textContent='';
-   this.curveReadonly.title='';
-  }
+  const reason=!gate.editable
+   ?`${gate.code}: ${gate.reason}`
+   :cls&&!cls.editable
+   ?`ANIMATION_TRACK_READ_ONLY: ${cls.reason}`
+   :!t?'Select a bone channel.'
+   :empty?'Track has fewer than 2 keys (no curve segments).'
+   :trackEditable?''
+   :`ANIMATION_TRACK_READ_ONLY: bone track "${t.target}.${t.name}" is not an editable source track in ${this.view.source?.path??'animations_from'}`;
+  curveReadonly.hidden=!reason;
+  curveReadonly.textContent=reason;
+  curveReadonly.title=reason;
  }
 
  private onCurveHandlePointerDown(e:PointerEvent,target:SVGElement){
@@ -250,11 +209,7 @@ export class AnimationCurves {
   const segIdx=Number(target.dataset.segment??0);
   const handleIdx=Number(target.dataset.curveHandle)===2?2:1;
   this.curveSegment=segIdx;
-  const sel={animation:this.view.animation,trackIndex:cls.trackIndex,keyIndex:segIdx,pointer:this.view.track.pointer};
-  this.view.selectedKey=sel;
-  this.view.selectedKeys=[sel];
-  this.timeline.syncTimelineKeysInPlace();
-  this.keys.sync();
+  this.selectSegment(cls.trackIndex,this.view.track.pointer);
   const field=CHANNELS[this.view.track.name]?.[this.view.channel]?.field;
   if(!field||!this.view.track.keys.length)return;
   const segments=channelSegments(this.view.track,this.view.channel);
@@ -273,12 +228,6 @@ export class AnimationCurves {
 
  private bindCurveHandleDrag(){
   const svgHost=this.curvePlot;
-  svgHost.addEventListener('pointerdown',e=>{
-   const rawTarget=e.target as (Element&{dataset?:DOMStringMap})|null;
-   const target=rawTarget?.closest?.<SVGElement>('[data-curve-handle]')??(rawTarget?.dataset?.curveHandle?rawTarget as unknown as SVGElement:null);
-   if(target)this.onCurveHandlePointerDown(e,target);
-  });
-
   svgHost.addEventListener('pointermove',e=>{
    const drag=this.draggingCurveHandle;
    if(!drag||drag.pointerId!==e.pointerId)return;
@@ -289,15 +238,17 @@ export class AnimationCurves {
    const svgX=toPlot.a*e.clientX+toPlot.c*e.clientY+toPlot.e;
    const svgY=toPlot.b*e.clientX+toPlot.d*e.clientY+toPlot.f;
    const {rawT,rawV}=curveValue(svgX,svgY,drag);
+   if(!Number.isFinite(rawT)||!isMotionNumber(rawV))return;
    const rawKeys=this.view.readDraftTrackKeys(drag.trackIndex);
    const k0=rawKeys[drag.segmentIndex],k1=rawKeys[drag.segmentIndex+1];
    if(!k0||!k1)return;
    const cx=cleanMotionNumber(Math.max(k0.t,Math.min(k1.t,rawT)));
    const cy=cleanMotionNumber(rawV);
+   const offset=drag.channel*4+(drag.handleIndex===2?2:0);
+   if(Array.isArray(k0.curve)&&k0.curve[offset]===cx&&k0.curve[offset+1]===cy)return;
    const baseCurve=this.fullSegmentCubic(drag.trackIndex,drag.segmentIndex);
    if(!baseCurve)return;
    const nextCurve=[...baseCurve];
-   const offset=drag.channel*4+(drag.handleIndex===2?2:0);
    nextCurve[offset]=cx;
    nextCurve[offset+1]=cy;
    this.panel.setKeyCurve(drag.trackIndex,drag.segmentIndex,nextCurve);
@@ -306,16 +257,17 @@ export class AnimationCurves {
   const endDrag=(e:PointerEvent)=>{
    const drag=this.draggingCurveHandle;
    if(!drag||drag.pointerId!==e.pointerId)return;
-   this.draggingCurveHandle=null;
-   if(svgHost.hasPointerCapture?.(e.pointerId))svgHost.releasePointerCapture(e.pointerId);
+   this.cancelDrag();
    this.renderCurve();
   };
   svgHost.addEventListener('pointerup',endDrag);
   svgHost.addEventListener('pointercancel',endDrag);
+  svgHost.addEventListener('lostpointercapture',endDrag);
  }
 
  renderCurve(){
-  const host=this.curvePlot;host.replaceChildren();this.cursor=null;this.plot=null;
+  if(this.view.isBusy)this.cancelDrag();
+  this.plot.clear();
   const t=this.view.track,field=t&&CHANNELS[t.name]?.[this.view.channel]?.field;
   const cls=this.resolveTrackClassification(t);
   const trackEditable=this.panel.gateInfo().editable&&!!cls?.editable;
@@ -327,36 +279,23 @@ export class AnimationCurves {
   this.renderCurveControls(t,segments,cls,trackEditable);
   const activeDrag=this.draggingCurveHandle&&cls&&this.draggingCurveHandle.trackIndex===cls.trackIndex&&this.draggingCurveHandle.channel===this.view.channel?this.draggingCurveHandle:null;
   const bounds=activeDrag??curveBounds(t,field,segments,this.view.runtimeDuration);
-  const {low,high,end}=bounds;
-  const plot=this.plot=(time:number,value:number)=>curvePoint(time,value,bounds);
-  host.append(svg(NS,'path',{d:'M48 20 V195 H776',class:'animation-axes'}));
-  for(const [time,value]of [[0,low],[end,high]]){const n=svg(NS,'text',{x:time===0?48:650,y:time===0?220:15});n.textContent=`${formatSeconds(time)} s · ${formatSeconds(value)}`;host.append(n);}
-  for(const [index,s]of segments.entries()){
-   const a=plot(...s.from),b=plot(...s.to);let d=`M${a.x} ${a.y}`;
-   if(Array.isArray(s.curve)){const c=plot(s.curve[0]!,s.curve[1]!),e=plot(s.curve[2]!,s.curve[3]!);d+=` C${c.x} ${c.y} ${e.x} ${e.y} ${b.x} ${b.y}`;
-    const hLine=svg(NS,'path',{d:`M${a.x} ${a.y} L${c.x} ${c.y} M${b.x} ${b.y} L${e.x} ${e.y}`,class:'animation-handles'});
-    hLine.dataset.handleLines=String(index);
-    host.append(hLine);
-    for(const [hIdx,p] of [[1,c],[2,e]] as const){
-     const hCircle=svg(NS,'circle',{cx:p.x,cy:p.y,r:trackEditable?5:3,class:`animation-handle${index===this.curveSegment?' active':''}`});
-     hCircle.dataset.curveHandle=String(hIdx);
-     hCircle.dataset.segment=String(index);
-     hCircle.dataset.editable=String(trackEditable);
-     hCircle.addEventListener('pointerdown',e=>this.onCurveHandlePointerDown(e as PointerEvent,hCircle));
-     host.append(hCircle);
-    }
-   }else d+=s.curve==='stepped'?` H${b.x} V${b.y}`:` L${b.x} ${b.y}`;
-   const path=svg(NS,'path',{d,class:'animation-curve'});path.dataset.segment=String(index);path.dataset.stored=JSON.stringify(s);host.append(path);
-  }
-  for(const k of t.keys){const p=plot(k.time,k[field] as number);host.append(svg(NS,'circle',{cx:p.x,cy:p.y,r:3,class:'animation-curve-key'}));}
-  this.cursor=svg(NS,'circle',{r:5,class:'animation-runtime-cursor'});host.append(this.cursor);
+  // Opposite finite values can overflow high - low. Halving both sides preserves the ratio.
+  const scale=bounds.span===Infinity?0.5:1;
+  const projected=scale===1?bounds:{...bounds,low:bounds.low*scale,span:bounds.high*scale-bounds.low*scale};
+  this.plot.draw(t,field,segments,this.curveSegment,trackEditable,bounds,
+   (time,value)=>curvePoint(time,value*scale,projected));
  }
 
  update(time:number,duration:number){
   const host=this.view.options.host,timeInput=this.curveTimeInput??=host.querySelector<HTMLInputElement>('[data-curve-time]')!;
-  const max=String(formatSeconds(duration));if(timeInput.max!==max)timeInput.max=max;if(document.activeElement!==timeInput)timeInput.value=String(formatSeconds(time));
+  const max=formatSeconds(duration),now=formatSeconds(time);
+  if(timeInput.max!==max)timeInput.max=max;
+  if(document.activeElement!==timeInput&&timeInput.value!==now)timeInput.value=now;
   const insertTimeInput=typeof host.getElementsByClassName==='function'?host.getElementsByClassName('animation-insert-time')[0] as HTMLInputElement|undefined:host.querySelector<HTMLInputElement>('[data-insert-time]');
-  if(insertTimeInput&&document.activeElement!==insertTimeInput)insertTimeInput.value=String(cleanMotionNumber(time));
+  if(insertTimeInput&&document.activeElement!==insertTimeInput){
+   const next=String(cleanMotionNumber(time));
+   if(insertTimeInput.value!==next)insertTimeInput.value=next;
+  }
   this.timeline.placePlayheads();const t=this.view.track,c=t&&CHANNELS[t.name]?.[this.view.channel];
   // #356: the readout is written once per update, and only when its text or data changes (it was written twice
   // per call, unavailable first, and update runs twice per played frame).
@@ -368,6 +307,6 @@ export class AnimationCurves {
   const data:Record<string,string>={time:String(time),channelValue:value===null?'setup':numeric(value),localValue:numeric(local),bone:t.target,property:c.local};
   for(const [key,v] of Object.entries(data))if(this.readout.dataset[key]!==v)this.readout.dataset[key]=v;
   setSourceText(this.readout,`Runtime evaluation · ${formatSeconds(time)} s · ${c.local} track: ${value===null?'before first key (setup)':numeric(value)} · authored local: ${numeric(local)}`);
-  if(this.cursor&&this.plot){const cursor=this.cursor,set=(name:string,v:string)=>{if(cursor.getAttribute(name)!==v)cursor.setAttribute(name,v);};set('visibility',value===null?'hidden':'visible');if(value!==null){const p=this.plot(time,value);set('cx',String(p.x));set('cy',String(p.y));}}
+  this.plot.update(time,value);
  }
 }
