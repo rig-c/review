@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
+import { extname, resolve } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
+import {boundBytes, checkedPath, digest, literalPath, observeRetainedSet, readRegular, type SetRef} from './interview-project-files.ts';
 import {coveringChange, date, object, records, sceneAt, text} from './interview-scene.ts';
 import type {
   JobInterviewDiagnostic,
@@ -10,10 +10,10 @@ import type {
   JobInterviewRecord,
 } from './job-contract.ts';
 
+export {boundBytes, checkedPath, digest, literalPath, readRegular, type SetRef} from './interview-project-files.ts';
 export {object} from './interview-scene.ts';
 
 type RecordData = Record<string, unknown>;
-export interface SetRef {path: string; sha256: string}
 interface Option {id: string; kind: 'value' | 'other' | 'auto'; label: string; effect: string; recommended: boolean; reason?: string; fragment?: unknown}
 interface Ask {id: string; prompt: string; options: Option[]}
 interface Constraint {asks: string[]; allowed: string[][]}
@@ -36,52 +36,16 @@ interface InterviewDiagnostic {
   question: string; record: string; ref: SetRef; at?: string;
 }
 export interface InterviewQuestion {ref: SetRef; set: InterviewSet; editable: boolean; images: Image[]; hasParts: boolean; partsUnavailable?: boolean; scenePicture?: true; missingPicture?: 'rig' | 'scene'; answer?: RecordData}
-export const digest = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 export const invalid = (message: string): never => {throw new Error('INTERVIEW_CHOICE_INVALID: ' + message);};
 const invalidOptions = (message: string): never => {throw new Error('INTERVIEW_OPTIONS_INVALID: ' + message);};
 const stale = (message: string): never => {throw new Error('INTERVIEW_OPTIONS_STALE: ' + message);};
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v);
 const optionStages = ['interview', 'rigging-interview', 'post-interview'];
 
-export function literalPath(path: unknown): path is string {
-  return typeof path === 'string' && path.split('/').every(segment => segment !== '' && segment !== '.' && segment !== '..' && !/[\\:%\u0000-\u001f\u007f]/.test(segment));
-}
-export function checkedPath(root: string, path: string, directory = false): string {
-  if (!literalPath(path)) throw new Error('Invalid project-relative path');
-  let current = root;
-  const segments = path.split('/');
-  for (const [index, segment] of segments.entries()) {
-    current = join(current, segment);
-    const entry = lstatSync(current);
-    if (!(directory || index < segments.length - 1 ? entry.isDirectory() : entry.isFile())) throw new Error('Expected literal directory or regular file');
-  }
-  return current;
-}
-export function readRegular(path: string, limit: number): Buffer {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > limit) throw new Error('File type or size exceeds interview limits');
-    const bytes = Buffer.alloc(stat.size + 1);
-    let length = 0;
-    while (length < bytes.length) {
-      const count = readSync(fd, bytes, length, bytes.length - length, null);
-      if (!count) break;
-      length += count;
-    }
-    if (length !== stat.size) throw new Error('File changed during read');
-    return bytes.subarray(0, length);
-  } finally { closeSync(fd); }
-}
 function binding(v: unknown): SetRef {
   const {path, sha256} = object(v);
   if (!literalPath(path) || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) return invalid('Malformed file binding');
   return {path, sha256};
-}
-export function boundBytes(root: string, ref: SetRef): Buffer {
-  const bytes = readRegular(checkedPath(root, ref.path), 64 * 1024 * 1024);
-  if (digest(bytes) !== ref.sha256) throw new Error('Raw SHA-256 differs');
-  return bytes;
 }
 export function jsonObject(bytes: Buffer): RecordData {
   const value = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes));
@@ -103,9 +67,9 @@ function validateSet(raw: RecordData, question: unknown, allowedStages: string[]
   const asks = records(raw.asks);
   const rule = object(raw.assembly).rule;
   if (raw.schema !== 'rig-create/interview-options@1' || !id(raw.id) || raw.question !== question || !id(question) ||
-      !allowedStages.includes(String(raw.stage)) || !text(raw.drafted_by) || !Number.isFinite(date(raw.drafted_at)) ||
+      !text(raw.stage) || !allowedStages.includes(raw.stage) || !text(raw.drafted_by) || !Number.isFinite(date(raw.drafted_at)) ||
       !asks.length || new Set(asks.map(ask => ask.id)).size !== asks.length ||
-      !['single', 'concat', 'merge'].includes(String(rule)) || (rule === 'single' && asks.length !== 1)) return invalidOptions('Invalid option set');
+      !text(rule) || !['single', 'concat', 'merge'].includes(rule) || (rule === 'single' && asks.length !== 1)) return invalidOptions('Invalid option set');
   for (const ask of asks) {
     const options = records(ask.options);
     if (!id(ask.id) || !text(ask.prompt) || new Set(options.map(option => option.id)).size !== options.length ||
@@ -115,7 +79,7 @@ function validateSet(raw: RecordData, question: unknown, allowedStages: string[]
         options.filter(option => option.recommended === true).length !== 1) return invalidOptions('Invalid ask or recommendation');
     for (const option of options) {
       if (!id(option.id) || !text(option.label) || !text(option.effect) || typeof option.recommended !== 'boolean' ||
-          !['value', 'other', 'auto'].includes(String(option.kind)) ||
+          !text(option.kind) || !['value', 'other', 'auto'].includes(option.kind) ||
           (option.recommended && (option.kind !== 'value' || !text(option.reason))) ||
           (option.kind === 'value' ? !('fragment' in option) ||
             (rule === 'concat' && !Array.isArray(option.fragment)) ||
@@ -144,14 +108,23 @@ function approval(project: RecordData, stage: string, at: number) {
 }
 /** Draft correction follows the existing effective parts approval, including covering reopens. */
 export function partsDraftEditable(project: RecordData, now = Date.now()): boolean {
-  if (!['parts', 'parts-review'].includes(String(project.stage))) return false;
-  if ((project.reopens !== undefined && !Array.isArray(project.reopens)) ||
-      (project.amendments !== undefined && !Array.isArray(project.amendments))) return false;
+  if (!Number.isFinite(now) || !Object.hasOwn(project, 'stage') ||
+      (project.stage !== 'parts' && project.stage !== 'parts-review')) return false;
+  for (const field of ['signoffs', 'reopens', 'amendments']) {
+    const entries = project[field];
+    if (entries === undefined) continue;
+    if (!Object.hasOwn(project, field) || !Array.isArray(entries)) return false;
+    for (const [index, entry] of entries.entries()) {
+      if (!Object.hasOwn(entries, index)) return false;
+      const target = field === 'amendments' ? object(object(entry).target) : object(entry);
+      if (!Object.hasOwn(target, 'stage') || !text(target.stage)) return false;
+    }
+  }
   const approvals = records(project.signoffs).filter(s => s.stage === 'parts-review' &&
     (s.checkpoint === null || s.checkpoint === undefined));
   const changes = [...records(project.reopens), ...records(project.amendments).map((entry): RecordData =>
     ({...entry, stage: object(entry.target).stage}))].filter(entry =>
-    ['interview', 'plan-approved', 'parts', 'parts-review'].includes(String(entry.stage)));
+    text(entry.stage) && ['interview', 'plan-approved', 'parts', 'parts-review'].includes(entry.stage));
   if ([...approvals, ...changes].some(entry => !Number.isFinite(date(entry.at)) || date(entry.at) > now)) return false;
   return !approval(project, 'parts-review', now);
 }
@@ -269,16 +242,6 @@ function cloneJsonObject(value: RecordData): { readonly [key: string]: JobInterv
   return cloneJson(value) as { readonly [key: string]: JobInterviewJson };
 }
 
-function observeRetainedSet(root: string, ref: SetRef): SetRef | null {
-  try {
-    if (['derived', 'outputs', 'scratch', 'node_modules', '.git'].includes(ref.path.split('/')[0]!)) return null;
-    const bytes = readRegular(checkedPath(root, ref.path), 64 * 1024 * 1024);
-    return { path: ref.path, sha256: digest(bytes) };
-  } catch {
-    return null;
-  }
-}
-
 export function readProject(root: string, now = Date.now(), mode: 'standalone' | 'package' = 'standalone') {
   if (!Number.isFinite(now)) return invalid('Evaluation instant must be finite');
   const evaluatedAt = new Date(now).toISOString();
@@ -326,9 +289,8 @@ export function readProject(root: string, now = Date.now(), mode: 'standalone' |
       for (const entry of entries) {
         const ref = binding(entry.ref);
         const prior = seen.get(ref.sha256);
-        if (prior !== undefined) {
-          if (prior !== ref.path) return invalid('A retained set hash has conflicting paths');
-        }
+        if (prior !== undefined && prior !== ref.path) return invalid('A retained set hash has conflicting paths');
+        seen.set(ref.sha256, ref.path);
         const editable = entry.answer === undefined;
         let raw: RecordData;
         let set: InterviewSet;
@@ -485,7 +447,6 @@ export function readProject(root: string, now = Date.now(), mode: 'standalone' |
         }
         questions.push({ref, set: packagePending ? interviewSetWithoutContext(set) : set,
           editable, answer: entry.answer, ...context});
-        seen.set(ref.sha256, ref.path);
       }
     }
   }
