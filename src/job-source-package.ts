@@ -3,7 +3,7 @@ import { constants, lstatSync } from 'node:fs';
 import { mkdir, open, type copyFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { HandoffError } from './handoff.ts';
-import { checkedPath, readProject, readRegular, type InterviewQuestion } from './interview-project.ts';
+import { checkedPath, readProject, readRegular } from './interview-project.ts';
 import { jobHash, requestDigest } from './job-api-common.ts';
 import { parsePublishedChestLandmarks } from './job-api-edits.ts';
 import { parseJobInterviewDiagnostics } from './job-api-interview.ts';
@@ -11,7 +11,7 @@ import { commitFields } from './job-api-record-context.ts';
 import { assertJobApiSchema, parseRecordFreeze, stripPackageResultKind } from './job-api-requests.ts';
 import { checkpointEvidenceFields, checkpointEvidenceMetadata } from './job-checkpoint-evidence.ts';
 import {
-  JOB_API_V3_SCHEMA, maxSourceFiles, type JobFileIdentity, type JobInterviewRecord,
+  JOB_API_V3_SCHEMA, maxSourceFiles, type JobFileIdentity,
   type JobModelSourceBinding, type JobPartsEnumerator, type JobPublishRequest, type JobSourceBinding,
   type PackageResultV3, type PublishRequestV3, type RecordPublicationReader, type RecordResult,
 } from './job-contract.ts';
@@ -32,6 +32,7 @@ import {
   assertJobRoot, assertJobSourceCurrent, candidateSealFiles, maxFileBytes, maxSourceBytes, rootRelative,
   sourceBytes,
 } from './job-source-files.ts';
+import { collectQuestionFiles } from './job-source-package-files.ts';
 import { admitPreviousDraftAssets, prepareParts } from './job-source-parts.ts';
 import { prepareJobRecordSource } from './job-source-record.ts';
 import { assertRetainedSnapshotIntact, cloneRetainedFile, removeOwnedJobSnapshot } from './job-source-snapshot.ts';
@@ -39,56 +40,6 @@ import type {
   JobPublicationReader, JobPublishedContext, JobRetainedRecordSource, JobRetainedSource,
   JobRetainedSourceV3, JobRootIdentity,
 } from './job-source-types.ts';
-
-function collectQuestionFiles(
-  root: string,
-  questions: readonly InterviewQuestion[],
-  records: readonly JobInterviewRecord[] = [],
-): { readonly required: JobFileIdentity[]; readonly optional: JobFileIdentity[] } {
-  const required: JobFileIdentity[] = [];
-  const optional: JobFileIdentity[] = [];
-  function visit(value: unknown, isOptional: boolean): void {
-    if (Array.isArray(value)) { value.forEach(item => visit(item, isOptional)); return; }
-    if (value === null || typeof value !== 'object') return;
-    const entry = value as Record<string, unknown>;
-    if (typeof entry.path === 'string' && typeof entry.sha256 === 'string') {
-      if (!isOptional) {
-        required.push({ path: jobPath(entry.path), sha256: jobSha(entry.sha256) });
-      } else {
-        try {
-          const path = jobPath(entry.path);
-          const sha256 = jobSha(entry.sha256);
-          if (jobHash(sourceBytes(root, path)) === sha256) {
-            optional.push({ path, sha256 });
-          }
-        } catch {
-          // Historical non-editable context file is missing or changed; its stale diagnostic is already recorded.
-        }
-      }
-    }
-    Object.values(entry).forEach(item => visit(item, isOptional));
-  }
-  for (const question of questions) {
-    required.push(question.ref, ...question.images.map(image => image.ref));
-    // The package reader strips pending context before file discovery. Historical sets still use their raw bytes.
-    const set = question.editable ? question.set : JSON.parse(sourceBytes(root, question.ref.path).toString('utf8'));
-    visit(set, !question.editable);
-  }
-  for (const row of records) {
-    if (row.observedSet) {
-      try {
-        const path = jobPath(row.observedSet.path);
-        const sha256 = jobSha(row.observedSet.sha256);
-        if (jobHash(sourceBytes(root, path)) === sha256) {
-          optional.push({ path, sha256 });
-        }
-      } catch {
-        // Unreadable or non-retained option set stays unsealed.
-      }
-    }
-  }
-  return { required, optional };
-}
 
 export async function prepareJobSource(options: {
   readonly root: JobRootIdentity;
@@ -245,8 +196,9 @@ export async function prepareJobSource(options: {
   const declared = publishedIdentities(context);
   const previous = previousDraftFields(context, context.selector, declared);
   const evidence = checkpointEvidenceFields(context, context.plan, context.subjects, declared);
-  if ('chestLandmarks' in context && !supportsPublishedChestLandmarks(context.selector)) throw new JobError('JOB_SOURCE_MISMATCH');
-  const chestLandmarks = 'chestLandmarks' in context ? parsePublishedChestLandmarks(context.chestLandmarks) : undefined;
+  const hasChestLandmarks = Object.hasOwn(context, 'chestLandmarks');
+  if (hasChestLandmarks && !supportsPublishedChestLandmarks(context.selector)) throw new JobError('JOB_SOURCE_MISMATCH');
+  const chestLandmarks = hasChestLandmarks ? parsePublishedChestLandmarks(context.chestLandmarks) : undefined;
   const chest = chestLandmarks ? {chestLandmarks} : {};
   const commit = commitFields(context);
   checkpointEvidenceMetadata(root.path, evidence.checkpointEvidence);
@@ -303,6 +255,7 @@ export async function prepareJobSource(options: {
   }
   if (record) add(record.path, record.sha256);
   const questionFiles = collectQuestionFiles(
+    { jobPath, jobSha, jobHash, sourceBytes },
     root.path,
     project?.questions ?? [],
     project?.interview.records ?? [],

@@ -224,17 +224,28 @@ function tickPlaying(now: number,useReference=true): void {
   renderSequenceFrame(); renderTransport(); if (next.ended) pause(); live.lastFrame = now;
 }
 
+// Halve extreme endpoints before adding or subtracting. Keep small ranges at full precision.
+function axisRange(axis:{min:number;max:number}) {
+  const divisor = Math.max(Math.abs(axis.min), Math.abs(axis.max)) > Number.MAX_VALUE / 2 ? 2 : 1;
+  const min = axis.min / divisor, max = axis.max / divisor;
+  return {min, span:max - min, midpoint:(min + max) / (2 / divisor), divisor};
+}
+
 function chooseAxis(): void {
   const axis = live.data.manifest.axes.find(item => item.id === select('axis-select').value);
   const clip = live.assets?.animations.find(item => item.name === axis?.animation); if (!axis || !clip || !live.player) return;
   pause(); chooseAnimation(clip.name); live.axisInspection = true; syncPlayerLoop(); el('angle-panel').hidden = false;
-  input('axis-value').min = String(axis.min); input('axis-value').max = String(axis.max); input('axis-value').step = String((axis.max - axis.min) / 200); input('axis-value').value = String((axis.max + axis.min) / 2); text('axis-label', axis.label); applyAxis();
+  const slider = input('axis-value'), {span, midpoint, divisor} = axisRange(axis);
+  slider.min = String(axis.min); slider.max = String(axis.max);
+  slider.step = String(Math.max(Number.MIN_VALUE, span / (200 / divisor)));
+  slider.value = String(midpoint); text('axis-label', axis.label); applyAxis();
 }
 
 function applyAxis(): void {
   const axis = live.data.manifest.axes.find(item => item.id === select('axis-select').value);
   if (!axis || !live.player) return;
-  const value = Number(input('axis-value').value); text('axis-value-label', value.toFixed(3)); seek((value - axis.min) / (axis.max - axis.min) * live.duration);
+  const value = Number(input('axis-value').value), {min, span, divisor} = axisRange(axis);
+  text('axis-value-label', value.toFixed(3)); seek((value / divisor - min) / span * live.duration);
 }
 
 /**
