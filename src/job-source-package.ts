@@ -194,7 +194,7 @@ export async function prepareJobSource(options: {
     throw new JobError('JOB_PREVIOUS_BUILD_INVALID');
   const build = previousBuild ? {previousBuild} : {};
   if (context.plan !== null) {
-    parsePlanIdentity(context.plan, 'JOB_SOURCE_MISMATCH');
+    parsePlanIdentity(context.plan, 'JOB_SOURCE_MISMATCH', Number.POSITIVE_INFINITY);
     const {steps} = context.plan;
     for (let index = 0; index < steps.length; index++) {
       if (!Object.hasOwn(steps, index)) throw new JobError('JOB_SOURCE_MISMATCH');
