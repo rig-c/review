@@ -17,11 +17,21 @@
  */
 import { CONFIG_PATCH_SCHEMA, parseConfigPatch, type ConfigPatch } from './config-patch.ts';
 import { parseBustSpec } from './chest-landmarks.ts';
-import { PRODUCER_DOCUMENTS, type ProducerDocument } from './producer-files.ts';
 import { MESH_EDIT_BASIS, MESH_EDIT_MAX_OPS, MESH_EDIT_SCHEMA } from './mesh-edit.ts';
 import { assertRetargetRecord, hex, RETARGET_LINE_CODES, type MotionSummary, type RetargetLine, type RetargetRecord } from './retarget.ts';
 import { MAX_ANIMATION_OPS, parseAnimationSourceOp, type AnimationSourceOp } from './animation-ops.ts';
 import { isObject } from './setup-mesh.ts';
+import { isPlainObject, snapshotData } from './value-checks.ts';
+import { hasOperations } from './applied-patch-panels.ts';
+import { denseStrings as stringList } from './mesh-entry-fields.ts';
+import { count, type MeshCounts } from './mesh-entry-counts.ts';
+import {
+  exact, filesDiffText, lineOrNull, MAX_DIFF_PATHS, meshCounts, parseAssembled, parseCheck,
+  parseCloth, parseFilesDiff, tool, validDiff,
+  type AppliedAssembled, type AppliedCloth, type CheckSummary, type FilesDiff,
+} from './applied-context-fields.ts';
+export { CHECK_SUMMARY_SCHEMA, checkSummary } from './applied-context-fields.ts';
+export { filesDiffText, MAX_DIFF_PATHS, type AppliedAssembled, type CheckSummary, type FilesDiff };
 
 export const APPLIED_REGIONS_SCHEMA = 'rig-review-applied/1';
 export const APPLIED_PATCH_SCHEMA = 'rig-review-applied/2';
@@ -32,28 +42,6 @@ export const APPLIED_ANIMATION_SCHEMA = 'rig-review-applied/5';
 export { MAX_ANIMATION_OPS } from './animation-ops.ts';
 /** At most this many retarget lines are kept in a record. */
 export const MAX_RETARGET_LINES = 200;
-export const CHECK_SUMMARY_SCHEMA = 'rig-review-check-summary/1';
-/** At most this many differing paths are listed; `count` always holds the full number. */
-export const MAX_DIFF_PATHS = 200;
-
-export interface CheckSummary {
-  schema: typeof CHECK_SUMMARY_SCHEMA;
-  /** check.json's PASS, or null when check wrote no check.json. */
-  pass: boolean | null;
-  exitCode: number;
-  /** check's last `check: …` line (or its first named refusal when it wrote nothing), verbatim. */
-  line: string | null;
-  /** Every bar check.json carries as `{status}`, by name. */
-  bars: Record<string, string>;
-  gate: boolean | null;
-  /**
-   * #139: where the summary came from. Absent: review read check's own output (`check.json` and its stdout). `"retune"`:
-   * the check `rig-parts retune` ran on the revision it wrote, carried in `retune.json`'s `check.revision` (parts 1.49.0+)
-   * and bound to the revision's files by its hash rows; no second check ran. `"remesh"` (#174): the same, from the check
-   * `rig-parts remesh` ran, carried in `remesh.json`.
-   */
-  source?: 'retune' | 'remesh' | 'check';
-}
 interface Tool { package: string; version: string }
 export interface AppliedPatch {
   stageInputHash?: string;
@@ -80,29 +68,6 @@ export interface AppliedPatch {
   assembled?: AppliedAssembled;
   /** #112: the `rigc-environment/1` schedule the Apply's check read (`--environment`), by hash and step count. Absent: the default world. */
   environment?: { sha256: string; steps: number };
-}
-/** #111: a cloth recipe Apply — the route the written config took, the keypoint file propose read and the written diff. */
-interface AppliedCloth { route: 'build' | 'rig'; keypoints: { path: string; sha256: string }; written: { count: number; paths: string[] } }
-function parseCloth(v: unknown, field: string): AppliedCloth {
-  const c = exact(v, 'keypoints,route,written', field);
-  if (c.route !== 'build' && c.route !== 'rig') throw new Error(`${field}.route: "build" or "rig"`);
-  const k = exact(c.keypoints, 'path,sha256', `${field}.keypoints`);
-  if (typeof k.path !== 'string' || !k.path || !hex(k.sha256)) throw new Error(`${field}.keypoints: {path, sha256 (SHA-256 hex)}`);
-  const w = exact(c.written, 'count,paths', `${field}.written`);
-  if (!count(w.count) || !Array.isArray(w.paths) || w.paths.length > MAX_DIFF_PATHS || w.paths.length > (w.count as number) || !w.paths.every(p => typeof p === 'string')) throw new Error(`${field}.written: {count, paths ≤ ${MAX_DIFF_PATHS}}`);
-  return c as unknown as AppliedCloth;
-}
-/** #115: what a `rig-parts build` Apply measured, recorded per Apply. `wallMs` is the build's own wall clock (assemble → rig → check). */
-export interface AppliedAssembled { wallMs: number | null; recomposite: { before: Record<string, number> | null; after: Record<string, number> | null }; partsChanged: string[]; seamPairs: string[] }
-const MAX_SEAM_PAIR_LINES = 64;
-const RECOMPOSITE_KEYS = 'error_px,hole_count,mean_abs,uncovered_error_px,within_share';
-function parseAssembled(v: unknown, field: string): void {
-  const a = exact(v, 'partsChanged,recomposite,seamPairs,wallMs', field);
-  if (a.wallMs !== null && !count(a.wallMs)) throw new Error(`${field}.wallMs: whole ms or null`);
-  const r = exact(a.recomposite, 'after,before', `${field}.recomposite`);
-  for (const side of ['before', 'after'] as const) if (r[side] !== null) { const f = exact(r[side], RECOMPOSITE_KEYS, `${field}.recomposite.${side}`); if (!Object.values(f).every(n => typeof n === 'number' && Number.isFinite(n))) throw new Error(`${field}.recomposite.${side}: numbers`); }
-  if (!Array.isArray(a.partsChanged) || a.partsChanged.length > MAX_DIFF_PATHS || !a.partsChanged.every(n => typeof n === 'string')) throw new Error(`${field}.partsChanged: at most ${MAX_DIFF_PATHS} part names`);
-  if (!Array.isArray(a.seamPairs) || a.seamPairs.length > MAX_SEAM_PAIR_LINES || !a.seamPairs.every(l => typeof l === 'string' && l.length <= 4000)) throw new Error(`${field}.seamPairs: at most ${MAX_SEAM_PAIR_LINES} lines`);
 }
 /** #135: Edit Mesh's delta as applied by `rig-parts remesh --delta`. */
 export interface AppliedDelta {
@@ -156,68 +121,12 @@ export interface AppliedAnimation {
   /** #112: the exported `rigc-environment/1` schedule Apply's check read, when "Use for readings" was on. */
   environment?: { sha256: string; steps: number };
 }
-/** One producer document against the inspected one: `count` differing JSON Pointers, the first `MAX_DIFF_PATHS` listed. */
-interface DocumentDiff { file: ProducerDocument; count: number; paths: string[] }
-/** #125: the documents in `PRODUCER_DOCUMENTS` order (a document neither side has is left out) and the images by hash. */
-export interface FilesDiff { documents: DocumentDiff[]; images: { changed: number; unchanged: number; names: string[] } }
-const count = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
-function parseFilesDiff(v: unknown, field: string): void {
-  if (v === null) return;
-  const f = exact(v, 'documents,images', field);
-  if (!Array.isArray(f.documents)) throw new Error(`${field}.documents: expected [{file, count, paths}]`);
-  const seen = new Set<string>();
-  for (const [i, entry] of f.documents.entries()) {
-    const d = exact(entry, 'count,file,paths', `${field}.documents[${i}]`);
-    if (typeof d.file !== 'string' || !(PRODUCER_DOCUMENTS as readonly string[]).includes(d.file) || seen.has(d.file)) throw new Error(`${field}.documents[${i}].file: one of ${PRODUCER_DOCUMENTS.join(', ')}, each once`);
-    seen.add(d.file);
-    if (!count(d.count) || !Array.isArray(d.paths) || d.paths.length > MAX_DIFF_PATHS || d.paths.length > (d.count as number) || !d.paths.every(p => typeof p === 'string')) throw new Error(`${field}.documents[${i}]: {count, paths ≤ ${MAX_DIFF_PATHS}}`);
-  }
-  const m = exact(f.images, 'changed,names,unchanged', `${field}.images`);
-  if (!count(m.changed) || !count(m.unchanged) || !Array.isArray(m.names) || m.names.length > MAX_DIFF_PATHS || m.names.length > (m.changed as number) || !m.names.every(n => typeof n === 'string')) throw new Error(`${field}.images: {changed, unchanged, names ≤ ${MAX_DIFF_PATHS}}`);
-}
-/**
- * The diff in one line, e.g. `motion.json differs at 2 path(s) · rig.json, sets.json, mesh_report.json unchanged · 31
- * images unchanged`: each differing document by name, then the unchanged ones, then the images.
- */
-export function filesDiffText(files: FilesDiff): string {
-  const differs = files.documents.filter(d => d.count > 0).map(d => `${d.file} differs at ${d.count} path(s)`);
-  const same = files.documents.filter(d => d.count === 0).map(d => d.file);
-  const { changed, unchanged } = files.images;
-  const images = changed ? `${changed} image(s) changed, ${unchanged} unchanged` : `${unchanged} images unchanged`;
-  return [...differs, ...(same.length ? [`${same.join(', ')} unchanged`] : []), images].join(' · ');
-}
-interface MeshCounts { vertices: number; triangles: number; hull: number }
-const meshCounts = (v: unknown, field: string) => {
-  const c = exact(v, 'hull,triangles,vertices', field);
-  if (![c.vertices, c.triangles, c.hull].every(n => Number.isSafeInteger(n) && (n as number) >= 0)) throw new Error(`${field}: vertices, triangles and hull are whole numbers`);
-};
 
-const exact = (v: unknown, keys: string, field: string): Record<string, unknown> => {
-  if (!isObject(v) || Object.keys(v).sort().join(',') !== keys.split(',').sort().join(',')) throw new Error(`${field}: expected exactly {${keys.split(',').join(', ')}}`);
-  return v;
-};
-const tool = (v: unknown, field: string) => { const t = exact(v, 'package,version', field); if (typeof t.package !== 'string' || typeof t.version !== 'string') throw new Error(`${field}: package and version are strings`); };
-const lineOrNull = (v: unknown, field: string) => { if (v !== null && (typeof v !== 'string' || v.length > 4000)) throw new Error(`${field}: expected the producer's line or null`); };
-
-/** check's summary from what it wrote and printed. */
-export function checkSummary(checkJson: unknown, exitCode: number, lines: readonly string[], refusal: string | null): CheckSummary {
-  const bars: Record<string, string> = {};
-  const doc = isObject(checkJson) ? checkJson : null;
-  if (doc) for (const [name, value] of Object.entries(doc)) if (/^[A-Z][A-Z0-9_]+$/.test(name) && isObject(value) && typeof value.status === 'string') bars[name] = value.status;
-  const last = [...lines].reverse().find(l => /^check:\s/.test(l.trim()))?.trim() ?? null;
-  return { schema: CHECK_SUMMARY_SCHEMA, pass: doc && typeof doc.PASS === 'boolean' ? doc.PASS : null, exitCode, line: last ?? refusal, bars, gate: doc && typeof doc.gate_spine_html_green === 'boolean' ? doc.gate_spine_html_green : null };
-}
-
-function parseCheck(v: unknown, field: string): void {
-  if (v === null) return;
-  const c = exact(v, isObject(v) && Object.hasOwn(v, 'source') ? 'bars,exitCode,gate,line,pass,schema,source' : 'bars,exitCode,gate,line,pass,schema', field);
-  if (Object.hasOwn(c, 'source') && c.source !== 'retune' && c.source !== 'remesh' && c.source !== 'check') throw new Error(`${field}.source: "retune", "remesh" or "check"`);
-  if (c.schema !== CHECK_SUMMARY_SCHEMA) throw new Error(`${field}.schema: expected ${CHECK_SUMMARY_SCHEMA}`);
-  if (c.pass !== null && typeof c.pass !== 'boolean') throw new Error(`${field}.pass: boolean or null`);
-  if (c.gate !== null && typeof c.gate !== 'boolean') throw new Error(`${field}.gate: boolean or null`);
-  if (!Number.isSafeInteger(c.exitCode)) throw new Error(`${field}.exitCode: integer`);
-  lineOrNull(c.line, `${field}.line`);
-  if (!isObject(c.bars) || !Object.values(c.bars).every(s => typeof s === 'string')) throw new Error(`${field}.bars: {name: status}`);
+/** Preserve older empty lists. The producer owns geometry, but each recorded entry must be JSON object data. */
+function producerEntries(entries: unknown[], field: string): void {
+  if (!entries.length) return;
+  if (!hasOperations(entries)) throw new Error(`${field}: expected a list of objects`);
+  try { snapshotData(entries); } catch { throw new Error(`${field}: expected JSON data`); }
 }
 
 /** Null, #99's region record or #102's patch record, each exactly its shape. */
@@ -237,6 +146,7 @@ export function parseAppliedContext(value: unknown): void {
     if (Object.hasOwn(v, 'bust')) { try { parseBustSpec(v.bust, `${field}.bust`); } catch (e) { throw new Error(e instanceof Error ? e.message : String(e)); } }
     if (![v.buildId, v.configHash, v.entrySha256, v.modelHash].every(hex)) throw new Error(`${field}: buildId, configHash, entrySha256 and modelHash are SHA-256 hex`);
     if (typeof v.part !== 'string' || !Array.isArray(v.regions)) throw new Error(`${field}: part and regions`);
+    producerEntries(v.regions, `${field}.regions`);
     tool(v.producer, `${field}.producer`); tool(v.compiler, `${field}.compiler`); lineOrNull(v.line, `${field}.line`);
     return;
   }
@@ -245,6 +155,7 @@ export function parseAppliedContext(value: unknown): void {
     if (![v.buildId, v.configHash, v.patchSha256, v.modelHash].every(hex)) throw new Error(`${field}: buildId, configHash, patchSha256 and modelHash are SHA-256 hex`);
     let patch: ConfigPatch;
     try { patch = parseConfigPatch(v.patch); } catch (e) { throw new Error(`${field}.patch: ${e instanceof Error ? e.message : String(e)}`); }
+    if (!hasOperations(patch.ops)) throw new Error(`${field}.patch: expected a dense list of operations`);
     if (patch.config_sha256 !== v.configHash) throw new Error(`${field}: patch.config_sha256 is not configHash`);
     tool(v.producer, `${field}.producer`); tool(v.compiler, `${field}.compiler`); lineOrNull(v.line, `${field}.line`);
     parseCheck(v.check, `${field}.check`);
@@ -266,7 +177,7 @@ export function parseAppliedContext(value: unknown): void {
     if (Object.hasOwn(v, 'assembled')) parseAssembled(v.assembled, `${field}.assembled`);
     if (v.diff !== null) {
       const d = exact(v.diff, 'count,paths', `${field}.diff`);
-      if (!Number.isSafeInteger(d.count) || (d.count as number) < 0 || !Array.isArray(d.paths) || d.paths.length > MAX_DIFF_PATHS || d.paths.length > (d.count as number) || !d.paths.every(p => typeof p === 'string')) throw new Error(`${field}.diff: {count, paths ≤ ${MAX_DIFF_PATHS}}`);
+      if (!validDiff(d.count, d.paths)) throw new Error(`${field}.diff: {count, paths ≤ ${MAX_DIFF_PATHS}}`);
     }
     return;
   }
@@ -275,7 +186,8 @@ export function parseAppliedContext(value: unknown): void {
     if (![v.buildId, v.configHash, v.deltaSha256, v.modelHash].every(hex)) throw new Error(`${field}: buildId, configHash, deltaSha256 and modelHash are SHA-256 hex`);
     if (typeof v.part !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(v.part)) throw new Error(`${field}.part: the part remesh --delta ran on`);
     const d = v.delta;
-    if (!isObject(d) || d.schema !== MESH_EDIT_SCHEMA || d.basis !== MESH_EDIT_BASIS || d.slot !== v.part || !isObject(d.source) || !hex(d.source.hash) || !Array.isArray(d.ops) || d.ops.length > MESH_EDIT_MAX_OPS) throw new Error(`${field}.delta: a ${MESH_EDIT_SCHEMA} document (basis "${MESH_EDIT_BASIS}", slot the part, source.hash, at most ${MESH_EDIT_MAX_OPS} ops)`);
+    if (!isPlainObject(d) || d.schema !== MESH_EDIT_SCHEMA || d.basis !== MESH_EDIT_BASIS || d.slot !== v.part || !isPlainObject(d.source) || !Object.hasOwn(d.source, 'hash') || !hex(d.source.hash) || !Array.isArray(d.ops) || d.ops.length > MESH_EDIT_MAX_OPS) throw new Error(`${field}.delta: a ${MESH_EDIT_SCHEMA} document (basis "${MESH_EDIT_BASIS}", slot the part, source.hash, at most ${MESH_EDIT_MAX_OPS} ops)`);
+    producerEntries(d.ops, `${field}.delta.ops`);
     if (v.op !== 'remesh') throw new Error(`${field}.op: "remesh" for a mesh-edit delta`);
     tool(v.producer, `${field}.producer`); tool(v.compiler, `${field}.compiler`); lineOrNull(v.line, `${field}.line`);
     if (Object.hasOwn(v, 'check')) parseCheck(v.check, `${field}.check`);
@@ -294,7 +206,7 @@ export function parseAppliedContext(value: unknown): void {
     if (record.config_sha256 !== v.configHash) throw new Error(`${field}: retarget.config_sha256 is not configHash`);
     tool(v.producer, `${field}.producer`); tool(v.compiler, `${field}.compiler`); lineOrNull(v.line, `${field}.line`);
     const m = exact(v.motion, 'animation,animationSha256,animations,changed,kept,motionSha256', `${field}.motion`);
-    if (m.animation !== record.flags.animation || typeof m.kept !== 'boolean' || !hex(m.motionSha256) || (m.animationSha256 !== null && !hex(m.animationSha256)) || !Array.isArray(m.animations) || !m.animations.every(a => typeof a === 'string') || !Array.isArray(m.changed) || !m.changed.every(a => typeof a === 'string')) throw new Error(`${field}.motion: {animation (the record's), animations, kept, changed, animationSha256, motionSha256}`);
+    if (m.animation !== record.flags.animation || typeof m.kept !== 'boolean' || !hex(m.motionSha256) || (m.animationSha256 !== null && !hex(m.animationSha256)) || !stringList(m.animations) || !stringList(m.changed)) throw new Error(`${field}.motion: {animation (the record's), animations, kept, changed, animationSha256, motionSha256}`);
     parseFilesDiff(v.files, `${field}.files`);
     if (!Array.isArray(v.readings) || v.readings.length > MAX_RETARGET_LINES) throw new Error(`${field}.readings: at most ${MAX_RETARGET_LINES} lines`);
     for (const [i, r] of v.readings.entries()) {
@@ -310,7 +222,7 @@ export function parseAppliedContext(value: unknown): void {
     if (typeof af.path !== 'string' || !af.path || !hex(af.beforeSha256) || !hex(af.afterSha256)) throw new Error(`${field}.animationsFrom: {path, beforeSha256, afterSha256 (SHA-256 hex)}`);
     if (!Array.isArray(v.ops) || v.ops.length < 1 || v.ops.length > MAX_ANIMATION_OPS) throw new Error(`${field}.ops: 1–${MAX_ANIMATION_OPS} animation ops`);
     for (const [i, op] of v.ops.entries()) parseAnimationSourceOp(op, `${field}.ops[${i}]`);
-    if (!Array.isArray(v.args) || v.args.length > 16 || !v.args.every(a => typeof a === 'string')) throw new Error(`${field}.args: at most 16 strings`);
+    if (!stringList(v.args, 16)) throw new Error(`${field}.args: at most 16 strings`);
     tool(v.producer, `${field}.producer`); tool(v.compiler, `${field}.compiler`); lineOrNull(v.line, `${field}.line`);
     parseCheck(v.check, `${field}.check`);
     parseFilesDiff(v.files, `${field}.files`);
@@ -360,7 +272,7 @@ export function appliedSummary(value: unknown): string | null {
  */
 export function appliedCheckRefusal(value: unknown): string | null {
   if (isObject(value) && [APPLIED_REGIONS_SCHEMA, APPLIED_DELTA_SCHEMA].includes(String(value.schema)) && Object.hasOwn(value, 'check')) {
-    if (!isObject(value.check) || value.check.pass !== true || value.check.exitCode !== 0) return 'EDIT_SUBMIT_UNCHECKED: applied mesh has no successful producer check';
+    if (!isObject(value.check) || !Object.hasOwn(value.check, 'pass') || !Object.hasOwn(value.check, 'exitCode') || value.check.pass !== true || value.check.exitCode !== 0) return 'EDIT_SUBMIT_UNCHECKED: applied mesh has no successful producer check';
   }
   if (!isObject(value) || (value.schema !== APPLIED_PATCH_SCHEMA && value.schema !== APPLIED_ANIMATION_SCHEMA) || !isObject(value.check) || value.check.pass !== false) return null;
   const check = value.check as unknown as CheckSummary;

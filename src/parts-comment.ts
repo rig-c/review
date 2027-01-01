@@ -1,7 +1,12 @@
 /** Closed parts evidence. No synthetic model, frame, slot or package identity. */
-import { parsePartsComparison, type PartsComparison } from './parts-comparison.ts';
+import type { PartsComparison } from './parts-comparison.ts';
+import {
+  dense, exact, fail, hash, obj, parseBindings, parseCrop, parseRegion, parseView, safeBounds, token,
+} from './parts-comment-fields.ts';
 import type { MarkRegion } from './stage-comment.ts';
 import type { JobCommentPartsAnchor, JobComment } from './job-contract.ts';
+
+export { hash };
 
 const PARTS_COMMENT_SCHEMA = 'rig-review-parts-comment/1' as const;
 const PARTS_ISSUE_SCHEMA = 'rig-review-parts-comment/2' as const;
@@ -49,116 +54,6 @@ export interface PartsIssue {
   nativeCrop: PartsCrop | null;
 }
 
-const fail = (code: string, why: string): never => {
-  throw new Error(code + ': ' + why);
-};
-
-const obj = (v: unknown): Record<string, any> =>
-  v !== null && typeof v === 'object' && !Array.isArray(v)
-    ? (v as Record<string, any>)
-    : fail('PARTS_COMMENT_INVALID', 'object required');
-
-const exact = (v: Record<string, any>, keys: string[]) => {
-  if (Object.keys(v).length !== keys.length || keys.some(k => !Object.hasOwn(v, k))) {
-    fail('PARTS_COMMENT_INVALID', 'unknown or missing fields');
-  }
-};
-
-const finite = (v: unknown): v is number =>
-  typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER;
-
-export const hash = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
-
-const token = (v: unknown): v is string =>
-  typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(v);
-
-function parseRegion(raw: unknown, integer = false): void {
-  const r = obj(raw);
-  exact(r, ['x', 'y', 'width', 'height']);
-  if (!Object.values(r).every(finite)) {
-    fail('PARTS_COMMENT_INVALID', 'finite region required');
-  }
-  if (integer && !Object.values(r).every(Number.isSafeInteger)) {
-    fail('PARTS_COMMENT_FRACTIONAL', 'image coordinates must be integer pixels');
-  }
-  if (r.width <= 0 || r.height <= 0) {
-    fail('PARTS_COMMENT_EMPTY', 'positive region required');
-  }
-}
-
-function parseView(raw: unknown, withMode: boolean): Record<string, any> {
-  const view = obj(raw);
-  exact(view, [
-    ...(withMode ? ['mode'] : []),
-    'camera',
-    'cameraSync',
-    'referenceCamera',
-    'background',
-    'alpha',
-    'footprints',
-    'mesh',
-    ...(Object.hasOwn(view, 'comparison') ? ['comparison'] : []),
-    ...(withMode && Object.hasOwn(view, 'visibleLayers') ? ['visibleLayers'] : []),
-  ]);
-  if (withMode && view.mode !== 'item' && view.mode !== 'assembled') {
-    fail('PARTS_COMMENT_INVALID', 'view mode');
-  }
-  if (Object.hasOwn(view, 'visibleLayers')) {
-    if (!withMode || view.mode !== 'assembled' || !Array.isArray(view.visibleLayers) || view.visibleLayers.length > 1000) {
-      fail('PARTS_COMMENT_INVALID', 'assembled visible layers required');
-    }
-    const seen = new Set<string>();
-    for (const rawLayer of view.visibleLayers) {
-      const layer = obj(rawLayer);
-      exact(layer, ['name', 'imageHash']);
-      if (!token(layer.name) || !hash(layer.imageHash) || seen.has(layer.name)) fail('PARTS_COMMENT_INVALID', 'visible layer binding');
-      seen.add(layer.name);
-    }
-  }
-  if (Object.hasOwn(view, 'comparison')) {
-    parsePartsComparison(view.comparison);
-  }
-  if (
-    !['green', 'magenta', 'black', 'white', 'checker'].includes(view.background) ||
-    ![view.alpha, view.footprints, view.mesh, view.cameraSync].every(n => typeof n === 'boolean')
-  ) {
-    fail('PARTS_COMMENT_INVALID', 'view state');
-  }
-  for (const rawCamera of [view.camera, ...(view.referenceCamera === null ? [] : [view.referenceCamera])]) {
-    const c = obj(rawCamera);
-    exact(c, ['zoom', 'center', 'viewport']);
-    exact(obj(c.center), ['x', 'y']);
-    exact(obj(c.viewport), ['width', 'height']);
-    if (
-      !finite(c.zoom) ||
-      c.zoom <= 0 ||
-      c.zoom > 16 ||
-      !Object.values(c.center).every(finite) ||
-      !Object.values(c.viewport).every(n => finite(n) && n > 0 && n <= 65536)
-    ) {
-      fail('PARTS_CAMERA_RANGE', 'native scale or camera extent');
-    }
-  }
-  return view;
-}
-
-function parseCrop(crop: unknown, inline: boolean, requireInline = true): void {
-  const p = obj(crop);
-  const hasPng = inline && Object.hasOwn(p, 'png');
-  if (inline && requireInline && !hasPng) {
-    fail('PARTS_COMMENT_INVALID', 'unknown or missing fields');
-  }
-  exact(p, ['path', 'sha256', 'width', 'height', ...(hasPng ? ['png'] : [])]);
-  if (
-    !hash(p.sha256) ||
-    p.path !== `comment-crops/${p.sha256}.png` ||
-    ![p.width, p.height].every(n => Number.isSafeInteger(n) && n > 0 && n <= 16384) ||
-    (hasPng && (typeof p.png !== 'string' || p.png.length > 200000 || p.width > 1024 || p.height > 1024))
-  ) {
-    fail('PARTS_COMMENT_CROP_INVALID', 'bounded content-addressed crop');
-  }
-}
-
 export function parsePartsComment(raw: unknown, prepared = true): PartsComment {
   const v = obj(raw);
   exact(v, ['schema', 'id', 'summary', 'part', 'imageHash', 'sourceHash', 'imageRegion', 'rigRegion', 'view', 'crop', 'nativeCrop']);
@@ -185,7 +80,7 @@ export function parsePartsComment(raw: unknown, prepared = true): PartsComment {
   if (v.nativeCrop !== null || prepared) {
     parseCrop(v.nativeCrop, false);
   }
-  return v as PartsComment;
+  return v as unknown as PartsComment;
 }
 
 export function parsePartsIssue(raw: unknown, prepared = true, allowLegacy = false, requireInlinePng = true): PartsIssue {
@@ -219,15 +114,7 @@ export function parsePartsIssue(raw: unknown, prepared = true, allowLegacy = fal
   ) {
     fail('PARTS_COMMENT_INVALID', 'schema, text or source binding');
   }
-  const seen = new Set<string>();
-  for (const entry of v.parts) {
-    const p = obj(entry);
-    exact(p, ['name', 'imageHash']);
-    if (!token(p.name) || seen.has(p.name) || !hash(p.imageHash)) {
-      fail('PARTS_COMMENT_INVALID', 'part binding');
-    }
-    seen.add(p.name);
-  }
+  parseBindings(v.parts, 'part binding');
   const view = parseView(v.view, true);
   if (view.mode === 'item') {
     if (v.parts.length !== 1 || v.imageRegion === null) {
@@ -248,11 +135,12 @@ export function parsePartsIssue(raw: unknown, prepared = true, allowLegacy = fal
     }
   }
   parseCrop(v.crop, true, requireInlinePng);
-  return v as PartsIssue;
+  return v as unknown as PartsIssue;
 }
 
 /** Drag edges snap outward to whole native pixels. OOB is refused by the binding check, never clipped. */
 export function snapImageRegion(r: MarkRegion): MarkRegion {
+  if (!safeBounds(r.x, r.y, r.width, r.height)) fail('PARTS_COMMENT_INVALID', 'finite region required');
   if (r.width <= 0 || r.height <= 0) {
     return { x: Math.floor(r.x), y: Math.floor(r.y), width: 0, height: 0 };
   }
@@ -300,17 +188,20 @@ export function assertPartsIssueBinding(
   }
   for (const layer of c.view.visibleLayers ?? []) {
     const item = items.get(layer.name);
-    if (!item) fail('PARTS_COMMENT_PART_MISMATCH', 'visible layer belongs to another part');
-    if (item!.imageHash !== layer.imageHash) fail('PARTS_COMMENT_STALE_SOURCE', 'visible layer image hash differs');
+    if (!item || item.name !== layer.name) fail('PARTS_COMMENT_PART_MISMATCH', 'visible layer belongs to another part');
+    if (item.imageHash !== layer.imageHash) fail('PARTS_COMMENT_STALE_SOURCE', 'visible layer image hash differs');
   }
   const matchedItems: { name: string; x: number; y: number; w: number; h: number; imageHash: string }[] = [];
   for (const p of c.parts) {
     const item = items.get(p.name);
-    if (!item) {
+    if (!item || item.name !== p.name) {
       return fail('PARTS_COMMENT_PART_MISMATCH', 'comment belongs to another part');
     }
     if (p.imageHash !== item.imageHash) {
       return fail('PARTS_COMMENT_STALE_SOURCE', 'original image or package source hash differs');
+    }
+    if (!safeBounds(item.x, item.y, item.w, item.h) || item.w <= 0 || item.h <= 0) {
+      fail('PARTS_COMMENT_OUT_OF_BOUNDS', 'invalid part placement');
     }
     matchedItems.push(item);
   }
@@ -346,11 +237,11 @@ export function assertPartsIssueBinding(
 
 /** The pointed issues of an act@6 Parts verdict: its comments with Parts anchors, in stored order. */
 export function commentPartsIssues(comments: readonly JobComment[]): PartsIssue[] {
-  return comments.flatMap(comment => comment.anchor && 'schema' in comment.anchor ?
+  return dense(comments).flatMap(comment => comment.anchor && Object.hasOwn(comment.anchor, 'schema') ?
     [{...structuredClone(comment.anchor), summary: comment.text} as PartsIssue] : []);
 }
 
 /** Pointed Parts issues keep their source-bound anchor; the summary becomes the comment text. */
 export function partsIssueComments(issues: readonly PartsIssue[]): {text: string; anchor: JobCommentPartsAnchor}[] {
-  return issues.map(({summary, ...anchor}) => ({text: summary, anchor: structuredClone(anchor)}));
+  return dense(issues).map(({summary, ...anchor}) => ({text: summary, anchor: structuredClone(anchor)}));
 }

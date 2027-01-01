@@ -1,10 +1,11 @@
-import { lstatSync, readdirSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 import { boundBytes, checkedPath, digest, jsonObject, literalPath, object, partsDraftEditable, readProject, readRegular, type SetRef } from './interview-project.ts';
 import { configNamedReferences, DIRECTORY_INPUT_RECEIPT, plateReceiptSpec, receiptSpec } from './handoff.ts';
 import { DIRECTION_MAX_BYTES, readDirectionInspection } from './direction-inspection.ts';
 import { outputDirectory } from './interview-picks.ts';
-import { packagePath, type ReviewPackage } from './manifest.ts';
+import type { ReviewPackage } from './manifest.ts';
+import { assertDirectoryInventory, assertPackageCoverage, registerFiles } from './joined-project-inventory.ts';
 import { assertReviewUnchanged, withReviewAssertion } from './reference.ts';
 
 export type ProjectDesignation={root:string}&(
@@ -69,6 +70,11 @@ export interface JoinedInterview {
 export function joinProject(p:null,designation:ProjectDesignation,options?:{starts?:readonly string[]}):JoinedInterview;
 export function joinProject(p:ReviewPackage,designation:ProjectDesignation,options?:{starts?:readonly string[]}):JoinedSource;
 export function joinProject(p:ReviewPackage|null,designation:ProjectDesignation,options:{starts?:readonly string[]}={}):JoinedSource|JoinedInterview {
+  if (!Object.hasOwn(designation, 'root') ||
+      ['version', 'postVersion', 'draftId', 'partsVerdictDir'].some(key => key in designation && !Object.hasOwn(designation, key)) ||
+      (designation.draftId !== undefined && (designation.version !== undefined || designation.postVersion !== undefined)) ||
+      (designation.version !== undefined && designation.partsVerdictDir !== undefined))
+    throw new Error(interviewMismatch + ': expected one explicit project designation');
   if(designation.version===undefined&&designation.draftId===undefined){
     const fail=():never=>{throw new Error(interviewMismatch+': expected an interview-stage project without a draft or recorded package');};
     if(p!==null||designation.postVersion!==undefined||designation.partsVerdictDir!==undefined)return fail();
@@ -100,6 +106,9 @@ export function joinProject(p:ReviewPackage|null,designation:ProjectDesignation,
       sourceHash:digest(JSON.stringify({project:{path:'project.json',sha256:hash},files:[...files].sort(([a],[b])=>a.localeCompare(b))}))};
   }
   if(!p)throw new Error(interviewMismatch+': expected the explicitly designated recorded package');
+  const rig = p.reviewedSource.rig;
+  if (!rig || !Object.hasOwn(rig, 'path') || !Object.hasOwn(rig, 'sha256') || rig.path !== p.manifest.model)
+    throw new Error(interviewMismatch + ': expected the inspected model path and digest');
   if(designation.draftId!==undefined)return joinDraft(p,designation,options);
   const opened = readProject(designation.root);
   const {root, hash, project} = opened;
@@ -117,36 +126,13 @@ export function joinProject(p:ReviewPackage|null,designation:ProjectDesignation,
     if (p.buildRoot !== out || p.handoff?.parts !== out || p.handoff.rig !== join(out, 'rig') ||
         p.handoff.config !== checkedPath(root, path + '/config.json') || !p.manifest.model) return fail();
     const pkg = checkedPath(root, path, true);
-    for (const entry of record.files.map(object)) {
-      const {path, sha256} = entry;
-      packagePath(path, 'recorded package file');
-      if (!literalPath(path) || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256) || files.has(path)) return fail();
-      files.set(path, sha256);
-    }
-    const covered = (absolute: string, sha256?: string) => {
-      const expected = files.get(relative(pkg, absolute).split(sep).join('/'));
-      return expected !== undefined && (sha256 === undefined || sha256 === expected);
-    };
-    if (!p.reviewedSource.rig || ![...p.files].every(file => covered(join(p.root, file))) ||
-        !p.handoff.record.files.every(file => covered(join(p.root, file.path), file.sha256)) ||
-        !covered(join(p.root, p.manifest.model), p.reviewedSource.rig.sha256) ||
-        !files.has('out/parts.json') || ![...files.keys()].some(file => file.startsWith('out/parts/'))) return fail();
+    registerFiles(files, record.files);
+    assertPackageCoverage(pkg, p.root, files, p.files, rig, p.handoff.record.config, p.handoff.record.files);
   } catch {return fail();}
 
   const assertInventory = () => {
     const pkg = checkedPath(root, path, true);
-    const remaining = new Set(files.keys());
-    const visit = (prefix: string) => {
-      const directory = prefix ? checkedPath(pkg, prefix.slice(0,-1), true) : pkg;
-      for (const entry of readdirSync(directory, {withFileTypes:true})) {
-        const name = prefix + entry.name;
-        if (!literalPath(name)) return fail();
-        if (entry.isDirectory()) visit(name + '/');
-        else if (!entry.isFile() || !remaining.delete(name)) return fail();
-      }
-    };
-    visit('');
-    if (remaining.size) return fail();
+    assertDirectoryInventory(pkg, '', files.keys());
     for (const [path, sha256] of files) boundBytes(pkg, {path, sha256});
   };
   try {assertInventory();} catch {return fail();}
@@ -234,23 +220,11 @@ function joinDraft(p:ReviewPackage,designation:Extract<ProjectDesignation,{draft
      !Array.isArray(parts.files)||!Array.isArray(record.files)||
      (record.config_inputs!==undefined&&!Array.isArray(record.config_inputs)))return fail();
   const files=new Map<string,string>();
-  const inventory=(refs:unknown[],prefix:string)=>{
-    const paths:string[]=[];
-    for(const ref of refs){
-      const {path,sha256}=object(ref);
-      if(!literalPath(path)||!path.startsWith(prefix+'/')||typeof sha256!=='string'||!/^[a-f0-9]{64}$/.test(sha256))return fail();
-      packagePath(path);
-      if(paths.includes(path)||(files.has(path)&&files.get(path)!==sha256))return fail();
-      paths.push(path);
-      files.set(path,sha256);
-    }
-    return paths;
-  };
   let draft:DraftSource;
   let assertInventory:()=>void;
   const searchStarts=options.starts??[...(p.cwd?[p.cwd]:[]),process.cwd()];
   try{
-    inventory([record.config,...(record.config_inputs??[])],path);
+    registerFiles(files,[record.config,...(record.config_inputs??[])],path);
     const config=object(record.config),doc=jsonObject(boundBytes(root,config as unknown as SetRef));
     const configDir=posix.dirname(config.path as string);
     const {partsRoot,references}=configNamedReferences(doc,[join(root,configDir),root,p.root,...searchStarts]);
@@ -274,7 +248,7 @@ function joinDraft(p:ReviewPackage,designation:Extract<ProjectDesignation,{draft
         return fail();
       }
     }
-    const input=inventory(parts.files,parts.path);
+    const input=registerFiles(files,parts.files,parts.path);
     if(!input.includes(parts.path+'/parts.json')||!input.some(file=>file.startsWith(parts.path+'/parts/')))return fail();
     const manifest=jsonObject(boundBytes(root,{path:parts.path+'/parts.json',sha256:files.get(parts.path+'/parts.json')!}));
     if(!Array.isArray(manifest.parts)||manifest.parts.some(part=>{
@@ -286,7 +260,7 @@ function joinDraft(p:ReviewPackage,designation:Extract<ProjectDesignation,{draft
       if(!literalPath(painting.path)||!input.includes(parts.path+'/'+painting.path)||
          files.get(parts.path+'/'+painting.path)!==painting.sha256)return fail();
     }
-    const output=inventory(record.files,path);
+    const output=registerFiles(files,record.files,path);
     const rigs=output.filter(file=>file.endsWith('/rig.json'));
     if(rigs.length!==1)return fail();
     const rig=rigs[0]!,dir=rig.slice(0,-'/rig.json'.length);
@@ -296,22 +270,9 @@ function joinDraft(p:ReviewPackage,designation:Extract<ProjectDesignation,{draft
     if(!output.includes(meshReport)||!output.includes(dir+'/motion.json')||
        !model.startsWith(checkRoot+'/check/')||!output.includes(model)||files.get(model)!==p.reviewedSource.rig.sha256||
        ![...p.files].every(file=>output.includes(relative(root,join(p.root,file)).split(sep).join('/'))))return fail();
-    const directoryInventory=(prefix:string,expected:string[])=>{
-      const remaining=new Set(expected);
-      const visit=(prefix:string)=>{
-        for(const entry of readdirSync(checkedPath(root,prefix,true),{withFileTypes:true})){
-          const file=prefix+'/'+entry.name;
-          if(!literalPath(file))return fail();
-          if(entry.isDirectory())visit(file);
-          else if(!entry.isFile()||!remaining.delete(file))return fail();
-        }
-      };
-      visit(prefix);
-      if(remaining.size)return fail();
-    };
     assertInventory=()=>{
-      directoryInventory(parts.path+'/parts',input.filter(file=>file.startsWith(parts.path+'/parts/')));
-      directoryInventory(checkRoot,output);
+      assertDirectoryInventory(root,parts.path+'/parts',input.filter(file=>file.startsWith(parts.path+'/parts/')));
+      assertDirectoryInventory(root,checkRoot,output);
     };
     assertInventory();
     draft={record:record as unknown as DraftRecord,editable:partsDraftEditable(project),
