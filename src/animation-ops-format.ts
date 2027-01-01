@@ -1,68 +1,13 @@
-import { cleanMotionNumber } from './animation-ops-curves.ts';
+import { cleanMotionNumber, isMotionArray } from './animation-ops-curves.ts';
 import { scanNode, type ParsedObjectSpan } from './animation-ops-spans.ts';
+
+import { assertMotionNumbers, detectKeyObjectStyle, formatNumberArray, formatNumberWithRawStyle } from './animation-ops-format-literals.ts';
+export { detectKeyObjectStyle, formatKeyObjectLiteral, formatNumberWithRawStyle } from './animation-ops-format-literals.ts';
 
 export interface SpanReplacement {
   start: number;
   end: number;
   replacement: string;
-}
-
-interface KeyObjectStyle {
-  braceLead: string;
-  braceTrail: string;
-  colonSep: string;
-  memberSep: string;
-  arraySep: string;
-}
-
-export function detectKeyObjectStyle(text: string, keyObj: ParsedObjectSpan): KeyObjectStyle {
-  const m0 = keyObj.members[0];
-  const m1 = keyObj.members[1];
-  const mLast = keyObj.members[keyObj.members.length - 1];
-  const braceLead = m0 ? text.slice(keyObj.start + 1, m0.keyStart) : '';
-  const braceTrail = mLast ? text.slice(mLast.valueEnd, keyObj.end - 1) : '';
-  const colonSep = m0 ? text.slice(m0.keyEnd, m0.valueStart) : ': ';
-  const memberSep = m0 && m1 ? text.slice(m0.valueEnd, m1.keyStart) : colonSep.includes(' ') ? ', ' : ',';
-
-  let arraySep = colonSep.includes(' ') ? ', ' : ',';
-  for (const m of keyObj.members) {
-    const valNode = scanNode(text, m.valueStart);
-    if (valNode.kind === 'array' && valNode.elements.length >= 2) {
-      arraySep = text.slice(valNode.elements[0]!.end, valNode.elements[1]!.start);
-      break;
-    }
-  }
-  return { braceLead, braceTrail, colonSep, memberSep, arraySep };
-}
-
-function formatNumberArray(values: readonly number[], sep: string): string {
-  return `[${values.map((v) => String(cleanMotionNumber(v))).join(sep)}]`;
-}
-
-export function formatKeyObjectLiteral(
-  style: KeyObjectStyle,
-  key: {
-    t: number;
-    v: readonly number[];
-    ease?: string;
-    curve?: readonly number[] | 'stepped';
-  },
-): string {
-  const parts: string[] = [
-    `"t"${style.colonSep}${String(cleanMotionNumber(key.t))}`,
-    `"v"${style.colonSep}${formatNumberArray(key.v, style.arraySep)}`,
-  ];
-  if (key.ease !== undefined) {
-    parts.push(`"ease"${style.colonSep}${JSON.stringify(key.ease)}`);
-  }
-  if (key.curve !== undefined) {
-    const curveStr =
-      key.curve === 'stepped'
-        ? '"stepped"'
-        : formatNumberArray(key.curve, style.arraySep);
-    parts.push(`"curve"${style.colonSep}${curveStr}`);
-  }
-  return `{${style.braceLead}${parts.join(style.memberSep)}${style.braceTrail}}`;
 }
 
 function removeObjectMemberEdit(
@@ -95,8 +40,8 @@ export function buildKeyEasingEdits(
   const easeIdx = keyObj.members.findIndex((m) => m.key === 'ease');
   const curveIdx = keyObj.members.findIndex((m) => m.key === 'curve');
 
-  const wantCurve = nextState.curve !== undefined ? nextState.curve : null;
-  const wantEase = nextState.ease !== undefined ? nextState.ease : null;
+  const wantCurve = Object.hasOwn(nextState, 'curve') ? nextState.curve ?? null : null;
+  const wantEase = Object.hasOwn(nextState, 'ease') ? nextState.ease ?? null : null;
 
   // Case 1: clear both ease and curve
   if (wantCurve === null && wantEase === null) {
@@ -126,14 +71,14 @@ export function buildKeyEasingEdits(
     if (baseCurveRawValue !== undefined && Array.isArray(wantCurve)) {
       try {
         const node = scanNode(baseCurveRawValue, 0);
-        if (node.kind === 'array' && node.elements.length === wantCurve.length) {
+        if (node.kind === 'array' && node.elements.length === wantCurve.length && isMotionArray(JSON.parse(baseCurveRawValue))) {
           baseCurveElems = node.elements.map((e) => baseCurveRawValue.slice(e.start, e.end));
           if (baseCurveElems.every((raw, i) => Number(raw) === cleanMotionNumber(wantCurve[i]!))) {
             formattedCurve = baseCurveRawValue;
           }
         }
       } catch {
-        // ignore
+        // Malformed base data cannot supply literal spelling.
       }
     }
 
@@ -142,16 +87,7 @@ export function buildKeyEasingEdits(
       if (Array.isArray(wantCurve)) {
         const existingNode = scanNode(text, curveMember.valueStart);
         if (existingNode.kind === 'array' && existingNode.elements.length === wantCurve.length) {
-          const elemEdits: SpanReplacement[] = [];
-          for (let i = 0; i < wantCurve.length; i++) {
-            const elem = existingNode.elements[i]!;
-            const rawElem = text.slice(elem.start, elem.end);
-            const nextStr = formatNumberWithRawStyle(wantCurve[i]!, rawElem, baseCurveElems?.[i]);
-            if (rawElem !== nextStr) {
-              elemEdits.push({ start: elem.start, end: elem.end, replacement: nextStr });
-            }
-          }
-          return elemEdits;
+          return buildCurveElementsReplacement(text, keyObj, wantCurve, baseCurveElems);
         }
       }
       if (text.slice(curveMember.valueStart, curveMember.valueEnd) === formattedCurve) {
@@ -242,25 +178,6 @@ export function buildKeyEasingEdits(
   return edits;
 }
 
-export function formatNumberWithRawStyle(
-  nextNum: number,
-  rawElem: string,
-  baseRawElem?: string,
-): string {
-  // An unchanged number keeps its literal whatever its precision; only a number
-  // this edit computed is cleaned.
-  if (Number(rawElem) === nextNum) return rawElem;
-  const cleaned = cleanMotionNumber(nextNum);
-  if (baseRawElem !== undefined && cleanMotionNumber(Number(baseRawElem)) === cleaned) {
-    return baseRawElem;
-  }
-  if (cleanMotionNumber(Number(rawElem)) === cleaned) return rawElem;
-  if (Number.isInteger(cleaned) && /^-?\d+\.0$/.test(rawElem)) {
-    return cleaned.toFixed(1);
-  }
-  return String(cleaned);
-}
-
 export function buildCurveElementsReplacement(
   text: string,
   keyObj: ParsedObjectSpan,
@@ -280,6 +197,7 @@ export function buildCurveElementsReplacement(
       },
     ];
   }
+  assertMotionNumbers(nextCurve);
   const edits: SpanReplacement[] = [];
   for (let i = 0; i < nextCurve.length; i++) {
     const elem = curveNode.elements[i]!;
@@ -287,7 +205,7 @@ export function buildCurveElementsReplacement(
     const nextStr = formatNumberWithRawStyle(
       nextCurve[i]!,
       rawElem,
-      baseCurveRawElems?.[i],
+      baseCurveRawElems && Object.hasOwn(baseCurveRawElems, i) ? baseCurveRawElems[i] : undefined,
     );
     if (rawElem !== nextStr) {
       edits.push({ start: elem.start, end: elem.end, replacement: nextStr });
@@ -302,6 +220,13 @@ export function applySpanReplacements(
 ): { text: string; changedSpans: { start: number; end: number }[] } {
   if (replacements.length === 0) {
     return { text, changedSpans: [] };
+  }
+  for (let i = 0; i < replacements.length; i++) {
+    if (!Object.hasOwn(replacements, i)) throw new RangeError(`Missing span at index ${i}`);
+    const { start, end } = replacements[i]!;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || end > text.length) {
+      throw new RangeError(`Invalid span [${start}, ${end}) for text of length ${text.length}`);
+    }
   }
   const sorted = [...replacements].sort((a, b) => a.start - b.start || a.end - b.end);
   for (let i = 1; i < sorted.length; i++) {

@@ -265,6 +265,8 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
    HTMLTextAreaElement:FakeHTMLElement,
    HTMLElement:FakeHTMLElement,
    RigPlayer:TrackedRigPlayer,
+   ...await import('../web/stage-draft-binding.ts'),
+   ...await import('../web/stage-draft-controls.ts'),
    loadModel:wrappedLoadModel,
    loadModelDocument,
    PartExplorer,

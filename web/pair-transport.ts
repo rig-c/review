@@ -1,33 +1,15 @@
-import type {RigPlayer} from '@rig-c/play';
-import type {CompareResponse} from '../src/compare.ts';
-import {clockForAnimation,lastFrame,timeAtFrame} from '../src/frame-clock.ts';
-import {commonDomain,compareSeekStep,feedbackTrace,inspectionFrame,requireCommonTime,type InspectionPlayer,type CompareDomain,type CompareTrace,type ReferenceSample} from '../src/compare-playhead.ts';
+import {bindPairSeekControls,type PairTransportHost,type PairSide as Side} from './pair-transport-controls.ts';
+import {bindReferenceMedia,pairFrameIndex} from './pair-transport-reference.ts';
+import {clockForAnimation} from '../src/frame-clock.ts';
+import {commonDomain,feedbackTrace,inspectionFrame,requireCommonTime,type CompareDomain,type CompareTrace,type ReferenceSample} from '../src/compare-playhead.ts';
 import {pairEligibility,type InputState,type PairDomain} from '../src/comparison-eligibility.ts';
 import {ComparePresentation,type PresentationState} from '../src/compare-presentation.ts';
-import {nextReferenceInterval,ReferenceSelectionUnavailable,inspectionReferenceFrame,lastSupportedReferenceFrame,producerFrameAssociations,referenceFrameAtTime,referenceSeekPosition,type ReferenceFrameIndex,type VideoInfo,type VideoFrame} from '../src/reference-frames.ts';
+import {nextReferenceInterval,ReferenceSelectionUnavailable,inspectionReferenceFrame,lastSupportedReferenceFrame,referenceFrameAtTime,referenceSeekPosition,type ReferenceFrameIndex,type VideoInfo,type VideoFrame} from '../src/reference-frames.ts';
 import {requestDecodedReferenceTime} from './playback-clock.ts';
 import {RendererBadge} from './renderer-status.ts';
 import {formatSeconds} from './format-seconds.ts';
-import type {InstanceAccess} from './instance-access.ts';
-
-export type PairSide='a'|'b';
-type Side=PairSide;
-type SeekMode='present'|'settle'|'seek';
+export type {PairSide} from './pair-transport-controls.ts';
 type PairInputs={a:InputState;b:InputState;reference:InputState;domain:PairDomain};
-type PairTransportHost={
- data:CompareResponse;access:InstanceAccess;video:HTMLVideoElement;signal:AbortSignal;active?:()=>boolean;visible?:()=>boolean;url?:URL;
- el:<T extends HTMLElement=HTMLElement>(id:string)=>T;
- input:(id:string)=>HTMLInputElement;select:(id:string)=>HTMLSelectElement;button:(id:string)=>HTMLButtonElement;
- api:<T>(path:string)=>Promise<T>;
- text:(id:string,value:string)=>void;message:(value:string,error?:boolean)=>void;
- beginInspectionStatus?:()=>((value:string)=>void);
- players:Partial<Record<Side,RigPlayer>>;
- player:(side:Side,mode:SeekMode)=>InspectionPlayer;
- seekMode:(time:number,continuing:boolean)=>Exclude<SeekMode,'present'>;
- repeat:()=>boolean;presented:()=>void;redraw:(fresh:boolean)=>void;
- labels:(trace:CompareTrace|null)=>void;clear:()=>void;
-};
-
 /** The ordered pair is driven by decoded Reference time, with the single screen owning cameras and tools. */
 export function bindPairTransport(host:PairTransportHost) {
  const {data,access,video,el,input,select,button,api,text,message,players}=host;
@@ -37,11 +19,11 @@ export function bindPairTransport(host:PairTransportHost) {
  let ready=false,seeking=false,disposed=false,idleHeld=true,loopRestarting=false,suspendedPreview=false;
  const active=()=>!disposed&&(host.active?.()??true);
  let resumeAt:number|null=null;
- let seekAbort:AbortController|null=null,videoCallback:number|null=null,fallbackCallback:number|null=null,latestSeek=0;
+ let seekAbort:AbortController|null=null,latestSeek=0,latestPlay=0;
  let referenceFrames:VideoInfo|null=null,requestedProducer:{side:Side;frame:number;time:number}|null=null,endStopReason:string|null=null;
  let frameIndexReady:Promise<void>|undefined;
  const presentation=new ComparePresentation(),rendererBadges={a:new RendererBadge(),b:new RendererBadge()};
- const associations:Record<Side,Map<number,number|null>>={a:new Map(),b:new Map()};
+ let associations:Record<Side,Map<number,number|null>>={a:new Map(),b:new Map()};
  let pairInputs:PairInputs={a:{state:'pending'},b:{state:'pending'},reference:{state:'pending'},domain:null};
  const traceRows:CompareTrace[]=[];
 function currentFrame(side: Side): number | null {
@@ -54,22 +36,14 @@ function currentReviewFrame(side:Side):number|null {
  if(!referenceFrames||!trace)return null;
  const frame=referenceFrameAtTime(referenceFrames,trace.reference);return frame?associations[side].get(frame.index)??null:null;
 }
-function frameControls():void {
- const exact=!!referenceFrames&&typeof video.requestVideoFrameCallback==='function';
- for(const side of ['a','b'] as const){const option=select('frame-basis').querySelector<HTMLOptionElement>(`option[value="${side}"]`);if(option)option.disabled=!associations[side].size;}
- const side=select('frame-basis').value as Side,clock=data[side]?.report?.clock;
- input('frame-input').max=String(lastFrame(clock)??0);input('frame-input').disabled=!exact||!clock||!ready||seeking;button('frame-seek').disabled=!exact||!clock||!ready||seeking;
-}
+const frameControls=bindPairSeekControls(host,seekTo,()=>({ready,seeking,associations,referenceFrames}));
 
 function renderTrace(value: CompareTrace): void {
   trace = value; traceRows.push({ ...value }); if (traceRows.length > 12) traceRows.shift();
   host.labels(value);
-  text('time', `${value.reference.toFixed(4)} / ${domain!.end.toFixed(4)} s`);
-  if (document.activeElement !== input('scrub')) input('scrub').value = String(value.reference);
   if (document.activeElement !== input('time-input')) input('time-input').value = value.reference.toFixed(6);
   text('clock-source', value.source === 'video-frame' ? 'requestVideoFrameCallback · Actual mediaTime' : 'currentTime fallback');
-  text('trace', JSON.stringify({ seekStep: compareSeekStep, referenceClock: value.source, frames: { a: currentFrame('a'), b: currentFrame('b') }, reviewFrames:{a:currentReviewFrame('a'),b:currentReviewFrame('b')}, requestedProducer,endStopReason, decodedIndex:referenceFrames?referenceFrameAtTime(referenceFrames,value.reference)?.index??null:null, recent: traceRows }, null, 2));
-  frameControls();host.presented();
+  host.presented();
 }
 
 function invalidateTrace(reason: string): void {
@@ -118,20 +92,10 @@ function stopAtSupportedEnd():void {
  else{endStopReason='Playback stopped outside the shared clip domain. Exact reference selection is unavailable; choose a supported time to inspect again.';invalidateTrace(endStopReason);text('sync-warning',endStopReason);message(endStopReason);frameControls();}
 }
 
-function observeVideoFrames(): void {
- if(!active()||videoCallback!==null||fallbackCallback!==null)return;
-  if (typeof video.requestVideoFrameCallback === 'function') {
-    const next = () => { videoCallback = video.requestVideoFrameCallback((_now, metadata) => {
-      videoCallback=null;if(!active())return;
-      lastPresented = { time: metadata.mediaTime, source: 'video-frame' };
-      acceptReference(lastPresented,metadata.expectedDisplayTime,metadata.presentedFrames); if(active())next();
-    }); }; next();
-  } else {
-    // This is a media-clock sampler, not an elapsed-time animation loop. The
-    // only time sent to either player is the reference element's currentTime.
-    const next = () => {fallbackCallback=null;if(!active())return;acceptReference({ time: video.currentTime, source: 'current-time' });if(active())fallbackCallback=requestAnimationFrame(next);};next();
-  }
-}
+const {observeVideoFrames,stopObserving,load}=bindReferenceMedia(video,host.signal,active,(sample,metadata)=>{
+ if(metadata)lastPresented=sample;
+ acceptReference(sample,metadata?.expectedDisplayTime,metadata?.presentedFrames);
+});
 
 /** On supported browsers a seek waits for BOTH seeked and the decoded frame. */
 function seekReferenceFrame(target: number, signal: AbortSignal,selected:VideoFrame|null): Promise<ReferenceSample> {
@@ -169,17 +133,23 @@ function seekReferenceFrame(target: number, signal: AbortSignal,selected:VideoFr
 
 async function seekTo(target: number,producer:{side:Side;frame:number;time:number}|null=null,endReason:string|null=null,continuing=false,legacyBookmark?:AbortSignal): Promise<void> {
   if (!active() || !domain || !players.a || !players.b || !ready) return;
-  if(legacyBookmark){await frameIndexReady;if(legacyBookmark.aborted||!active())return;}
+  if(legacyBookmark){
+   const before=latestSeek;
+   await frameIndexReady;
+   if(legacyBookmark.aborted||before!==latestSeek||!active()||!ready)return;
+  }
   if(!continuing)idleHeld=true;
   let selected:VideoFrame|null=null;
   try { requireCommonTime(target, domain);if(!legacyBookmark&&referenceFrames&&typeof video.requestVideoFrameCallback==='function')selected=inspectionReferenceFrame(referenceFrames,target,domain); } catch (error) { message(describe(error), true); return; }
   resumeAt=null;
   const reportInspection=host.beginInspectionStatus?.()??message;
-  stop(); seekAbort?.abort(); seekAbort = new AbortController(); const signal = seekAbort.signal, generation = ++latestSeek; seeking = true; invalidateTrace('Synchronizing reference video and both rigs');
+  stop(); seekAbort?.abort(); seekAbort = new AbortController();
+  const signal=legacyBookmark?AbortSignal.any([seekAbort.signal,legacyBookmark]):seekAbort.signal;
+  const generation=++latestSeek;
+  seeking = true; invalidateTrace('Synchronizing reference video and both rigs');
   try {
     const sample=await seekReferenceFrame(target,signal,selected);
     if(!active()||signal.aborted||generation!==latestSeek)throw new DOMException('Reference seek superseded','AbortError');
-    if(legacyBookmark?.aborted)return;
     if(sample.time<domain.start||sample.time>domain.end)throw new ReferenceSelectionUnavailable('the presented reference timestamp is outside the shared clip domain; choose a supported time');
     const seekMode=host.seekMode(sample.time,continuing);
     const inspected=presentation.inspect(sample,inspectionPlayer('a',seekMode),inspectionPlayer('b',seekMode),domain,()=>performance.now());
@@ -194,17 +164,17 @@ async function seekTo(target: number,producer:{side:Side;frame:number;time:numbe
     if(endReason!==null)message(endReason);
     else reportInspection('Inspecting both rigs at the actual reference video time.');
   } catch (error) { if (!signal.aborted && generation === latestSeek){if(error instanceof ReferenceSelectionUnavailable){stop();invalidateTrace(describe(error));message(describe(error),true);}else failPair(error);} }
-  finally { if (generation === latestSeek) { seeking = false; frameControls(); } }
+  finally { if (generation === latestSeek && seeking) { seeking = false; if(active())frameControls(); } }
 }
 
 async function loadFrameIndex():Promise<void>{
  try{
   const value=await api<ReferenceFrameIndex>('/api/compare/reference-frames');
   if(disposed)return;
-  if(!value.available){text('frame-index-status',value.reason);return;}
-  if(value.sourceHash!==data.sourceHash||value.referenceSha256!==data.reference.sha256)throw new Error('Reference frame index identity differs');
-  referenceFrames=value.video;
-  for(const side of ['a','b'] as const){const clock=clockForAnimation(data[side].report?.clock,data[side].report?.animation,data.animation,true);associations[side]=producerFrameAssociations(clock,referenceFrames);}
+  const index=pairFrameIndex(value,data);
+  if(typeof index==='string'){text('frame-index-status',index);return;}
+  referenceFrames=index.video;
+  associations=index.associations;
   select('frame-basis').value=associations.b.size?'b':'a';
   text('frame-index-status',typeof video.requestVideoFrameCallback==='function'?'Exact selection: nearest real reference PTS; review frame = unique explicit sample association.':'Exact frame selection unavailable: requestVideoFrameCallback required; seconds playback remains available.');
  }catch(error){if(disposed)return;referenceFrames=null;text('frame-index-status',`Exact frame selection unavailable: ${describe(error)}`);}
@@ -213,27 +183,38 @@ async function loadFrameIndex():Promise<void>{
 function loadReference(): Promise<number> {
   const base=host.url??new URL(location.href);
   if (data.reference.url !== '/compare-reference') throw new Error('Reference must be the server-bound local compare video'); const url = new URL(access.route(data.reference.url), base); if (url.origin !== base.origin || url.pathname !== access.route('/compare-reference') || url.search || url.hash) throw new Error('Reference must be the server-bound local compare video');
-  observeVideoFrames();
-  return new Promise((resolve, reject) => {
-    const listeners=new AbortController();
-    const finish=(error?:Error)=>{clearTimeout(timer);listeners.abort();host.signal.removeEventListener('abort',aborted);if(error)reject(error);else{el('reference-empty').hidden=true;resolve(video.duration);}};
-    const aborted=()=>finish(new DOMException('Reference seek aborted','AbortError'));
-    const timer=setTimeout(()=>finish(new Error('Could not read reference video metadata / first frame.')),15000);
-    if(host.signal.aborted){aborted();return;}
-    host.signal.addEventListener('abort',aborted,{once:true});
-    video.addEventListener('loadeddata',()=>finish(!Number.isFinite(video.duration)||video.duration<0?new Error('Reference video duration must be finite.'):undefined),{signal:listeners.signal});
-    video.addEventListener('error',()=>finish(new Error('Reference video load failed')),{signal:listeners.signal});video.src=url.href;video.load();
+  return load(url.href).then(duration=>{
+   if(!disposed)el('reference-empty').hidden=true;
+   return duration;
   });
 }
 
 async function playComparison(signal?:AbortSignal):Promise<void> {
- if(!active())return;
+ if(!active()||signal?.aborted)return;
  if(!ready||seeking||!domain||domain.end<=0)throw new Error('Comparison playback is unavailable');
- if(resumeAt!==null){const at=resumeAt;resumeAt=null;await seekTo(at);if(!active())return;}
+ const attempt=++latestPlay;
+ if(resumeAt!==null){const at=resumeAt;resumeAt=null;await seekTo(at);if(!active()||signal?.aborted||attempt!==latestPlay)return;}
  observeVideoFrames();
- idleHeld=false;if(trace&&trace.reference>=domain.end){await seekTo(0,null,null,true);if(!active())return;if(!trace||signal?.aborted)throw new Error('CONTROL_REFERENCE_UNAVAILABLE');}
- const generation=latestSeek;requestedProducer=null;endStopReason=null;
- try{await video.play();if(!active()||signal?.aborted||generation!==latestSeek||idleHeld){if(idleHeld||!active())stop();return;}button('play').textContent='Ⅱ';button('play').setAttribute('aria-label','Pause comparison');}catch(error){if(!active()||generation!==latestSeek||idleHeld)return;stop();idleHeld=true;throw new Error(`Playback is paused: ${describe(error)}. Use Play to retry.`);}
+ idleHeld=false;
+ if(trace&&trace.reference>=domain.end){
+  await seekTo(0,null,null,true);
+  if(!active()||attempt!==latestPlay||idleHeld)return;
+  if(!trace||signal?.aborted)throw new Error('CONTROL_REFERENCE_UNAVAILABLE');
+ }
+ const generation=latestSeek;
+ requestedProducer=null;endStopReason=null;
+ const current=()=>active()&&attempt===latestPlay&&generation===latestSeek&&!idleHeld;
+ const cancel=()=>{if(current()){idleHeld=true;stop();}};
+ signal?.addEventListener('abort',cancel,{once:true});
+ try{
+  await video.play();
+  if(!current())return;
+  button('play').textContent='Ⅱ';button('play').setAttribute('aria-label','Pause comparison');
+ }catch(error){
+  if(!current())return;
+  cancel();
+  throw new Error(`Playback is paused: ${describe(error)}. Use Play to retry.`);
+ }finally{signal?.removeEventListener('abort',cancel);}
 }
 async function cancelPendingPlayback(restore=true):Promise<void> {
  const previous=presentation.snapshot().lastDrawn?.reference??trace?.reference??null;
@@ -270,25 +251,9 @@ async function restartIdle():Promise<void> {
   frameIndexReady=loadFrameIndex();
  }
  function reportError(error:unknown):void {if(active())message(describe(error),true);}
- select('frame-basis').onchange=frameControls;
- button('frame-seek').onclick=()=>{
-  const side=select('frame-basis').value as Side,raw=input('frame-input').value.trim(),frame=Number(raw);
-  if(side!=='a'&&side!=='b')return;
-  const clock=clockForAnimation(data[side].report?.clock,data[side].report?.animation,players[side]?.current??'',true),time=timeAtFrame(clock,frame);
-  if(!raw||time===null){message('Choose an integer frame inside the explicit producer clock.',true);return;}
-  void seekTo(time,{side,frame,time});
- };
  button('play').onclick=()=>{
   if(!video.paused||loopRestarting||seeking&&!idleHeld)void hold(true).catch(reportError);
   else void playComparison().catch(reportError);
- };
- input('scrub').step='0.0001';
- input('scrub').oninput=()=>{void seekTo(Number(input('scrub').value));};
- input('time-input').onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();button('seek').click();}};
- button('seek').onclick=()=>{
-  const value=input('time-input').value.trim();
-  if(!value){message('Enter a time in seconds.',true);return;}
-  void seekTo(Number(value));
  };
  const restoreAudio=()=>{video.muted=!input('reference-audio').checked;};
  input('reference-audio').onchange=restoreAudio;
@@ -298,11 +263,6 @@ async function restartIdle():Promise<void> {
   if(document.hidden){suspendedPreview=!video.paused;stop();}
   else if(suspendedPreview&&!idleHeld){suspendedPreview=false;void playComparison().catch(reportError);}
  },{signal:host.signal});
- function stopObserving():void {
-  if(videoCallback!==null)video.cancelVideoFrameCallback(videoCallback);
-  if(fallbackCallback!==null)cancelAnimationFrame(fallbackCallback);
-  videoCallback=fallbackCallback=null;
- }
  function suspend():void {
   resumeAt=seeking||loopRestarting||!video.paused?presentation.snapshot().lastDrawn?.reference??trace?.reference??null:null;
   suspendedPreview=false;idleHeld=true;++latestSeek;seekAbort?.abort();seeking=false;

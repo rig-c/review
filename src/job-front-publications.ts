@@ -1,22 +1,21 @@
-import { PNG } from 'pngjs';
-import { checkpointEvidencePair } from './checkpoint-evidence-packet.ts';
+import { interviewResponse, publicationMember } from './job-front-publications-media.ts';
+import { checkpointDifferenceResponse, partsDifferenceResponse } from './job-front-publications-difference.ts';
 import { checkpointEvidenceMetadata, readCheckpointEvidenceBytes } from './job-checkpoint-evidence.ts';
 import type { JobErrorCode } from './job-contract.ts';
 import { jobBody } from './job-api.ts';
 import type { JobSession } from './job-session.ts';
 import {
   assertRetainedSnapshotIntact, planTextMetadata, isRetainedRecordSource, loadRetainedJobReview,
-  loadRetainedRecordRig, retainedRecordPainting, readPreviousDraftBytes, retainedRigDraftVerdict,
+  loadRetainedRecordRig, retainedRigDraftVerdict,
 } from './job-source.ts';
-import { checkedPath, interviewSetWithoutContext } from './interview-project.ts';
+import { checkedPath } from './interview-project.ts';
 import { JobError } from './job-store.ts';
 import { safeFile, packagePath, previousBuildFiles, type ReviewPackage } from './manifest.ts';
 import { servePreviousBuildAsset, serveReference, assertReviewUnchanged } from './reference.ts';
 import { preparePartsComment } from './parts-comment-crops.ts';
-import { differencePixels, nativeDifferenceAlignment, type DifferenceRaster } from './parts-comparison.ts';
 import {
-  loadPartsView, partsReadRequest, partsViewJson, partsDifference, previousDraftDifference,
-  decodeDifferencePng, servedImage, type PartsViewPackage,
+  loadPartsView, partsReadRequest, partsViewJson,
+  servedImage, type PartsViewPackage,
 } from './parts-view.ts';
 import { dirname, extname, join, relative } from 'node:path';
 import { headers, sealedHeaders, failure, cropFailureDiagnostic, errorStatus } from './job-front-responses.ts';
@@ -36,16 +35,6 @@ export function retainedPublicationRoutes(session: JobSession) {
             if (crop) session.authorize('ui', request.headers.get('X-Review-Capability'));
             return await session.readPublicationResponse(publicationId, async retained => {
                 const display = session.displayPublication(publicationId);
-                // Retain history, but expose images only for this publication's questions: its declared picks subjects
-                // or, with no subject (#1230), the option sets the record publication names.
-                const selection = isRetainedRecordSource(retained) && retained.source.subject === 'option-set'
-                    ? retained.source.selection : undefined;
-                const sets = selection ? selection.sets ?? [selection] : [];
-                const questions = retained.questions.map(question => ({...question,
-                    images: [...retained.subjects.flatMap(subject => subject.kind === 'interview-picks' ? [subject] : []), ...sets]
-                        .some(subject => subject.setId === question.set.id && subject.questionId === question.set.question)
-                        ? question.images : [],
-                }));
                 if (key !== display.publication.instanceKey) return failure('JOB_DISPLAY_MISMATCH', 409);
                 if (crop && session.status().publication?.publicationId !== publicationId)
                     return failure('JOB_ACT_SOURCE_STALE', 409);
@@ -89,33 +78,12 @@ export function retainedPublicationRoutes(session: JobSession) {
                     } : {}),
                     feedbackCatalog: review?.feedbackCatalog ?? {slots: null},
                     capabilities: {playback: !!review?.manifest.model,
-                        interview: questions.length > 0 || (retained.interview?.records.length ?? 0) > 0 ||
+                        interview: retained.questions.length > 0 || (retained.interview?.records.length ?? 0) > 0 ||
                             (retained.interview?.diagnostics.length ?? 0) > 0,
                         preRig: (retained.source.selector?.kind === 'draft' && !retainedRigDraftVerdict(retained)) ||
                             (retained.source.selector?.kind === 'current' && retained.source.selector.output === 'parts'), modeling: false, motion: false, feedback: true, audio: false},
                 });
-                const interviewMetadata = (rigPicture = false, painting?: NonNullable<ReturnType<typeof retainedRecordPainting>>) => {
-                    const interview = isRetainedRecordSource(retained) ? undefined :
-                        retained.interview !== undefined ? retained.interview : display.publication.interview;
-                    // #1048: a record question image names its sealed `files` entry, so a pin binds to those bytes.
-                    const sealed = isRetainedRecordSource(retained) ? retained.source.files : [];
-                    return json({
-                        questions: questions.map(question => ({...question,
-                            ...(isRetainedRecordSource(retained) ? {} : {set: interviewSetWithoutContext(question.set)}),
-                            ...(rigPicture && question.missingPicture === 'rig' ? {missingPicture: undefined} : {}),
-                            images: (painting && question.missingPicture ? [painting] : question.images).map((image, index) => ({name: image.name,
-                                url: `/api/interview/image/${question.ref.sha256}/${index}`,
-                                ...(sealed.some(file => file.path === image.ref.path && file.sha256 === image.ref.sha256)
-                                    ? {path: image.ref.path, sha256: image.ref.sha256} : {})})),
-                        })),
-                        ...(interview === undefined ? {} : {interview}),
-                    });
-                };
                 const interview = /^api\/interview\/image\/([a-f0-9]{64})\/(0|[1-9]\d*)$/.exec(path);
-                const interviewImage = (match: RegExpExecArray) => {
-                    const image = retained.questions.find(question => question.ref.sha256 === match[1])?.images[Number(match[2])];
-                    return image ? sealedFile(image.ref.path) : failure('JOB_SOURCE_UNRETAINABLE', 404);
-                };
                 const reviewAsset = (review: ReviewPackage | null) => {
                     if (!review) return failure('JOB_SOURCE_UNRETAINABLE', 404);
                     const asset = packagePath(decodeURIComponent(path.slice('assets/'.length)));
@@ -127,22 +95,9 @@ export function retainedPublicationRoutes(session: JobSession) {
                 const evidenceRoute = /^api\/checkpoint-evidence\/([A-Za-z0-9][A-Za-z0-9._-]*)\/(table|difference|tiles\/(0|[1-9]\d*))$/.exec(path);
                 if (evidenceRoute) {
                     const packet = retained.source.checkpointEvidence?.find(item => item.checkpointId === evidenceRoute[1]);
-                    if (evidenceRoute[2] === 'difference') {
-                        const pair = packet && checkpointEvidencePair(packet);
-                        if (!pair) return failure('CHECKPOINT_EVIDENCE_PAIR_INVALID', 404);
-                        const decode = (tile: typeof pair.before) =>
-                            decodeDifferencePng(readCheckpointEvidenceBytes(retained.snapshotRoot, tile, 8 * 1024 * 1024));
-                        const before = decode(pair.before), after = decode(pair.after);
-                        if (before.width !== after.width || before.height !== after.height)
-                            return failure('PARTS_DIFFERENCE_ALIGNMENT', 409, undefined, nativeDifferenceAlignment);
-                        const result = differencePixels(after, {x:0,y:0,w:after.width,h:after.height}, before, [], 0, false, 'previous-draft');
-                        const png = new PNG({width: result.width, height: result.height});
-                        png.data = Buffer.from(result.data);
-                        return new Response(request.method === 'HEAD' ? null : new Uint8Array(PNG.sync.write(png)),
-                            {headers: {...headers, 'Content-Type': 'image/png'}});
-                    }
+                    if (evidenceRoute[2] === 'difference') return checkpointDifferenceResponse(request, retained.snapshotRoot, packet);
                     const isTable = evidenceRoute[2] === 'table';
-                    const member = isTable ? packet?.table : packet?.tiles[Number(evidenceRoute[3])];
+                    const member = isTable ? packet?.table : publicationMember(packet?.tiles, Number(evidenceRoute[3]));
                     if (!member) return failure('JOB_SOURCE_UNRETAINABLE', 404);
                     readCheckpointEvidenceBytes(retained.snapshotRoot, member, isTable ? 256 * 1024 : 8 * 1024 * 1024);
                     return await sealedFile(member.path);
@@ -196,18 +151,8 @@ export function retainedPublicationRoutes(session: JobSession) {
                             ({review} = await pending);
                         }
                         if (path === 'api/review') return reviewMetadata(review);
-                        if (path === 'api/interview' || interview) {
-                            const fallback = !review && questions.find(item => item.missingPicture);
-                            const painting = fallback ? retainedRecordPainting(retained) : null;
-                            if (fallback && !painting && !interview)
-                                return failure('JOB_SOURCE_UNRETAINABLE', 409);
-                            if (interview) {
-                                if (painting && fallback && interview[1] === fallback.ref.sha256 && interview[2] === '0')
-                                    return await sealedFile(painting.ref.path);
-                                return await interviewImage(interview);
-                            }
-                            return interviewMetadata(!!review, painting ?? undefined);
-                        }
+                        if (path === 'api/interview' || interview)
+                            return await interviewResponse(retained, undefined, !!review, interview, json, sealedFile);
                         try {return await reviewAsset(review);}
                         catch {return failure('JOB_SOURCE_UNRETAINABLE', 404);}
                     }
@@ -254,8 +199,8 @@ export function retainedPublicationRoutes(session: JobSession) {
                     throw new JobError('JOB_SOURCE_MISMATCH');
                 }
                 if (path === 'api/review') return reviewMetadata(review);
-                if (path === 'api/interview') return interviewMetadata();
-                if (interview) return await interviewImage(interview);
+                if (path === 'api/interview' || interview)
+                    return await interviewResponse(retained, display.publication.interview, false, interview, json, sealedFile);
                 if (crop) {
                     if (!parts) return failure('JOB_SOURCE_UNRETAINABLE', 409);
                     const raw = await jobBody(request);
@@ -284,36 +229,7 @@ export function retainedPublicationRoutes(session: JobSession) {
                     if (partsRead.kind === 'metadata') return failure('JOB_SOURCE_UNRETAINABLE', 409);
                 }
                 const difference=/^api\/stage-parts\/difference\/(0|[1-9]\d*)$/.exec(path);
-                if(difference&&parts){
-                    const query=new URL(request.url).searchParams,threshold=query.get('threshold'),footprints=query.get('footprints');
-                    const operand=query.get('operand');
-                    if(!threshold||!/^\d{1,3}$/.test(threshold)||!['true','false'].includes(footprints??''))return failure('JOB_REQUEST_INVALID',400);
-                    // The existing route's 0 address plus this operand names the whole canvas.
-                    if(operand!==null&&(operand!=='previous-draft'||difference[1]!=='0'||footprints!=='false'||query.size!==3))
-                        return failure('JOB_REQUEST_INVALID',400);
-                    try {
-                        const previous=operand==='previous-draft'?retained.source.previousDraft:undefined;
-                        if(operand!==null&&!previous)return failure('PARTS_DIFFERENCE_UNAVAILABLE',400);
-                        const responseHeaders:Record<string,string>={...headers,'Content-Type':'image/png'};
-                        let raster:DifferenceRaster;
-                        if(previous){
-                            raster=previousDraftDifference(parts,readPreviousDraftBytes(retained.snapshotRoot,previous.composites.current,'current'),
-                                readPreviousDraftBytes(retained.snapshotRoot,previous.composites.previous,'previous'),Number(threshold));
-                        }else{
-                            const painting=await partsDifference(parts,Number(difference[1]),Number(threshold),footprints==='true');
-                            raster=painting;
-                            responseHeaders['X-Difference-Count']=String(painting.count);
-                            responseHeaders['X-Difference-Covered']=String(painting.covered);
-                            responseHeaders['X-Difference-Compared']=String(painting.compared);
-                        }
-                        const png=new PNG({width:raster.width,height:raster.height});png.data=Buffer.from(raster.data);
-                        return new Response(request.method==='HEAD'?null:new Uint8Array(PNG.sync.write(png)),{headers:responseHeaders});
-                    } catch (error) {
-                        const code = error instanceof Error ? /^(PARTS_DIFFERENCE_UNAVAILABLE|PARTS_DIFFERENCE_PNG):/.exec(error.message)?.[1] : undefined;
-                        if (code) return failure(code, 400);
-                        throw error;
-                    }
-                }
+                if (difference && parts) return await partsDifferenceResponse(request, difference[1]!, parts, retained);
                 if (path === 'review-painting' && review.sourcePainting && review.handoff?.source) {
                     return await sealedFile(relative(retained.snapshotRoot, review.handoff.source).split('\\').join('/'));
                 }

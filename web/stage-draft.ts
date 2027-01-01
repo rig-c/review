@@ -1,8 +1,10 @@
+import {stageDraftBinding,scratchModelTarget,builtModelUrl,type DraftMapping,type StageDraftModelTarget,type StageDraftTransition} from './stage-draft-binding.ts';
+import {captureDraftControls,showDraftLabel} from './stage-draft-controls.ts';
 import {partCatalog,type PartEntry} from './part-selection.ts';
 import {PartThumbnails,pageRegionTable} from './part-thumbnails.ts';
 import {loadModel,RigPlayer,type ModelAssets} from '@rig-c/play';
 import {readSetupPose,modelBoneNames} from './setup-pose.ts';
-import {type AnyJobView,chestStatusForPart,chestSeed,type RebuildStatusView} from './rebuild-client.ts';
+import {chestStatusForPart,chestSeed,type RebuildStatusView} from './rebuild-client.ts';
 import {cropWorldMapping} from '../src/chest-regions.ts';
 import {selectedInspector} from './workspace-ui.ts';
 import {tr} from './i18n.ts';
@@ -35,17 +37,6 @@ export function bindStageDraft(live:Ports){
  redrawOverlay,renderIdle,playPreview
  }=live;
 
-/** Open the existing precision instruments only after re-reading the same displayed draft binding. */
-interface StageDraftModelTarget {buildId:string;url:string;prefix:string;sha256:string}
-interface StageDraftTransition {
- kind:'open'|'apply'|'undo'|'reset';
- token:number;
- priorBuildId:string;
- priorPart:string|null;
- expectedPart?:string|null;
- expectedSourceHash?:string;
- instrument?:string;
-}
 let stageCommittedEntries:PartEntry[]|null=null;
 let stageDraftTarget:StageDraftModelTarget|null=null;
 function canManageApplied():boolean{return Boolean(live.inspectedModel||live.data?.capabilities?.preRig||live.rebuildStatus?.draft);}
@@ -55,22 +46,25 @@ function draftInspectedTarget():StageDraftModelTarget{
  return {buildId:'inspected',url:new URL(assetUrl(rig.path),screenUrl.href).href,prefix:live.access.route('/assets/'),sha256:rig.sha256};
 }
 function draftScratchTarget(buildId:unknown,modelUrl:unknown,modelHash:unknown):StageDraftModelTarget{
- if(typeof buildId!=='string'||!buildId||buildId==='inspected'||typeof modelUrl!=='string'||!modelUrl||typeof modelHash!=='string'||!modelHash)throw new Error('STAGE_DRAFT_MISMATCH');
- return {buildId,url:new URL(live.access.route(modelUrl),screenUrl.href).href,prefix:live.access.route(`/rebuild/${buildId}/`),sha256:modelHash};
+ return scratchModelTarget(buildId,modelUrl,modelHash,live.access,screenUrl);
 }
 async function resolveStageDraftTarget(buildId:string):Promise<StageDraftModelTarget>{
  if(buildId==='inspected')return draftInspectedTarget();
  if(!live.appliedOnStage||live.appliedOnStage.buildId!==buildId||typeof live.appliedOnStage.modelHash!=='string'||!live.appliedOnStage.modelHash)throw new Error('STAGE_DRAFT_STALE');
  if(stageDraftTarget&&stageDraftTarget.buildId===buildId&&stageDraftTarget.sha256===live.appliedOnStage.modelHash)return stageDraftTarget;
- const job=await api<AnyJobView>(`/api/rebuild/${buildId}`);
- if(!job||job.id!==buildId||job.status!=='built'||!job.build||job.build.modelHash!==live.appliedOnStage.modelHash)throw new Error('STAGE_DRAFT_MISMATCH');
- return draftScratchTarget(job.id,job.build.modelUrl,job.build.modelHash);
+ const hash=live.appliedOnStage.modelHash;
+ const job=await api<unknown>(`/api/rebuild/${buildId}`);
+ if(live.appliedOnStage?.buildId!==buildId||live.appliedOnStage.modelHash!==hash)throw new Error('STAGE_DRAFT_STALE');
+ return draftScratchTarget(buildId,builtModelUrl(job,buildId,hash),hash);
+}
+function readDraft(buildId:string){
+ return api<unknown>('/api/stage-parts',{headers:{'X-Review-Stage-Build':buildId}});
 }
 async function prepareStageDraftBuild(
  buildId:string,
  nextModelHash:string|null,
  options?:{target?:StageDraftModelTarget;transition?:StageDraftTransition;world?:StageWorld|null},
-):Promise<{status:RebuildStatusView|null;mapping:{part:string;slot:string;skin:string;attachment:string}}>{
+):Promise<{status:RebuildStatusView|null;mapping:DraftMapping}>{
  const transition=options?.transition;
  // Check both before loading and after the final mapping read. Either wait can outlive the selection.
  function assertCurrentTransition():void {
@@ -93,21 +87,17 @@ async function prepareStageDraftBuild(
  let verifiedEntries:PartEntry[]=[];
  let verifiedBones:string[]=[];
  let verifiedRegions:ReturnType<typeof pageRegionTable>|null=null;
- let stageData:{sourceHash:string;draft?:{inspectionOnly?:boolean;buildId:string;mappings:{part:string;slot:string;skin:string;attachment:string;vertices:number;triangles:number}[]};draftUnavailable?:string};
- let mapping:{part:string;slot:string;skin:string;attachment:string}|undefined;
+ let sourceHash:string,mapping:DraftMapping;
  let status:RebuildStatusView|null=live.rebuildStatus;
  try{
-  stageData=await api<{sourceHash:string;draft?:{inspectionOnly?:boolean;buildId:string;mappings:{part:string;slot:string;skin:string;attachment:string;vertices:number;triangles:number}[]};draftUnavailable?:string}>('/api/stage-parts',{headers:{'X-Review-Stage-Build':buildId}});
-  if(!stageData.draft||stageData.draft.buildId!==buildId)throw new Error(stageData.draftUnavailable??'STAGE_DRAFT_MISMATCH');
-  if(stageData.draft.inspectionOnly)throw new Error('PARTS_VERDICT_READ_ONLY: Stage 1 draft is inspection-only');
-  if(transition?.expectedSourceHash!==undefined&&stageData.sourceHash!==transition.expectedSourceHash)throw new Error(stageData.draftUnavailable??'STAGE_DRAFT_MISMATCH');
+  const stageData=await readDraft(buildId);
+  assertCurrentTransition();
   const targetPart=transition?.expectedPart??live.stageCorrectionPart??live.stageDraftSelection?.part??null;
-  mapping=targetPart?stageData.draft.mappings.find(m=>m.part===targetPart):stageData.draft.mappings[0];
-  if(!mapping||mapping.slot!==mapping.part)throw new Error(stageData.draftUnavailable??'STAGE_DRAFT_MISMATCH');
+  ({sourceHash,mapping}=stageDraftBinding(stageData,buildId,targetPart,transition?.expectedSourceHash));
   if(transition?.kind==='open'){
    status=live.rebuildStatus??await live.loadRebuildStatus();
    if(!status)throw new Error('REBUILD_STATUS_UNAVAILABLE');
-   if(transition.instrument==='chest'&&!status.parts.some(part=>part.name===mapping!.part))throw new Error(`REBUILD_PART_NOT_CONTOUR: ${mapping.part}`);
+   if(transition.instrument==='chest'&&!status.parts.some(part=>part.name===mapping.part))throw new Error(`REBUILD_PART_NOT_CONTOUR: ${mapping.part}`);
   }
   if(!nextModelHash)throw new Error(buildId==='inspected'?'STAGE_DRAFT_MISMATCH':'STAGE_DRAFT_STALE');
   target=options?.target??await resolveStageDraftTarget(buildId);
@@ -123,18 +113,13 @@ async function prepareStageDraftBuild(
   verifiedEntries=partCatalog(verifiedDoc,slotNames);
   verifiedBones=modelBoneNames(verifiedDoc);
   verifiedRegions=pageRegionTable(verifiedDoc);
-  const slotEntry=verifiedEntries.find(e=>e.slot===mapping!.slot);
-  if(!slotEntry||!slotEntry.declarations.some(d=>d.skin===mapping!.skin&&d.attachment===mapping!.attachment&&d.kind==='mesh'))throw new Error('STAGE_DRAFT_MISMATCH');
+  const slotEntry=verifiedEntries.find(e=>e.slot===mapping.slot);
+  if(!slotEntry||!slotEntry.declarations.some(d=>d.skin===mapping.skin&&d.attachment===mapping.attachment&&d.kind==='mesh'))throw new Error('STAGE_DRAFT_MISMATCH');
   const setupPose=readSetupPose(nextAssets,mapping.slot,document.createElement('div'));
   if(!setupPose.identity||setupPose.identity.skin!==mapping.skin||setupPose.identity.attachment!==mapping.attachment||!setupPose.readMesh())throw new Error('STAGE_DRAFT_MISMATCH');
   if(!verifiedBones.length)throw new Error('CHEST_REGION_MAPPING_UNAVAILABLE: no compiled model drawn');
 
-  const finalStage=await api<{sourceHash:string;draft?:{inspectionOnly?:boolean;buildId:string;mappings:{part:string;slot:string;skin:string;attachment:string}[]};draftUnavailable?:string}>('/api/stage-parts',{headers:{'X-Review-Stage-Build':buildId}});
-  if(!finalStage.draft||finalStage.draft.buildId!==buildId||finalStage.sourceHash!==stageData.sourceHash)throw new Error(finalStage.draftUnavailable??'STAGE_DRAFT_STALE');
-  if(finalStage.draft.inspectionOnly)throw new Error('PARTS_VERDICT_READ_ONLY: Stage 1 draft is inspection-only');
-  const finalMapping=finalStage.draft.mappings.find(m=>m.part===mapping!.part);
-  if(!finalMapping||finalMapping.slot!==mapping.slot||finalMapping.skin!==mapping.skin||finalMapping.attachment!==mapping.attachment)throw new Error(finalStage.draftUnavailable??'STAGE_DRAFT_MISMATCH');
-
+  stageDraftBinding(await readDraft(buildId),buildId,mapping.part,sourceHash,mapping);
   assertCurrentTransition();
  }catch(error){
   try{nextAssets?.dispose();}catch{/* ignore */}
@@ -148,19 +133,8 @@ async function prepareStageDraftBuild(
  const prevInspectionSourceState=live.inspectionSourceState,prevStageModelHash=live.stageModelHash,prevStageSource=live.stageSource,prevSetupChestWorld=live.setupChestWorld,prevChestMapping=live.chestMapping,prevRigInput=live.rigInput,prevSelection=live.stageDraftSelection,prevStageDraftTarget=stageDraftTarget;
  const prevPartValue=live.parts?.value()??null,prevPartRefusal=live.parts?.refusal('single')??null;
  const prevView=live.view,prevEffectiveView=live.effectiveView,prevViewportState=structuredClone(viewport.state),prevInspector=selectedInspector(screenDom);
- const prevInspectorStates=[...screenDom.querySelectorAll<HTMLElement>('[data-inspector]')].map(node=>({node,pressed:node.getAttribute('aria-pressed'),selected:node.getAttribute('aria-selected')}));
  const prevAnimation=live.animation,prevTime=live.time,prevDuration=live.duration,prevWasPlaying=live.playing;
- const partSetNode=screenDom.getElementById('part-set') as HTMLSelectElement|null;
- const keepSet=!partSetNode||partSetNode.disabled?'':partSetNode.value;
- const animSelect=screenDom.getElementById('animation-select') as HTMLSelectElement|null;
- const prevAnimationOptions=animSelect?[...animSelect.childNodes]:[];
- const prevAnimationControl=animSelect?{disabled:animSelect.disabled,value:animSelect.value}:null;
- const prevSetOptions=partSetNode?[...partSetNode.childNodes]:[];
- const prevSetControl=partSetNode?{disabled:partSetNode.disabled,value:partSetNode.value}:null;
- const prevStageControls=['rig-empty','player-state','renderer-state','layer-images','layer-mesh','layer-bones'].map(id=>{
-  const node=screenDom.getElementById(id) as HTMLInputElement|null;
-  return {node,hidden:node?.hidden,disabled:node?.disabled,text:node?.textContent};
- });
+ const {animSelect,partSetNode,keepSet,updateAnimations,restoreInspectors,restore}=captureDraftControls(screenDom);
  let nextPlayer:RigPlayer|null=null;
  live.stageCorrectionRebinding++;
  try{
@@ -200,11 +174,7 @@ async function prepareStageDraftBuild(
   live.updateChestMapping();
   fitCamera();
 
-  if(animSelect){
-   animSelect.replaceChildren(...nextAssets.animations.map(item=>option(item.name,live.data.manifest?.animations?.find(a=>a.id===item.name)?.label??item.name)));
-   animSelect.disabled=nextAssets.animations.length===0;
-   animSelect.value='';
-  }
+  if(animSelect)updateAnimations(nextAssets.animations.map(item=>option(item.name,live.data.manifest?.animations?.find(a=>a.id===item.name)?.label??item.name)));
   if(partSetNode)configurePartSets(keepSet);
   if(options?.world){
    wind.resume(options.world.wind);
@@ -219,7 +189,7 @@ async function prepareStageDraftBuild(
   }
   live.animation='';live.duration=0;live.time=0;
   renderTransport();renderCues();renderIdle();
-  live.stageDraftSelection={part:mapping.part,slot:mapping.slot,skin:mapping.skin,attachment:mapping.attachment,sourceHash:stageData.sourceHash,buildId};
+  live.stageDraftSelection={part:mapping.part,slot:mapping.slot,skin:mapping.skin,attachment:mapping.attachment,sourceHash,buildId};
   stageDraftTarget=target;
   const rigEmpty=screenDom.getElementById('rig-empty');if(rigEmpty)rigEmpty.hidden=true;
   if(screenDom.getElementById('player-state'))text('player-state','Draft rig · structure evidence only');
@@ -253,21 +223,12 @@ async function prepareStageDraftBuild(
   }
   live.view=prevView;live.effectiveView=prevEffectiveView;
   if(prevInspector)showInspector(prevInspector,false);
-  for(const {node,pressed,selected} of prevInspectorStates){
-   if(pressed===null)node.removeAttribute('aria-pressed');else node.setAttribute('aria-pressed',pressed);
-   if(selected===null)node.removeAttribute('aria-selected');else node.setAttribute('aria-selected',selected);
-  }
+  restoreInspectors();
   try{renderLayout();}catch{/* ignore */}
   Object.assign(viewport.state,structuredClone(prevViewportState));
   renderCameraControls();
   Object.assign(rigRoot.style,{left:prevRootStyle.left,top:prevRootStyle.top,transform:prevRootStyle.transform,transformOrigin:prevRootStyle.transformOrigin,clipPath:prevRootStyle.clipPath});
-  if(animSelect&&prevAnimationControl){animSelect.replaceChildren(...prevAnimationOptions);Object.assign(animSelect,prevAnimationControl);}
-  if(partSetNode&&prevSetControl){partSetNode.replaceChildren(...prevSetOptions);Object.assign(partSetNode,prevSetControl);}
-  for(const {node,hidden,disabled,text:priorText} of prevStageControls){
-   if(!node)continue;
-   node.hidden=hidden!;node.disabled=disabled!;
-   if(node.id==='player-state'||node.id==='renderer-state')node.textContent=priorText!;
-  }
+  restore();
   live.populateChestBones();
   live.renderChest();
   if(prevWasPlaying)void playPreview();
@@ -295,20 +256,19 @@ async function openStageCorrection(request:{part:string;sourceHash:string;buildI
  if(request.buildId!==buildId)throw new Error('STAGE_DRAFT_STALE');
  const priorPart=live.stageCorrectionPart??live.stageDraftSelection?.part??null,token=++live.stageDraftRequestToken;
  let status:RebuildStatusView|null=null;
- let mapping:{part:string;slot:string;skin:string;attachment:string}|undefined;
+ let mapping:DraftMapping;
  if(live.inspectedModel){
-  const stageData=await api<{sourceHash:string;draft?:{inspectionOnly?:boolean;buildId:string;mappings:{part:string;slot:string;skin:string;attachment:string}[]};draftUnavailable?:string}>('/api/stage-parts',{headers:{'X-Review-Stage-Build':buildId}});
-  if(stageData.draft?.inspectionOnly)throw new Error('PARTS_VERDICT_READ_ONLY: Stage 1 draft is inspection-only');
-  mapping=stageData.draft?.mappings.find(m=>m.part===request.part);
-  if(!mapping||stageData.sourceHash!==request.sourceHash||stageData.draft?.buildId!==buildId||mapping.slot!==mapping.part)throw new Error(stageData.draftUnavailable??'STAGE_DRAFT_MISMATCH');
+  const binding=stageDraftBinding(await readDraft(buildId),buildId,request.part,request.sourceHash);
+  mapping=binding.mapping;
   status=live.rebuildStatus??await live.loadRebuildStatus();
   if(!status)throw new Error('REBUILD_STATUS_UNAVAILABLE');
-  if(request.instrument==='chest'&&!status.parts.some(part=>part.name===mapping!.part))throw new Error(`REBUILD_PART_NOT_CONTOUR: ${mapping.part}`);
+  if(request.instrument==='chest'&&!status.parts.some(part=>part.name===mapping.part))throw new Error(`REBUILD_PART_NOT_CONTOUR: ${mapping.part}`);
+  if(live.readOnly)throw new Error(live.readOnly);
   if(token!==live.stageDraftRequestToken||live.rebuildBusy||(live.appliedOnStage?.buildId??'inspected')!==buildId)throw new Error('STAGE_DRAFT_STALE');
   pause();seek(0);showInspector('rig');
   live.parts?.select({side:'single',slot:mapping.slot,mode:'context'});
   const identity=live.parts?.value()?.identity;if(!identity||identity.skin!==mapping.skin||identity.attachment!==mapping.attachment)throw new Error('STAGE_DRAFT_MISMATCH');
-  live.stageDraftSelection={part:mapping.part,slot:mapping.slot,skin:mapping.skin,attachment:mapping.attachment,sourceHash:stageData.sourceHash,buildId};
+  live.stageDraftSelection={part:mapping.part,slot:mapping.slot,skin:mapping.skin,attachment:mapping.attachment,sourceHash:binding.sourceHash,buildId};
  }else{
   const expectedHash=buildId==='inspected'?live.data?.reviewedSource?.rig?.sha256??null:live.appliedOnStage?.buildId===buildId&&typeof live.appliedOnStage.modelHash==='string'?live.appliedOnStage.modelHash:null;
   const prepared=await prepareStageDraftBuild(buildId,expectedHash,{
@@ -325,7 +285,7 @@ async function openStageCorrection(request:{part:string;sourceHash:string;buildI
  live.meshPanel?.select(mapping.part);
  live.rebindChestPart(status!,mapping.part);
  live.stageCorrectionPart=mapping.part;
- let label=screenDom.getElementById('stage-draft-label');if(!label){label=document.createElement('p');label.id='stage-draft-label';label.setAttribute('data-i18n','Draft rig · structure evidence only');screenDom.querySelector('.viewbar')?.prepend(label);}label.textContent=tr('Draft rig · structure evidence only');
+ showDraftLabel(screenDom,tr('Draft rig · structure evidence only'));
  live.inspectorBlocks?.select('rig',request.instrument==='chest'?'chest-regions':request.instrument==='mesh'?'mesh-panel':'modeling-tools');
  if(request.instrument==='chest'&&button('chest-edit').getAttribute('aria-pressed')!=='true')button('chest-edit').click();
  if(request.instrument==='delta'&&button('mesh-edit').getAttribute('aria-pressed')!=='true')button('mesh-edit').click();
