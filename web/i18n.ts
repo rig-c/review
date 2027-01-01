@@ -1,80 +1,21 @@
 import { enCatalog } from './catalog-en.ts';
 import { koCatalog } from './catalog-ko.ts';
 import type { WorkspaceLanguage } from './workspace-preferences.ts';
+import { currentLanguage, updateLanguage, type NavigatorLanguageLike, type ResolvedLanguage } from './i18n-language.ts';
+import { getEnToKoMap, getKoToEnMap, getPatterns } from './i18n-patterns.ts';
 
-export type ResolvedLanguage = 'en' | 'ko';
+export {
+  getLanguage, getLanguagePreference, getLinkLanguage, languageFromSearch, resolveLanguage,
+  setLinkLanguage, syncDocumentLanguage, type NavigatorLanguageLike, type ResolvedLanguage
+} from './i18n-language.ts';
 
-export interface NavigatorLanguageLike {
-  readonly languages?: readonly string[];
-  readonly language?: string;
-}
-
-export function resolveLanguage(
-  preference: WorkspaceLanguage = 'system',
-  nav?: NavigatorLanguageLike | null
-): ResolvedLanguage {
-  if (preference === 'en' || preference === 'ko') return preference;
-  const source = nav === undefined ? (typeof navigator !== 'undefined' ? navigator : null) : nav;
-  if (!source) return 'en';
-  let tag = '';
-  if (Array.isArray(source.languages)) {
-    for (const entry of source.languages) {
-      if (typeof entry === 'string' && entry.trim()) {
-        tag = entry.trim().toLowerCase();
-        break;
-      }
-    }
-  }
-  if (!tag && typeof source.language === 'string') {
-    tag = source.language.trim().toLowerCase();
-  }
-  return tag === 'ko' || tag.startsWith('ko-') || tag.startsWith('ko_') ? 'ko' : 'en';
-}
-
-/** A link's `?lang=`: en and ko force the page, anything else is no opinion. */
-export function languageFromSearch(search: string): ResolvedLanguage | null {
-  const value = new URLSearchParams(search).get('lang');
-  return value === 'en' || value === 'ko' ? value : null;
-}
-
-let linkLanguage: ResolvedLanguage | null = typeof location !== 'undefined' ? languageFromSearch(location.search) : null;
-let currentPreference: WorkspaceLanguage = 'system';
-let currentLanguage: ResolvedLanguage = resolveLanguage(linkLanguage ?? 'system');
 const listeners = new Set<(lang: ResolvedLanguage) => void>();
-
-export function getLanguage(): ResolvedLanguage {
-  return currentLanguage;
-}
-
-export function getLanguagePreference(): WorkspaceLanguage {
-  return currentPreference;
-}
-
-/** The language a link forces, never stored, so a shared link cannot change a reader's saved choice. */
-export function getLinkLanguage(): ResolvedLanguage | null {
-  return linkLanguage;
-}
-
-/** A pick in the settings menu outranks the link for the rest of the page. */
-export function setLinkLanguage(language: ResolvedLanguage | null): void {
-  linkLanguage = language;
-}
-
-export function syncDocumentLanguage(doc?: Document | null): void {
-  const target = doc === undefined ? (typeof document !== 'undefined' ? document : null) : doc;
-  if (target?.documentElement) {
-    target.documentElement.lang = currentLanguage;
-  }
-}
 
 export function setLanguagePreference(
   preference: WorkspaceLanguage,
   nav?: NavigatorLanguageLike | null
 ): ResolvedLanguage {
-  currentPreference = preference;
-  const resolved = resolveLanguage(linkLanguage ?? preference, nav);
-  currentLanguage = resolved;
-  syncDocumentLanguage();
+  const resolved = updateLanguage(preference, nav);
   if (boundRoot) {
     applyDomI18n(boundRoot);
   }
@@ -89,191 +30,6 @@ export function onLanguageChange(listener: (lang: ResolvedLanguage) => void): ()
   return () => {
     listeners.delete(listener);
   };
-}
-
-let enToKoMap: Map<string, string> | null = null;
-let koToEnMap: Map<string, string> | null = null;
-
-function ensureMaps(): { enToKo: Map<string, string>; koToEn: Map<string, string> } {
-  if (enToKoMap && koToEnMap) return { enToKo: enToKoMap, koToEn: koToEnMap };
-  enToKoMap = new Map<string, string>();
-  koToEnMap = new Map<string, string>();
-  for (const [en, ko] of Object.entries(koCatalog)) {
-    enToKoMap.set(en, ko);
-    if (!koToEnMap.has(ko) || en === ko) {
-      koToEnMap.set(ko, en);
-    }
-  }
-  // Semantic keys have display values too; already rendered refusals must round-trip without expanding the key again.
-  for (const [key, english] of Object.entries(enCatalog)) {
-    if (english === key) continue;
-    const korean = koCatalog[key];
-    if (korean === undefined) continue;
-    enToKoMap.set(english, korean);
-    koToEnMap.set(korean, english);
-  }
-  for (const [en, ko] of Object.entries(koCatalog)) {
-    if (en.startsWith(' · ') && ko.startsWith(' · ')) {
-      const enSub = en.slice(3);
-      const koSub = ko.slice(3);
-      if (!enToKoMap.has(enSub)) enToKoMap.set(enSub, koSub);
-      if (!koToEnMap.has(koSub)) koToEnMap.set(koSub, enSub);
-    }
-    if (/^ \([^(){}]+\)$/.test(en) && /^ \([^(){}]+\)$/.test(ko)) {
-      const enPre = `{0}${en}`;
-      const koPre = `{0}${ko}`;
-      if (!enToKoMap.has(enPre)) enToKoMap.set(enPre, koPre);
-      if (!koToEnMap.has(koPre)) koToEnMap.set(koPre, enPre);
-    }
-    const enCode = /^([A-Z][A-Z0-9_]{2,}):\s+([\s\S]+)$/.exec(en);
-    const koCode = /^([A-Z][A-Z0-9_]{2,}):\s+([\s\S]+)$/.exec(ko);
-    if (enCode && koCode && enCode[1] === koCode[1]) {
-      const enDetail = enCode[2]!;
-      const koDetail = koCode[2]!;
-      if (!enToKoMap.has(enDetail)) enToKoMap.set(enDetail, koDetail);
-      if (!koToEnMap.has(koDetail)) koToEnMap.set(koDetail, enDetail);
-    }
-    const enTrim = en.trim();
-    const koTrim = ko.trim();
-    if (enTrim && koTrim && (enTrim !== en || koTrim !== ko) && !/^[a-z0-9_.-]+$/.test(enTrim)) {
-      if (!enToKoMap.has(enTrim)) enToKoMap.set(enTrim, koTrim);
-      if (!koToEnMap.has(koTrim)) koToEnMap.set(koTrim, enTrim);
-    }
-    if (en.endsWith('.') && !en.endsWith('..') && ko.endsWith('.') && !ko.endsWith('..')) {
-      const enNoDot = en.slice(0, -1);
-      const koNoDot = ko.slice(0, -1);
-      if (enNoDot && koNoDot) {
-        if (!enToKoMap.has(enNoDot)) enToKoMap.set(enNoDot, koNoDot);
-        if (!koToEnMap.has(koNoDot)) koToEnMap.set(koNoDot, enNoDot);
-      }
-    }
-  }
-  return { enToKo: enToKoMap, koToEn: koToEnMap };
-}
-
-function getEnToKoMap(): Map<string, string> {
-  return ensureMaps().enToKo;
-}
-
-function getKoToEnMap(): Map<string, string> {
-  return ensureMaps().koToEn;
-}
-
-interface CompiledPattern {
-  readonly regex: RegExp;
-  readonly paramOrder: readonly number[];
-  readonly targetTemplate: string;
-  readonly literalLength: number;
-}
-
-let enToKoPatterns: readonly CompiledPattern[] | null = null;
-let koToEnPatterns: readonly CompiledPattern[] | null = null;
-
-function buildPatterns(fromCatalog: Readonly<Record<string, string>>, toCatalog: Readonly<Record<string, string>>): readonly CompiledPattern[] {
-  const list: CompiledPattern[] = [];
-  const tokenRe = /\{(\d+)\}/g;
-  for (const key of Object.keys(fromCatalog)) {
-    const srcPattern = fromCatalog[key];
-    const dstPattern = toCatalog[key];
-    if (!srcPattern || !dstPattern || srcPattern === dstPattern) continue;
-    if (!srcPattern.includes('{0}')) continue;
-    const literalOnly = srcPattern.replace(tokenRe, '').trim();
-    const alphaKoOnly = literalOnly.replace(/[^A-Za-z가-힣]+/g, '');
-    // Skip bare structural patterns that have no alphabetic or Korean words of their own
-    if (alphaKoOnly.length === 0 || alphaKoOnly === '의') {
-      continue;
-    }
-    const paramOrder: number[] = [];
-    const hasDotSep = srcPattern.includes(' · ') && literalOnly.length > 8;
-    const charUnit = hasDotSep
-      ? '[\\s\\S]'
-      : alphaKoOnly.length < 2
-        ? '(?:(?!\\. |\\n| · )[\\s\\S])'
-        : '(?:(?! · )[\\s\\S])';
-    const isShortOpenEnded =
-      /^\{\d+\} [A-Za-z가-힣()/+-]+ \{\d+\}$/.test(srcPattern) &&
-      literalOnly.length < 10 &&
-      !literalOnly.includes('·') &&
-      !literalOnly.includes(':');
-    let regexBody = '^';
-    let lastIndex = 0;
-    let match: RegExpExecArray | null;
-    let prevWasOptionalPrefix = false;
-    tokenRe.lastIndex = 0;
-    while ((match = tokenRe.exec(srcPattern)) !== null) {
-      const literalChunk = srcPattern.slice(lastIndex, match.index);
-      regexBody += literalChunk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      paramOrder.push(Number(match[1]));
-      const tokenStart = match.index;
-      lastIndex = match.index + match[0].length;
-      const isAtEnd = lastIndex === srcPattern.length;
-      const afterToken = srcPattern.slice(lastIndex);
-      const beforeToken = srcPattern.slice(0, tokenStart);
-      const nextIsToken = afterToken.startsWith('{');
-      const isOptionalPrefix: boolean =
-        (tokenStart === 0 || (beforeToken.endsWith('}') && prevWasOptionalPrefix)) &&
-        (afterToken.startsWith('Readings of ') ||
-          afterToken.startsWith('retarget ') ||
-          afterToken.startsWith('build ') ||
-          afterToken.startsWith('빌드 ') ||
-          /^\{\d+\}(?: op\b| ops\b| 작업\b|build |빌드 | \{\d+\} \+ (?:compile|컴파일) | 측정: )/.test(afterToken));
-      const prevIsNonPrefixToken = beforeToken.endsWith('}') && !prevWasOptionalPrefix;
-      const isAttachedAfterWord = /(?:[a-z가-힣]|[A-Z]{2}|[)\]]|\}\u2026)$/.test(beforeToken);
-      const isAttachedBeforePunct = /^(?:[.,):;]| · | — )/.test(afterToken);
-      const isOptionalSuffix =
-        prevIsNonPrefixToken ||
-        (isAttachedAfterWord && (isAttachedBeforePunct || nextIsToken || isAtEnd));
-      // A bare space opens a suffix only after a literal: beside another placeholder it would split that placeholder's value.
-      const spaceDelim = beforeToken.endsWith('}') ? '' : '| ';
-      const optDelim = '(?:|(?: · | — | \\(|, |; |\\[| —' + spaceDelim + ')' + charUnit + '*?)';
-      const optDelimEnd = '(?:|(?: · | — | \\(|, |; |\\[| —' + spaceDelim + ')' + charUnit + '*)';
-      regexBody += isShortOpenEnded
-        ? '([^\\s]+)'
-        : isOptionalPrefix
-          ? `(${charUnit}*?)`
-          : isOptionalSuffix
-            ? isAtEnd
-              ? `(${optDelimEnd})`
-              : `(${optDelim})`
-            : isAtEnd
-              ? `(${charUnit}*)`
-              : `(${charUnit}+?)`;
-      prevWasOptionalPrefix = isOptionalPrefix;
-    }
-    regexBody += srcPattern.slice(lastIndex).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$';
-    try {
-      list.push({
-        regex: new RegExp(regexBody),
-        paramOrder,
-        targetTemplate: dstPattern,
-        literalLength: literalOnly.length
-      });
-    } catch {
-      // Ignore malformed pattern
-    }
-  }
-  list.sort((a, b) => b.literalLength - a.literalLength);
-  return list;
-}
-
-function getPatterns(lang: ResolvedLanguage): readonly CompiledPattern[] {
-  // #356: return the compiled list before expanding the catalogs (that expansion walked every entry on each
-  // uncached translation, and a string that changes every played frame is always uncached).
-  const cached = lang === 'ko' ? enToKoPatterns : koToEnPatterns;
-  if (cached) return cached;
-  const { enToKo } = ensureMaps();
-  const expandedEn: Record<string, string> = {};
-  const expandedKo: Record<string, string> = {};
-  for (const [en, ko] of enToKo.entries()) {
-    expandedEn[en] = en;
-    expandedKo[en] = ko;
-  }
-  if (lang === 'ko') {
-    if (!enToKoPatterns) enToKoPatterns = buildPatterns(expandedEn, expandedKo);
-    return enToKoPatterns;
-  }
-  if (!koToEnPatterns) koToEnPatterns = buildPatterns(expandedKo, expandedEn);
-  return koToEnPatterns;
 }
 
 export function t(
@@ -291,10 +47,10 @@ export function t(
   return template.replace(/\{(\w+)\}/g, (full, token: string) => {
     if (Array.isArray(params)) {
       const idx = Number(token);
-      return Number.isInteger(idx) && idx >= 0 && idx < params.length ? String(params[idx]) : full;
+      return Number.isInteger(idx) && idx >= 0 && idx < params.length && Object.hasOwn(params, idx) ? String(params[idx]) : full;
     }
     const rec = params as Readonly<Record<string, string | number>>;
-    return Object.prototype.hasOwnProperty.call(rec, token) ? String(rec[token]) : full;
+    return Object.hasOwn(rec, token) ? String(rec[token]) : full;
   });
 }
 
@@ -400,6 +156,7 @@ function translateCore(text: string, lang: ResolvedLanguage, depth: number): str
   // Try parameterized patterns
   const patterns = getPatterns(lang);
   for (const pat of patterns) {
+    if (!text.includes(pat.requiredLiteral)) continue;
     const m = pat.regex.exec(text);
     if (!m) continue;
     const values = new Map<number, string>();
@@ -567,13 +324,17 @@ export function isExemptElement(el: Element | null): boolean {
   return false;
 }
 
-function applyElementI18n(el: Element, lang: ResolvedLanguage): void {
-  if (!el || typeof el.getAttribute !== 'function' || isExemptElement(el)) return;
+function applyElementI18n(el: Element, lang: ResolvedLanguage, pending?: { attr: string; value: string }): void {
+  if (!el || typeof el.getAttribute !== 'function' || isExemptElement(el)) {
+    if (pending) el.setAttribute(pending.attr, pending.value);
+    return;
+  }
 
   // Check attributes
   let attrMap = elementAttrSource.get(el);
   for (const attr of TRANSLATED_ATTRS) {
-    const val = el.getAttribute(attr);
+    const writing = pending?.attr === attr;
+    const val = writing ? pending.value : el.getAttribute(attr);
     if (val === null || !val.trim()) continue;
     if (!attrMap) {
       attrMap = new Map();
@@ -588,7 +349,7 @@ function applyElementI18n(el: Element, lang: ResolvedLanguage): void {
     }
     const nextVal = lang === 'ko' ? tr(enVal, 'ko') : enVal;
     attrMap.set(attr, { en: enVal, lastApplied: nextVal });
-    if (val !== nextVal) {
+    if (writing || val !== nextVal) {
       el.setAttribute(attr, nextVal);
     }
   }
@@ -618,17 +379,23 @@ function applyElementI18n(el: Element, lang: ResolvedLanguage): void {
 }
 
 function applyTextNodeI18n(node: Node, lang: ResolvedLanguage): void {
+  const raw = node.nodeValue;
+  if (!raw) return;
+  const nextText = translatedText(node, lang, raw);
+  if (raw !== nextText) node.nodeValue = nextText;
+}
+
+function translatedText(node: Node, lang: ResolvedLanguage, raw: string): string {
   const parent = node.parentElement;
-  if (!parent || isExemptElement(parent)) return;
+  if (!parent || isExemptElement(parent)) return raw;
   const parentTagUpper = parent.tagName?.toUpperCase();
   if (parentTagUpper === 'PRE' || parentTagUpper === 'TEXTAREA' || parent.closest?.('pre, textarea')) {
-    return;
+    return raw;
   }
   if (parentTagUpper === 'P' && parent.classList?.contains('hint') && elementHintSource.has(parent)) {
-    return;
+    return raw;
   }
-  const raw = node.nodeValue;
-  if (!raw || !raw.trim()) return;
+  if (!raw.trim()) return raw;
 
   const existing = textNodeSource.get(node);
   let enText: string;
@@ -659,14 +426,12 @@ function applyTextNodeI18n(node: Node, lang: ResolvedLanguage): void {
           enTrimmed === 'back' ||
           parent.parentElement?.id === 'cuts-add' ||
           parent.parentElement?.getAttribute?.('data-cuts-add') === 'draw'));
-    if (!allow) return;
+    if (!allow) return raw;
   }
 
   const nextText = lang === 'ko' ? tr(enText, 'ko') : enText;
   textNodeSource.set(node, { en: enText, lastApplied: nextText });
-  if (raw !== nextText) {
-    node.nodeValue = nextText;
-  }
+  return nextText;
 }
 
 export function sourceTextContent(node: Node | null | undefined): string {
@@ -696,19 +461,25 @@ export function setSourceText(node: Element, value: string): boolean {
   // #356: a lone text child keeps its node (a characterData change, not a childList swap that wakes every
   // subtree observer), and the text is translated here, so the DOM observer has nothing left to do.
   const only = count === 1 ? node.childNodes[0] : null;
-  if (only && only.nodeType === 3) only.nodeValue = value;
-  else node.textContent = value;
+  if (only && only.nodeType === 3) {
+    // An option's exemption can depend on its value, which can itself come from the new text.
+    if (!node.closest?.('option') && translateNow(() => {
+      only.nodeValue = translatedText(only, currentLanguage, value);
+    })) return true;
+    only.nodeValue = value;
+  } else node.textContent = value;
   const written = node.childNodes?.[0];
   if (written && written.nodeType === 3) translateNow(() => applyTextNodeI18n(written, currentLanguage));
   return true;
 }
 
 /** #356: apply the observer's own translation at the write, so the frame's mutation records arrive already settled. */
-function translateNow(apply: () => void): void {
-  if (!domObserver || isApplyingDom) return;
+function translateNow(apply: () => void): boolean {
+  if (!domObserver || isApplyingDom) return false;
   isApplyingDom = true;
   try {
     apply();
+    return true;
   } finally {
     isApplyingDom = false;
   }
@@ -737,6 +508,9 @@ export function sourceAttribute(el: Element, attr: string): string | null {
 /** #347: the attribute counterpart of `setSourceText`, for attributes the DOM observer translates. */
 export function setSourceAttribute(el: Element, attr: string, value: string): boolean {
   if (sourceAttribute(el, attr) === value) return false;
+  // Resolve the changed attribute from its source before writing, still settling its siblings and rich hints.
+  if (value.trim() && TRANSLATED_ATTRS.some(name => name === attr) &&
+      translateNow(() => applyElementI18n(el, currentLanguage, { attr, value }))) return true;
   el.setAttribute(attr, value);
   translateNow(() => applyElementI18n(el, currentLanguage));
   return true;
