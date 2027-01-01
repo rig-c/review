@@ -8,13 +8,13 @@ import {bindStageComments,pairCommentRows,stageCommentElements} from './stage-co
 import {sharedTurnDials} from '../src/turn-pad.ts';
 import {bindTurnPad} from './turn-pad.ts';
 import {PartExplorer,loadPartModel} from './part-selection.ts';
-import {AnimationInspectionPanel} from './animation-inspection.ts';
+import {bindPairScreenJobs} from './pair-screen-jobs.ts';
 import {PartThumbnails,pageRegionTable} from './part-thumbnails.ts';
 import {CanvasRenderer,loadModel,RigPlayer,type BoneAdjust,type ModelAssets} from '@rig-c/play';
 import {movePairHandles as presentMovePairHandles,bindPairFocus as presentBindPairFocus,renderOrderedLayout as presentRenderOrderedLayout,pairPaneLabels as presentPairPaneLabels} from './viewport-pair.ts';
 import {rendererStatus} from './renderer-status.ts';
 import {panelMake} from './view-controls.ts';
-import {stageChanged as updateDensityPending,writeRebuildDraft,stageResetRebuild,type StageJobScreen,bindRequirementsCatalog,bindMeshFolds,type AppliedHistoryView,type RebuildStatusView} from './rebuild-client.ts';
+import {writeRebuildDraft,type RebuildStatusView} from './rebuild-client.ts';
 import {selectedInspector} from './workspace-ui.ts';
 import {sourceTextContent,t} from './i18n.ts';
 import {activeBlocksUI,restoreActiveBlocksUI} from './inspector-blocks.ts';
@@ -24,19 +24,17 @@ import {parseBookmark,connectInspectionPersistence,restoredZoom,restoreTransacti
 import {feedbackLastFrame} from '../src/feedback-validation.ts';
 import {createWindModel,environmentFor,loadModelDocument} from '../src/environment.ts';
 import {type StageWorld} from './environment-world.ts';
-import {type RequirementsPanel} from './requirements-panel.ts';
 import {composeStageAdjust} from './preview.ts';
-import {bindSideBuilds,pairSideData,type PairContext} from './pair-side-builds.ts';
+import {pairSideData,type PairContext} from './pair-side-builds.ts';
 
 /** One ordered comparison per mounted workspace. Mutable editor state follows focus. */
 export function bindPairScreen(live:PairContext){
  const {stage,screenUrl,inputRoot,viewport,paneFrame,updateCamera,cameraAction,fitActiveCamera}=live;
- const {api,pairSidePrefix,pairSinks,pairJobsUI,handoffRefresh,rigStageJobState,rigStageJobs,
-  showRebuildStatus,renderApplied,renderAppliedBlocks,appliedStatus,refreshApplied,refreshDensityStrip,
-  runReadings,renderReadingTicks,loadRequirements,renderStrip,renderDropNotices}=live;
+ const {api,pairSidePrefix,pairJobsUI,showRebuildStatus,renderApplied,refreshApplied,refreshDensityStrip,
+  renderReadingTicks,loadRequirements,renderStrip,renderDropNotices}=live;
  const {assetUrl,stageLoadInputs,createInspectionPlayer,pairThumbnails,readSetupChest,boneSetup,
   populateChestBones,updateChestMapping,renderChest,refreshPhysics,refreshAnimationInspection}=live;
- const {stageWorld,useWorld,worldFor,checkAnimation,applyEnvironment,setAdjust,environmentApplied,
+ const {applyEnvironment,setAdjust,environmentApplied,
   renderEnvironment,stepEnvironment,restoreEnvironment,environmentInputs,syncEnvironmentInputs,
   canRepeatIdle,renderIdle,playPreview,clipMoved,mayRender}=live;
  const {applyControlLayers,dispatchSharedControl,bindScreenControl,pairToolBusy,commentPreviewRefusal,
@@ -46,99 +44,19 @@ export function bindPairScreen(live:PairContext){
   button,lifecycle,waitForActive,fitCamera,isActive,toolSide,layers,showInspector,managed,
   select,text,input,viewDisposers,onScreenLanguage}=stage;
 
-const {captureSideBuild,restoreSideBuild}=bindSideBuilds(live);
-const sideBuilds:Partial<Record<PairSide,ReturnType<typeof captureSideBuild>>>={};
+const {captureSideBuild,restoreSideBuild,sideBuilds,sideAnimation,pairRequirementsCatalog,
+ readSideJobState,loadPairRebuildStatus,pairHandoffs,refreshPairApplied,pairStageJobs,
+ pairRequirements,pairFolds}=bindPairScreenJobs(live,swapOrderedRig);
 const sideInputs:Partial<Record<PairSide,ReturnType<typeof captureInputs>>>={};
 let defaultSideInputs:ReturnType<typeof captureInputs>={};
-const sideAnimation:Partial<Record<PairSide,ReturnType<AnimationInspectionPanel['exportSideState']>>>={};
 const pairTurnAdjust:Partial<Record<PairSide,BoneAdjust|null>>={};
-const bindPairFolds=(side:PairSide)=>bindMeshFolds(pairSinks[side],()=>live.pairData!.animation,runReadings,()=>live.meshPanel);
-const pairFolds={a:bindPairFolds('a'),b:bindPairFolds('b')};
-
-const pairRequirementsCatalog:Partial<Record<PairSide,Parameters<RequirementsPanel['load']>[0]>>={};
-const pairRequirements=Object.fromEntries((['a','b'] as const).map(side=>[side,
- bindRequirementsCatalog({root:screenDom,api,path:pairSidePrefix(side)+'/requirements',ui:pairSinks[side],panel:()=>live.requirementsPanel,
-  save:catalog=>{pairRequirementsCatalog[side]=catalog;}})
-])) as Record<PairSide,ReturnType<typeof bindRequirementsCatalog>>;
-const pairHandoffs=Object.fromEntries((['a','b'] as const).map(side=>[side,handoffRefresh.bind({
- api,path:pairSidePrefix(side)+'/rebuild',ui:pairSinks[side],
- read:()=>readSideJobState(side).rebuildStatus,save:next=>{if(side===live.editSide)live.rebuildStatus=next;else if(sideBuilds[side])sideBuilds[side]!.rebuildStatus=next;},
-})])) as Record<PairSide,ReturnType<typeof handoffRefresh.bind>>;
-const pairMode=()=>selectedInspector(screenDom)==='rig'?'setup' as const:selectedInspector(screenDom)==='playback'?'animate' as const:'compare' as const;
+const pairMode=()=>{
+ const inspector=selectedInspector(screenDom);
+ return inspector==='rig'?'setup' as const:inspector==='playback'?'animate' as const:'compare' as const;
+};
 const pairBinding=():InspectionBinding=>({mode:'compare',sourceHash:live.pairData!.sourceHash,
  rigs:[live.pairData!.a.reviewedSource.rig?.sha256??null,live.pairData!.b.reviewedSource.rig?.sha256??null]});
 
-function readSideJobState(side:PairSide):StageJobScreen['state'] {
- return side===live.editSide?rigStageJobState:sideBuilds[side]!;
-}
-async function loadPairRebuildStatus(side:PairSide):Promise<RebuildStatusView|null> {
- try {
-  const status=await api<RebuildStatusView>(pairSidePrefix(side)+'/rebuild');
-  if(side===live.editSide){live.rebuildStatus=status;showRebuildStatus(status);}
-  else if(sideBuilds[side])sideBuilds[side]!.rebuildStatus=status;
-  return status;
- }catch(error){
-  if(side===live.editSide){
-   live.rebuildStatus=null;
-   const reason=`REBUILD_STATUS_UNAVAILABLE: ${errorText(error)}`;live.chestEditor?.notify(reason,true);live.animationPanel?.loadSource(null,reason);
-  }else if(sideBuilds[side])sideBuilds[side]!.rebuildStatus=null;
-  return null;
- }
-}
-const pairStageJobs=Object.fromEntries((['a','b'] as const).map(side=>{
- const ui=pairSinks[side];
- const selected=()=>live.editSide===side;
- const state=new Proxy({} as StageJobScreen['state'],{
-  get:(_state,key)=>Reflect.get(readSideJobState(side),key),
-  set:(_state,key,value)=>Reflect.set(readSideJobState(side),key,value),
- });
- const setBusy=(value:boolean)=>{
-  live.rebuildBusy=value;live.pairRebuildOwner=value?side:null;
-  ui.projectBusy('rebuild',value,busy=>live.chestEditor?.rebuildState({busy,applied:!!live.appliedOnStage}));
-  ui.render(renderApplied);live.comments?.refresh();
-  if(!value)void refreshPairApplied(side);
- };
- const screen:StageJobScreen={
-  ...rigStageJobs,state,path:pairSidePrefix(side)+'/rebuild',draft:undefined,selected,buildLetter:side==='a'?'A':'B',
-  loadStatus:()=>loadPairRebuildStatus(side),setBusy,setScopedBusy:setBusy,
-  world:()=>selected()?stageWorld():null,schedule:()=>selected()&&useWorld()?worldFor(checkAnimation()):null,
-  swap:({url,prefix,hash},world,clip)=>swapOrderedRig(side,url,prefix,hash,world,clip),
-  target:(next,stripId)=>({url:new URL(live.access.route(next.url),screenUrl.href).href,
-   prefix:live.access.route(stripId?`/compare-density-strip/${side}/${stripId}/${next.id}/`:`/compare-rebuild/${side}/${next.id}/`),hash:next.hash}),
-  changed:change=>updateDensityPending(state,change,()=>refreshDensityStrip(side)),
-  message:(value,error)=>ui.outcome('message',()=>message(value,error),()=>message('Inspecting both rigs at the actual reference video time.')),
-  chest:()=>selected()?live.chestEditor:null,mesh:()=>selected()?live.meshPanel:null,retarget:()=>selected()?live.retargetPanel:null,
-  animation:()=>selected()?live.animationPanel:null,
-  inactive:(ops,status,clearSelection)=>{
-   const cached=sideAnimation[side];if(!cached)return;
-   if(ops)cached.appliedOps=ops.map(op=>structuredClone(op));
-   if(status)cached.editorStatus=status;
-   if(clearSelection){cached.selectedKey=null;cached.selectedKeys=[];}
-  },
-  rememberAnimation:()=>{if(selected()&&live.animationPanel)sideAnimation[side]=live.animationPanel.exportSideState();},
-  chestOutput:()=>({
-   progress:write=>ui.transient('chest',write,()=>live.chestEditor?.notify('',false)),
-   notice:(value,error,lines)=>ui.outcome('chest',()=>live.chestEditor?.notify(value,error,lines),()=>live.chestEditor?.notify('',false)),
-   message:(value,error)=>ui.outcome('message',()=>message(value,error),()=>message('Inspecting both rigs at the actual reference video time.')),
-  }),
-  writeDraft:()=>{if(selected())writeRebuildDraft(el('rebuild-applied'),state.appliedOnStage);},
-  undoStatus:(value,error)=>ui.outcome('undo',()=>appliedStatus(value,error),()=>appliedStatus('')),
-  finishUndo:job=>ui.render(()=>renderAppliedBlocks(job)),
-  undoReadouts:(cuts,cloth)=>ui.render(()=>{live.cutsPanel?.shown(cuts);live.clothPanel?.shown(cloth);}),
-  redrawUndo:()=>ui.render(()=>redrawOverlay(true)),
-  restoreUndoRetarget:undefined,setRetargetClock:undefined,selectRetargetPlayback:undefined,
-  finishReset:()=>{if(selected())writeRebuildDraft(el('rebuild-applied'),null);},
-  resetForAnimation:()=>stageResetRebuild(screen,screen.world(),ui),
- };
- return [side,screen];
-})) as Record<PairSide,StageJobScreen>;
-async function refreshPairApplied(side:PairSide):Promise<void> {
- try{
-  const history=await api<AppliedHistoryView>(pairSidePrefix(side)+'/rebuild/history');
-  const state=readSideJobState(side);if(!state)return;
-  state.appliedHistory=history;if(side===live.editSide)renderApplied();
- }catch{return;}
-}
 function movePairHandles():void {return presentMovePairHandles(stage);}
 function captureEditorInputs():ReturnType<typeof captureInputs>{
  const fields={...captureInputs(el('inspector-rig')),...captureInputs(el('inspector-playback'))};
@@ -221,6 +139,7 @@ function refreshPairMode():void {
 }
 function pairPaneLabels(trace:CompareTrace|null):void {return presentPairPaneLabels(stage, trace);}
 function releasePairThumbnails(side:PairSide):void {
+ if((side!=='a'&&side!=='b')||!Object.hasOwn(pairThumbnails,side))return;
  pairThumbnails[side]?.dispose();
  delete pairThumbnails[side];
 }
@@ -260,14 +179,20 @@ async function prepareOrderedRig(side:PairSide,url:string,prefix:string,hash:str
   const page=new URL(name,base);if(page.origin!==screenUrl.origin||!page.pathname.startsWith(prefix))throw new Error(`${side}: model page escapes its package`);
   return page.href;
  }});
- if(live.disposed){loaded.dispose();throw new DOMException('Reference seek aborted','AbortError');}
- const clip=loaded.animations.find(item=>item.name===animation)??(scratch?loaded.animations.find(item=>item.name===live.pairData!.animation)??loaded.animations[0]:undefined);
- if(!clip&&!scratch){loaded.dispose();throw new Error(`${side.toUpperCase()}: animation "${animation}" Not supplied`);}
- const staging=panelMake('div');
- const rig=createInspectionPlayer(staging,loaded);
- try{rig.environment(null);if(clip){rig.play(clip.name,{loop:false});rig.pause();if(at>0)rig.seek(Math.min(at,clip.duration));}else rig.clear();rig.draw();}
- catch(error){rig.dispose();loaded.dispose();throw error;}
- return {rig,loaded,inputs,staging,duration:clip?.duration??0};
+ let rig:RigPlayer|undefined;
+ try{
+  if(live.disposed)throw new DOMException('Reference seek aborted','AbortError');
+  const clip=loaded.animations.find(item=>item?.name===animation)??(scratch?
+   loaded.animations.find(item=>item?.name===live.pairData!.animation)??loaded.animations.find(Boolean):undefined);
+  if(!clip&&!scratch)throw new Error(`${side.toUpperCase()}: animation "${animation}" Not supplied`);
+  const staging=panelMake('div');
+  rig=createInspectionPlayer(staging,loaded);
+  rig.environment(null);
+  if(clip){rig.play(clip.name,{loop:false});rig.pause();if(at>0)rig.seek(Math.min(at,clip.duration));}
+  else rig.clear();
+  rig.draw();
+  return {rig,loaded,inputs,staging,duration:clip?.duration??0};
+ }catch(error){rig?.dispose();loaded.dispose();throw error;}
 }
 async function swapOrderedRig(side:PairSide,url:string,prefix:string,hash:string,world?:StageWorld|null,clip?:string):Promise<void> {
  const transport=live.pairTransport!,resume=transport.playing,at=transport.time??0,resumeGeneration=live.activation;
@@ -568,7 +493,9 @@ async function startOrderedPair():Promise<void> {
   await waitForActive();
   bindPairComments();
   renderIdle();
-  input('idle-repeat').onchange=()=>{renderIdle();if(canRepeatIdle())void playPreview();};
+  const repeat=input('idle-repeat'),onRepeat=()=>{renderIdle();if(canRepeatIdle())void playPreview();};
+  repeat.onchange=onRepeat;
+  viewDisposers.push(()=>{if(repeat.onchange===onRepeat)repeat.onchange=null;});
   if(!restored&&canRepeatIdle())void playPreview();
  }else {
   const state=live.pairTransport.eligibility;

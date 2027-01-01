@@ -1,7 +1,6 @@
 import type {BoneAdjust,PosedFrame,RigPlayer} from '@rig-c/play';
 import {
  boneHierarchy,
- readAnimationInspection,
  type AnimationInspection,
  type InspectionTarget,
  type InspectionTrack,
@@ -12,7 +11,6 @@ import {
  overlayDraftOnInspection,
  type AnimationEditGate,
  type AnimationSourceOp,
- type EasingTuple,
  type TrackClassification,
 } from '../src/animation-ops.ts';
 import type {AppliedAnimation} from '../src/applied-context.ts';
@@ -23,6 +21,8 @@ import {animationPreviewAdjust} from './preview.ts';
 import {actionButton as button} from './view-controls.ts';
 import {formatSeconds} from './format-seconds.ts';
 import {isMotionNumber} from '../src/animation-ops-curves.ts';
+import {bindAnimationInspectionEvents} from './animation-inspection-events.ts';
+import {readPanelInspection} from './animation-inspection-source.ts';
 import {AnimationDraftCache} from './animation-draft-cache.ts';
 import type {AnimationView} from './animation-panel-view.ts';
 import {AnimationDock} from './animation-panel-dock.ts';
@@ -33,6 +33,15 @@ import {AnimationStage,type PoseGesture} from './animation-panel-stage.ts';
 import {AnimationKeySelection} from './animation-panel-selection.ts';
 export {buildRulerTicks} from './animation-timeline-math.ts';
 export {formatSeconds} from './format-seconds.ts';
+
+/** A changed handoff can invalidate a later op. Retain the same replayable prefix on every reload. */
+function replayAnimationDraft(text:string,easings:AnimationSourceView['easings'],ops:readonly AnimationSourceOp[]=[]){
+ const builder=new AnimationOpBuilder(text,easings??undefined);
+ for(const op of ops){
+  try{builder.apply(op);}catch{break;}
+ }
+ return builder;
+}
 
 export interface AnimationPanelOptions {
  active?:()=>boolean;
@@ -100,7 +109,7 @@ export class AnimationInspectionPanel {
  private readonly stage:AnimationStage;
  private readonly keySelection:AnimationKeySelection;
  private space=false;
- private disposers:(()=>void)[]=[];
+ private readonly unbindEvents:()=>void;
 
  private source:AnimationSourceView|null=null;
  private sourceLoaded=false;
@@ -162,37 +171,26 @@ export class AnimationInspectionPanel {
   });
   this.curves=new AnimationCurves(this,view,this.timeline,this.keys);
   this.stage=new AnimationStage(this,view,()=>this.space,value=>this.has(value),()=>this.document,rebuild=>this.refreshEdit(rebuild));
-  const key=(e:KeyboardEvent)=>{
-   if(options.active?.()===false){if(e.code==='Space'&&e.type==='keyup')this.space=false;return;}
-   if(e.code==='Space'){this.space=e.type==='keydown';this.stage.refreshPick();}
-   if(e.type==='keydown'&&(e.key==='Delete'||e.key==='Backspace')&&!this.isBusy){
-    const active=document.activeElement as Element|null;
-    const inField=active&&typeof active.closest==='function'&&active.closest('input,textarea,select');
-    const inHost=active&&typeof this.options.host.contains==='function'&&this.options.host.contains(active);
-    if(!inField&&inHost){
-     if(this.selectedKeys.length>1){
-      e.preventDefault();
-      this.deleteSelection();
-     }else if(this.selectedKey&&this.selectedKey.animation===this.animation){
-      e.preventDefault();
-      this.deleteKey(this.selectedKey.trackIndex,this.selectedKey.keyIndex);
-     }
+  this.unbindEvents=bindAnimationInspectionEvents({
+   host,active:options.active,
+   space:down=>{
+    if(this.space===down)return;
+    this.space=down;
+    if(options.active?.()!==false)this.stage.refreshPick();
+   },
+   blur:()=>{this.space=false;if(options.active?.()!==false)this.stage.resetPick();},
+   remove:event=>{
+    if(this.isBusy)return;
+    if(this.selectedKeys.length>1){
+     event.preventDefault();
+     this.deleteSelection();
+    }else if(this.selectedKey&&this.selectedKey.animation===this.animation){
+     event.preventDefault();
+     this.deleteKey(this.selectedKey.trackIndex,this.selectedKey.keyIndex);
     }
-   }
-  };
-  const blur=()=>{this.space=false;if(options.active?.()!==false)this.stage.resetPick();};
-  window.addEventListener('keydown',key);window.addEventListener('keyup',key);window.addEventListener('blur',blur);
-  this.disposers.push(()=>{window.removeEventListener('keydown',key);window.removeEventListener('keyup',key);window.removeEventListener('blur',blur);});
-
-  if(typeof ResizeObserver!=='undefined'&&typeof host.closest==='function'){
-   const playbackPanel=host.closest<HTMLElement>('[data-inspector-panel]');
-   const dockPanel=host.closest<HTMLElement>('.inspector');
-   const ro=new ResizeObserver(()=>{this.timeline.syncDockHeight(true);});
-   if(playbackPanel)ro.observe(playbackPanel);
-   if(dockPanel&&dockPanel!==playbackPanel)ro.observe(dockPanel);
-   ro.observe(host);
-   this.disposers.push(()=>ro.disconnect());
-  }
+   },
+   resize:()=>this.timeline.syncDockHeight(true),
+  });
   this.show('timeline');
   this.renderEditorBar();
  }
@@ -203,8 +201,9 @@ export class AnimationInspectionPanel {
 
  setStagePoseMode(mode:'rotate'|'translate',lockedByUser=true){
   if(mode!=='rotate'&&mode!=='translate')return;
-  this.poseMode=mode;
   if(lockedByUser)this.poseModeLockedByUser=true;
+  if(this.poseMode===mode)return;
+  this.poseMode=mode;
   for(const pb of this.dock.poseModeButtons){
    pb.setAttribute('aria-pressed',String(pb.dataset.stagePoseMode===this.poseMode));
   }
@@ -315,11 +314,7 @@ export class AnimationInspectionPanel {
   this.sourceFallbackReason=fallbackReason;
   if(source?.available&&source.text){
    if(!this.builder||this.builder.baseText!==source.text){
-    const prevOps=this.builder?[...this.builder.ops]:[...this.appliedOps];
-    this.builder=new AnimationOpBuilder(source.text,(source.easings??undefined) as Readonly<Record<string,EasingTuple>>|undefined);
-    for(const op of prevOps){
-     try{this.builder.apply(op);}catch{break;}
-    }
+    this.builder=replayAnimationDraft(source.text,source.easings,this.builder?.ops??this.appliedOps);
    }
   }else{
    this.builder=null;
@@ -351,19 +346,23 @@ export class AnimationInspectionPanel {
   this.curves.clearChannel();
   this.stage.clear();
   try{
-   this.baseInspection=readAnimationInspection(doc,animation);
-   boneHierarchy(this.baseInspection);
+   this.inspection=readPanelInspection(doc,animation);
+   // Build and validate the hierarchy once, before making the model available for draft replay.
+   this.renderTree();
+   this.baseInspection=this.inspection;
    this.syncEffectiveInspection(true);
    this.dock.status.textContent=`${animation||'Setup'} · ${this.inspection!.tracks.length} stored tracks · key times in seconds; frames require a declared clock.`;
    this.dock.status.title=this.dock.status.textContent;
   }catch(e){
+   this.inspection=null;
+   this.baseInspection=null;
+   this.renderTree();
    this.dock.status.textContent=e instanceof Error?e.message:String(e);
    this.dock.status.title=this.dock.status.textContent;
   }
   if(this.selection.value()&&!this.has(this.selection.value()))this.selection.select(null);
   this.dock.renderGateBanner();
   this.renderEditorBar();
-  this.renderTree();
   this.renderSelection();
  }
 
@@ -408,9 +407,13 @@ export class AnimationInspectionPanel {
   return this.draft.tracks(this.builder,this.animation);
  }
 
+ private differsFromApplied(ops:readonly AnimationSourceOp[]):boolean{
+  if(ops.length!==this.appliedOps.length)return true;
+  return ops.length>0&&JSON.stringify(ops)!==JSON.stringify(this.appliedOps);
+ }
+
  hasUnappliedPreview():boolean{
-  if(!this.builder)return false;
-  return JSON.stringify(this.builder.ops)!==JSON.stringify(this.appliedOps);
+  return !!this.builder&&this.differsFromApplied(this.builder.ops);
  }
 
  ops():readonly AnimationSourceOp[]{
@@ -419,8 +422,7 @@ export class AnimationInspectionPanel {
 
  unappliedOps():readonly AnimationSourceOp[]{
   const all=this.ops();
-  if(!this.hasUnappliedPreview())return [];
-  return all;
+  return this.differsFromApplied(all)?all:[];
  }
 
  overlaidInspection():AnimationInspection|null{
@@ -442,13 +444,14 @@ export class AnimationInspectionPanel {
    if(notifyPreview)this.options.preview?.(null,false);
    return;
   }
-  const hasPreview=this.hasUnappliedPreview();
+  const ops=this.ops();
+  const hasPreview=!!this.builder&&this.differsFromApplied(ops);
   if(hasPreview&&this.builder){
    try{
     this.inspection=overlayDraftOnInspection(
      this.baseInspection,
      this.builder.text,
-     (this.source?.easings??undefined) as Readonly<Record<string,EasingTuple>>|undefined,
+     this.source?.easings??undefined,
     );
    }catch{
     this.inspection=this.baseInspection;
@@ -465,7 +468,7 @@ export class AnimationInspectionPanel {
    if(hasPreview&&this.inspection&&this.builder){
     const clss=this.tracksInfo();
     const editedBones=new Set<string>();
-    for(const op of [...this.builder.ops,...this.appliedOps]){
+    for(const op of [...ops,...this.appliedOps]){
      if(op.animation===this.animation){
       const c=clss[op.track];
       if(c&&c.targetKind==='bone'&&c.target)editedBones.add(c.target);
@@ -524,10 +527,7 @@ export class AnimationInspectionPanel {
  syncApplied(applied:AppliedAnimation|null){
   this.appliedOps=applied?applied.ops.map(o=>structuredClone(o)):[];
   if(this.source?.available&&this.source.text){
-   this.builder=new AnimationOpBuilder(this.source.text,(this.source.easings??undefined) as Readonly<Record<string,EasingTuple>>|undefined);
-   for(const op of this.appliedOps){
-    try{this.builder.apply(op);}catch{break;}
-   }
+   this.builder=replayAnimationDraft(this.source.text,this.source.easings,this.appliedOps);
   }
   this.syncEffectiveInspection(true);
   this.renderEditorBar();
@@ -544,8 +544,9 @@ export class AnimationInspectionPanel {
    this.options.pause?.();
    this.builder!.apply(op);
    this.refreshEdit(!opts.skipTimelineDomRebuild);
-   this.setEditorStatus(`Applied ${op.op} on ${op.animation} track ${op.track} (${this.builder!.ops.length} pending op(s), preview active).`,false);
-   return {ok:true,ops:this.builder!.ops};
+   const ops=this.builder!.ops;
+   this.setEditorStatus(`Applied ${op.op} on ${op.animation} track ${op.track} (${ops.length} pending op(s), preview active).`,false);
+   return {ok:true,ops};
   }catch(e){
    const msg=e instanceof Error?e.message:String(e);
    this.setEditorStatus(msg,true);
@@ -612,8 +613,9 @@ export class AnimationInspectionPanel {
    this.selectedKey=null;
    this.selectedKeys=[];
    this.refreshEdit(true);
-   this.setEditorStatus(`Deleted ${targets.length} selected key(s) (${this.builder!.ops.length} pending op(s)).`,false);
-   return {ok:true,ops:this.builder!.ops};
+   const ops=this.builder!.ops;
+   this.setEditorStatus(`Deleted ${targets.length} selected key(s) (${ops.length} pending op(s)).`,false);
+   return {ok:true,ops};
   }catch(e){
    const msg=e instanceof Error?e.message:String(e);
    this.setEditorStatus(msg,true);
@@ -635,8 +637,9 @@ export class AnimationInspectionPanel {
    this.syncTimelineKeysInPlace();
    this.syncKeyInspectorInPlace();
    this.renderChannels();
-   this.setEditorStatus(`Moved ${selections.length} selected key(s) by ${formatSeconds(deltaTime)} s (${this.builder!.ops.length} pending op(s)).`,false);
-   return {ok:true,ops:this.builder!.ops};
+   const ops=this.builder!.ops;
+   this.setEditorStatus(`Moved ${selections.length} selected key(s) by ${formatSeconds(deltaTime)} s (${ops.length} pending op(s)).`,false);
+   return {ok:true,ops};
   }catch(e){
    const msg=e instanceof Error?e.message:String(e);
    this.setEditorStatus(msg,true);
@@ -655,10 +658,7 @@ export class AnimationInspectionPanel {
 
  clearPending():void{
   if(!this.builder||!this.source?.text)return;
-  this.builder=new AnimationOpBuilder(this.source.text,(this.source.easings??undefined) as Readonly<Record<string,EasingTuple>>|undefined);
-  for(const op of this.appliedOps){
-   try{this.builder.apply(op);}catch{break;}
-  }
+  this.builder=replayAnimationDraft(this.source.text,this.source.easings,this.appliedOps);
   this.refreshEdit(true);
   this.setEditorStatus('Discarded unapplied animation edits.',false);
  }
@@ -666,7 +666,7 @@ export class AnimationInspectionPanel {
  resetEdits():void{
   this.appliedOps=[];
   if(this.source?.available&&this.source.text){
-   this.builder=new AnimationOpBuilder(this.source.text,(this.source.easings??undefined) as Readonly<Record<string,EasingTuple>>|undefined);
+   this.builder=replayAnimationDraft(this.source.text,this.source.easings);
   }
   this.selectedKey=null;
   this.selectedKeys=[];
@@ -686,7 +686,7 @@ export class AnimationInspectionPanel {
  }
 
  selectKeys(selections:ReadonlyArray<{track:number;key:number}>):boolean{
-  return this.keySelection.selectKeys(selections);
+  return this.keySelection.selectKeys(selections.filter((item,i)=>Object.hasOwn(selections,i)&&item!=null));
  }
 
  selectKey(trackIndex:number,keyIndex:number):boolean{
@@ -725,8 +725,9 @@ export class AnimationInspectionPanel {
 
  private renderTree(){
   const pane=this.dock.panes.get('tree')!;pane.replaceChildren();if(!this.inspection)return;
+  const hierarchy=boneHierarchy(this.inspection);
   pane.append(button('Whole rig',()=>this.select(null)));const root=document.createElement('ul');root.className='animation-tree';pane.append(root);const parents=new Map<string,HTMLElement>();
-  for(const b of boneHierarchy(this.inspection)){
+  for(const b of hierarchy){
    const li=document.createElement('li'),pick=button(b.name,()=>this.select({kind:'bone',name:b.name}));pick.dataset.treeKind='bone';pick.dataset.treeName=b.name;li.append(pick);(b.parent?parents.get(b.parent)??root:root).append(li);
    const children=document.createElement('ul');li.append(children);parents.set(b.name,children);
    for(const name of b.slots){const row=document.createElement('li'),slot=button('◇ '+name,()=>this.select({kind:'slot',name}));slot.dataset.treeKind='slot';slot.dataset.treeName=name;row.append(slot);children.append(row);}
@@ -760,7 +761,7 @@ export class AnimationInspectionPanel {
 
  dispose(){
   this.cancelDrags();
-  for(const dispose of this.disposers)dispose();
+  this.unbindEvents();
   this.stage.dispose();
  }
 }
