@@ -1,9 +1,9 @@
 import {checkpointEvidenceFields, planPictureFields} from './job-checkpoint-evidence.ts';
 import {
-  JOB_RECORD_INSTANCE_SCHEMA, JOB_RECORD_SOURCE_SCHEMA, type JobCheckpointEvidence, type JobFileIdentity,
-  type JobPlanIdentity, type JobSha256, type OptionContext, type OptionSource, type PlanContext,
+  JOB_RECORD_INSTANCE_SCHEMA, JOB_RECORD_SOURCE_SCHEMA, type JobFileIdentity, type JobSha256,
+  type OptionContext, type OptionSource, type PlanContext,
   type PlanSource, type ProjectRecord, type RecordOptionResult, type RecordOptionSetBinding,
-  type RecordPlanResult, type RecordPlanSubject, type RecordResult, type RecordSource, type RecordSubject,
+  type RecordPlanResult, type RecordResult, type RecordSource, type RecordSubject,
 } from './job-contract.ts';
 import { JobError, jobId, jobSha } from './job-validation.ts';
 import { asCode, exactObject, jobHash, jobObject, parseFileRow } from './job-api-common.ts';
@@ -12,25 +12,9 @@ import {
   type ParsedRecordPayload, commitFields, directionReviewFields, parseFileClosure, parseOptionSubjects,
   parsePlanIdentity, parsePlanSubjects, parseRecordClosureAndSubjects, parseRecordPublishedContext,
 } from './job-api-record-context.ts';
+import { type RecordSourceDigestInput, recordPayload, optionSelection, declaresRecordSubject } from './job-api-record-shape.ts';
 
-export interface RecordSourceDigestInput {
-  readonly checkpointEvidence?: readonly JobCheckpointEvidence[];
-  readonly planPicture?: JobFileIdentity;
-  readonly schema?: typeof JOB_RECORD_SOURCE_SCHEMA;
-  readonly sourceHash?: JobSha256;
-  readonly projectHash?: JobSha256;
-  readonly commit?: string;
-  readonly subject?: 'option-set' | 'plan';
-  readonly record: ProjectRecord;
-  readonly selection: RecordResult;
-  readonly inputs: readonly JobFileIdentity[];
-  readonly optionSet: { readonly id: string; readonly sha256: JobSha256 } | null;
-  readonly optionSetFile: JobFileIdentity | null;
-  readonly plan: JobPlanIdentity | null;
-  readonly subjects: readonly RecordSubject[];
-  readonly files: readonly JobFileIdentity[];
-  readonly optionSets?: readonly RecordOptionSetBinding[];
-}
+export { type RecordSourceDigestInput, isRecordSource } from './job-api-record-shape.ts';
 
 export function serializeRecordSourceDigestPayload(input: RecordSourceDigestInput): string {
   const item = asCode(
@@ -57,7 +41,7 @@ export function serializeRecordSourceDigestPayload(input: RecordSourceDigestInpu
     'JOB_SOURCE_MISMATCH',
   );
   for (const key of ['record', 'selection', 'inputs', 'optionSet', 'optionSetFile', 'plan', 'subjects', 'files'] as const) {
-    if (!(key in item) || item[key] === undefined) throw new JobError('JOB_SOURCE_MISMATCH');
+    if (!Object.hasOwn(item, key) || item[key] === undefined) throw new JobError('JOB_SOURCE_MISMATCH');
   }
   if (item.schema !== undefined && item.schema !== JOB_RECORD_SOURCE_SCHEMA) {
     throw new JobError('JOB_SOURCE_MISMATCH');
@@ -99,8 +83,7 @@ export function serializeRecordSourceDigestPayload(input: RecordSourceDigestInpu
     return JSON.stringify({
       schema: JOB_RECORD_SOURCE_SCHEMA,
       record: { path: 'project.json', sha256: record.sha256 },
-      selection: { kind: 'option-set', questionId: selection.questionId, setId: selection.setId,
-        ...(selection.sets ? { sets: selection.sets.map(set => ({ questionId: set.questionId, setId: set.setId })) } : {}) },
+      selection: optionSelection(selection),
       inputs,
       optionSet,
       optionSetFile,
@@ -151,20 +134,23 @@ function parseOptionSetBindings(
   const sets = selection.sets;
   if (!Array.isArray(value) || value.length !== sets.length) throw new JobError('JOB_SOURCE_MISMATCH');
   const paths = new Set<string>();
-  return value.map((raw, index) => {
-    const row = exactObject(raw, ['questionId', 'setId', 'optionSet', 'optionSetFile'], 'JOB_SOURCE_MISMATCH');
+  const bindings: RecordOptionSetBinding[] = [];
+  for (let index = 0; index < sets.length; index++) {
+    if (!Object.hasOwn(sets, index) || !Object.hasOwn(value, index)) throw new JobError('JOB_SOURCE_MISMATCH');
+    const set = sets[index]!;
+    const row = exactObject(value[index], ['questionId', 'setId', 'optionSet', 'optionSetFile'], 'JOB_SOURCE_MISMATCH');
     const rawSet = exactObject(row.optionSet, ['id', 'sha256'], 'JOB_SOURCE_MISMATCH');
     const file = parseFileRow(row.optionSetFile, 'JOB_SOURCE_MISMATCH');
-    const set = sets[index]!;
     if (row.questionId !== set.questionId || row.setId !== set.setId || rawSet.id !== set.setId ||
         rawSet.sha256 !== file.sha256 || file.path === 'project.json' || byPath.get(file.path) !== file.sha256 ||
         paths.has(file.path) || (index === 0 && (file.path !== first.path || file.sha256 !== first.sha256))) {
       throw new JobError('JOB_SOURCE_MISMATCH');
     }
     paths.add(file.path);
-    return { questionId: set.questionId, setId: set.setId, optionSet: { id: set.setId, sha256: file.sha256 },
-      optionSetFile: { path: file.path, sha256: file.sha256 } };
-  });
+    bindings.push({ questionId: set.questionId, setId: set.setId, optionSet: { id: set.setId, sha256: file.sha256 },
+      optionSetFile: { path: file.path, sha256: file.sha256 } });
+  }
+  return bindings;
 }
 
 export function recordSourceDigest(input: RecordSourceDigestInput): JobSha256 {
@@ -216,8 +202,7 @@ function assembleRecordSource(
       inputs: body.inputs,
       files: body.files,
       subject: 'option-set',
-      selection: { kind: 'option-set', questionId: selection.questionId, setId: selection.setId,
-        ...(selection.sets ? { sets: selection.sets.map(set => ({ questionId: set.questionId, setId: set.setId })) } : {}) },
+      selection: optionSelection(selection),
       optionSet,
       optionSetFile,
       plan: null,
@@ -286,33 +271,19 @@ export function buildRecordSource(input: {
   const record = parseProjectRecord(input.record, 'JOB_SOURCE_MISMATCH');
   const selection = asCode(() => parseRecordResult(input.selection), 'JOB_SOURCE_MISMATCH');
   const context = parseRecordPublishedContext(input.context, selection, record);
-  const body: ParsedRecordPayload =
-    context.plan === null
-      ? {
-          kind: 'option-set',
-          inputs: context.inputs,
-          files: context.files,
-          plan: null,
-          subjects: context.subjects,
-          ...(context.commit === undefined ? {} : {commit: context.commit}),
-        }
-      : {
-          kind: 'plan',
-          inputs: context.inputs,
-          files: context.files,
-          plan: context.plan,
-          subjects: context.subjects,
-          ...(context.checkpointEvidence ? {checkpointEvidence: context.checkpointEvidence} : {}),
-          ...(context.planPicture ? {planPicture: context.planPicture} : {}),
-          ...(context.directionReview ? {directionReview: context.directionReview} : {}),
-          ...(context.commit === undefined ? {} : {commit: context.commit}),
-        };
+  const body = recordPayload(context);
   const sets = selection.kind === 'option-set' ? selection.sets : undefined;
-  if ((sets === undefined) !== (input.optionSetFiles === undefined)) throw new JobError('JOB_SOURCE_MISMATCH');
-  const optionSets = sets && input.optionSetFiles!.length === sets.length
-    ? sets.map((set, index) => ({ questionId: set.questionId, setId: set.setId,
-        optionSet: { id: set.setId, sha256: input.optionSetFiles![index]!.sha256 }, optionSetFile: input.optionSetFiles![index]! }))
-    : sets ? [] : undefined;
+  const files = input.optionSetFiles;
+  if (!sets) {
+    if (files !== undefined) throw new JobError('JOB_SOURCE_MISMATCH');
+    return assembleRecordSource(record, selection, body, input.optionSetFile);
+  }
+  if (!Array.isArray(files) || files.length !== sets.length) throw new JobError('JOB_SOURCE_MISMATCH');
+  const optionSets = sets.map(({ questionId, setId }, index) => {
+    if (!Object.hasOwn(files, index)) throw new JobError('JOB_SOURCE_MISMATCH');
+    const optionSetFile = parseFileRow(files[index], 'JOB_SOURCE_MISMATCH');
+    return { questionId, setId, optionSet: { id: setId, sha256: optionSetFile.sha256 }, optionSetFile };
+  });
   return assembleRecordSource(record, selection, body, input.optionSetFile, optionSets);
 }
 
@@ -368,34 +339,9 @@ export function parseRecordSource(value: unknown): RecordSource {
   return built;
 }
 
-export function isRecordSource(value: unknown): value is RecordSource {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const subject = (value as { subject?: unknown }).subject;
-  return subject === 'option-set' || subject === 'plan';
-}
-
 export function validateRecordAskSubject(subject: unknown, source: RecordSource): RecordSubject {
   const checkedSource = parseRecordSource(source);
   const parsed = parseRecordSubject(subject);
-  if (checkedSource.subject === 'option-set') {
-    if (parsed.kind !== 'interview-picks' ||
-        !checkedSource.subjects.some(expected => parsed.questionId === expected.questionId && parsed.setId === expected.setId)) {
-      throw new JobError('JOB_ASK_INVALID');
-    }
-    return parsed;
-  }
-  if (
-    parsed.kind === 'interview-picks' ||
-    ((parsed.kind === 'checkpoint' || parsed.kind === 'signoff') && checkedSource.plan.steps.length === 0)
-  ) {
-    throw new JobError('JOB_ASK_INVALID');
-  }
-  const declared = checkedSource.subjects.some(candidate =>
-    candidate.kind === parsed.kind &&
-    (candidate.kind === 'checkpoint'
-      ? candidate.checkpointId === (parsed as Extract<RecordPlanSubject, { kind: 'checkpoint' }>).checkpointId
-      : candidate.stage === (parsed as Extract<RecordPlanSubject, { kind: 'signoff' | 'reopen' }>).stage),
-  );
-  if (!declared) throw new JobError('JOB_ASK_INVALID');
+  if (!declaresRecordSubject(checkedSource, parsed)) throw new JobError('JOB_ASK_INVALID');
   return parsed;
 }
