@@ -17,9 +17,10 @@ import type {MeshEditDocument} from '../src/mesh-edit.ts';
 import {cropWorldMapping} from '../src/chest-regions.ts';
 import {renderInspectorDropNotices} from './inspector-blocks.ts';
 import {keptAnimation} from '../src/animation-selection.ts';
-import {environmentFor,loadModelDocument,environmentContext,environmentJson,type WindSnapshot} from '../src/environment.ts';
+import {environmentFor,loadModelDocument} from '../src/environment.ts';
 import type {InspectedCheckView} from '../src/physics-tuning.ts';
-import {createEnvironmentPanel,checkAnimation as selectCheckAnimation,windClockOnMove,resetWindClock,type ClipMove,bindEnvironmentCheck,scheduleContext,worldExport,type StageWorld,type WorldExport} from './environment-world.ts';
+import {createEnvironmentPanel,type StageWorld} from './environment-world.ts';
+import {bindStageJobsEnvironment} from './stage-jobs-screen-environment.ts';
 import {refreshPhysicsRows,type PhysicsPanel} from './physics-panel.ts';
 import {refreshIdleRows,type BoneSetup,type IdlePanel} from './idle-panel.ts';
 import {type LocalChannel} from '../src/idle-tracks.ts';
@@ -54,7 +55,7 @@ type Ports=Pick<RigScreenPorts,
 /** Connect stage tools, applied builds and the editor to the existing single and paired job adapters. */
 export function bindStageJobsScreen(live:Ports){
  const {
- screenUrl,paired,pairPlayers,pairSidePrefix,toolSide,waitForActive,screenDom,chestField,el,input,select,
+ screenUrl,paired,pairPlayers,toolSide,waitForActive,screenDom,chestField,el,input,select,
  button,text,option,errorText,selectedSceneCamera,heldSceneCamera,rebuildFramingBoxes,viewport,
  rigFramingBox,fitCamera,refreshAnimationInspection,activeSetupBones,hasStageModel,layers,readSetupChest,
  activeChestMapping,wind,environmentApplied,gravityValue,useWorld,stageWorld,syncEnvironmentInputs,
@@ -102,45 +103,16 @@ const environmentInputs=['wind-base','wind-breeze','wind-gust','wind-repeat','wi
 function stepEnvironment(dt:number):void {
  stepWorldEnvironment(dt,()=>live.player,pending=>{live.joltQueue=pending;});
 }
+const {clipDuration,checkAnimation,worldFor,restartWindClock,clipMoved,feedbackSchedule,runEnvironmentCheck,
+ restoreEnvironment,feedbackEnvironment,enableEnvironment}=bindStageJobsEnvironment(live,{
+ environmentInputs,applyEnvironment,followInspectedCheck,readAppliedStage,refreshPhysics,
+});
 /** A standing world already in force is not set again: `environment` clears the player's seek replay cache (#935: a paused seek applies it). */
 function applyEnvironment():void {if(paired&&live.pairMode()==='compare')return;if(live.player&&environmentApplied()){const next=environmentFor(wind.read(),gravityValue()),now=live.player.environment();if(String(next.wind)!==String(now.wind)||String(next.gravity)!==String(now.gravity))live.player.environment(next);}renderEnvironment();}
 const environmentPanel=createEnvironmentPanel({input,button,text,wind,hasPlayer:()=>!!live.player,playing:()=>live.playing,note:()=>live.environmentNote,
  environmentApplied,gravityValue,useWorld,animation:()=>live.animation,checkAnimation,worldFor,clearNote:()=>{live.environmentNote='';},save:()=>live.persistence?.save(),syncEnvironmentInputs,errorText,queueJolts:steps=>live.joltQueue.push(...steps),
  resetPhysics,undoApply,restartWindClock,seek,applyEnvironment,download,runEnvironmentCheck,message});
 function renderEnvironment():void {environmentPanel.render();}
-function clipDuration(name:string):number{return live.assets?.animations.find(item=>item?.name===name)?.duration??live.data.manifest.animations.find(item=>item?.id===name)?.duration??0;}
-function checkAnimation():string{return selectCheckAnimation(live.assets?.animations,()=>live.animation);}
-let worldCache:{key:string;value:WorldExport|{error:string}}|null=null;
-function worldFor(name:string):WorldExport|{error:string} {
- const inputs=[wind.snapshot(),gravityValue(),environmentApplied(),name,clipDuration(name)] as const;
- const key=JSON.stringify(inputs);
- if(worldCache?.key!==key)worldCache={key,value:worldExport(...inputs)};
- return worldCache.value;
-}
-/** A fresh wind clock at the same settings (a repeating gust restarts at 0), advanced to `at`; pending jolts keep their distance in time. */
-function restartWindClock(at=0):void {live.joltQueue=resetWindClock(wind,live.joltQueue,at);}
-/** #183: every clip restart restarts the wind clock while the schedule is watched. #935: a paused seek sets it to the seek's time. */
-function clipMoved(move:ClipMove):void {const at=live.player?windClockOnMove(move,useWorld(),live.playing):null;if(at!==null){restartWindClock(at);applyEnvironment();}}
-function feedbackSchedule(){if(!live.player||!environmentApplied())return null;const world=worldFor(live.animation);return 'error' in world?null:scheduleContext(world,useWorld());}
-/** Check under this world: `rig-parts check --environment` on the build on the stage, beside that build's default-world check. */
-function bindStageEnvironmentCheck(side?:PairSide){
- const state=()=>side?live.readSideJobState(side):rigStageJobState;
- return bindEnvironmentCheck({
- api,path:side?pairSidePrefix(side)+'/environment-check':'/api/environment-check',ui:side?pairSinks[side]:directJobUiSink,out:()=>el('environment-check-lines'),
- busy:()=>live.environmentCheckBusy,setBusy:value=>{live.environmentCheckBusy=value;},
- paintBusy:value=>{button('environment-check').disabled=value||!live.player;},
- animation:checkAnimation,worldFor,applied:()=>!!state().appliedOnStage,before:()=>state().stageCheck,
- baseline:()=>state().rebuildStatus?.baseline,inspected:()=>readInspectedCheck(state().rebuildStatus),follow:show=>followInspectedCheck(show,side),
- scratchLabel:()=>{
-  const applied=state().appliedOnStage,environment=applied&&'environment'in applied?applied.environment:null;
-  return `the scratch build's Apply check${environment?` (under schedule sha256 ${environment.sha256.slice(0,16)})`:' (default world)'}`;
- },
- missingDefault:(name,line)=>`${name}: no default-world check — ${line} (check a schedule of wind 1, gravity 1 for the runtime's world)`,
- initial:(name,build,scheduled)=>`Checking the ${build} build under ${name}'s schedule (${scheduled.schedule.steps.length} step(s), sha256 ${scheduled.sha256.slice(0,16)}) with rig-parts check --environment…`,
- progress:(build,job,started)=>`check --environment running on the ${build} build · ${((performance.now()-started)/1000).toFixed(0)} s · ${job.lines.at(-1)?.trim()??''}`,
- });
-}
-function runEnvironmentCheck(){return (paired?pairEnvironmentChecks[live.editSide]:rigEnvironmentCheck)();}
 /** Reset: the runtime's start values, then the player's reopen-then-step to the current time, so the physics history is cleared. */
 function resetPhysics():void {
  if(!live.player)return;
@@ -148,23 +120,6 @@ function resetPhysics():void {
  try{live.player.environment(null);if(live.player.current){seekSceneCameraPose(live.player,live.time);drawRig(()=>drawPlayer(live.player!));}live.environmentNote=` · physics history cleared; re-posed from ${live.time.toFixed(3)} s`;}
  catch(error){live.environmentNote='';message(`Physics reset refused: ${errorText(error)}`,true);}
  renderEnvironment();live.persistence?.save();
-}
-/** Draft restore: the inputs are already back; rebuild the wind model from them (a fresh gust clock). */
-function restoreEnvironment():void {
- const snapshot:WindSnapshot={version:1,base:Number(input('wind-base').value),breeze:input('wind-breeze').checked,repeat:input('wind-repeat').checked,gustPeak:Number(input('wind-gust-peak').value),gustDuration:Number(input('wind-gust-duration').value)};
- try{wind.restore(snapshot);environmentFor(wind.read(),gravityValue());}
- catch(error){wind.restore(null);input('environment-applied').checked=false;input('gravity').value='1';message(`Saved environment not restored: ${errorText(error)}`,true);}
- syncEnvironmentInputs();
- if(live.player){if(environmentApplied())applyEnvironment();else live.player.environment(null);}
-}
-function feedbackEnvironment(){return live.player?environmentJson(environmentContext(wind.read(),gravityValue(),environmentApplied(),live.player.environment())):null;}
-function enableEnvironment(modelUrl:string,fetcher:typeof fetch):void {
- for(const id of environmentInputs)el<HTMLInputElement|HTMLButtonElement>(id).disabled=false;
- syncEnvironmentInputs();text('physics-panel-state','Reading the compiled model…');text('idle-tracks-state','Reading the compiled model…');
- live.readingsPanel?.catalog(live.data.feedbackCatalog.slots??[],live.data.feedbackCatalog.bones??[]);live.readingsPanel?.status('Pick readings, then Run: each runs on the inspected build and on the latest scratch build.',false);
- const rig=live.data.reviewedSource.rig;
- if(!rig){live.inspectedDocumentReason='PHYSICS_TUNING_UNAVAILABLE: no reviewed rig identity';refreshPhysics();return;}
- void loadModelDocument(modelUrl,rig.sha256,fetcher).then(loaded=>{if(loaded.ok)live.inspectedDocument=loaded.document;else live.inspectedDocumentReason=`PHYSICS_TUNING_UNAVAILABLE: ${loaded.reason}`;refreshPhysics();},error=>{live.inspectedDocumentReason=`PHYSICS_TUNING_UNAVAILABLE: ${errorText(error)}`;refreshPhysics();});
 }
 function refreshPhysics():void {
  refreshPhysicsRows({physicsPanel:live.physicsPanel,inspectedDocumentReason:live.inspectedDocumentReason,inspectedDocument:live.inspectedDocument,rebuildStatus:live.rebuildStatus,text,
@@ -504,8 +459,6 @@ async function swapRig(modelUrl:string,prefix:string,sha256:string,world:StageWo
  */
 function stageChanged(change:StageChange<NonNullable<typeof live.stripPending>>):void {updateDensityPending(readAppliedStage(),change,refreshDensityStrip);}
 
-const rigEnvironmentCheck=bindStageEnvironmentCheck();
-const pairEnvironmentChecks={a:bindStageEnvironmentCheck('a'),b:bindStageEnvironmentCheck('b')};
 
  return {
   chest:{chestRegions,chestCircles,chestMarkers,populateChestBones,updateChestMapping,renderChest,

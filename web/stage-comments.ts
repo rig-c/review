@@ -2,6 +2,7 @@
 import type {Feedback} from '../src/session.ts';
 import type {CommentPose,CommentRow,CommentUiPose,CommentUiMark,Host} from './stage-comments-model.ts';
 import {captureCommentCrop} from './stage-comments-crop.ts';
+import {dragCommentRegion,placeGeometryPin,renderCommentGeometry,snapCommentCorners,type CommentGeometryDrag} from './stage-comments-geometry.ts';
 import {drawnSlots,region,projectMark,unprojectMark,parseStageComment,feedbackTimingLabel,type MarkRegion,type MarkPoint,type StageComment} from '../src/stage-comment.ts';
 import {mountCommentAnchor,type CommentRange} from './stage-comment-anchor.ts';
 import {getLanguage as i18nLang,onLanguageChange as i18nOnChange,t as i18nT,tr as i18nTr} from './i18n.ts';
@@ -84,7 +85,10 @@ async function crop(pose:CommentUiPose,r:MarkRegion):Promise<StageComment['crop'
  const camera=pose.camera,padding=24,rawLeft=Math.max(0,Math.floor(r.x-padding)),rawTop=Math.max(0,Math.floor(r.y-padding));
  const padded=clipMark({x:rawLeft,y:rawTop,width:Math.min(camera.viewport.width-rawLeft,Math.ceil(r.width+2*padding)),height:Math.min(camera.viewport.height-rawTop,Math.ceil(r.height+2*padding))},pose.projection?.clip);
  if(!padded)throw new Error(t('COMMENT_CROP_UNAVAILABLE: mark is outside the viewport'));
- return captureCommentCrop(pose,pose.capture,r,padded);
+ const result=await captureCommentCrop(pose,pose.capture,r,padded);
+ // Canvas returns this sentinel when it cannot encode image pixels.
+ if(result.png==='data:,')throw new Error(t('COMMENT_CROP_UNAVAILABLE: this viewport has no rendered pixels'));
+ return result;
 }
 export function bindStageComments<Row extends CommentRow=Feedback,Pose extends CommentUiPose=CommentPose>(host:Host<Row,Pose>):{refresh:()=>void;dispose:()=>void;active:()=>boolean;draft:()=>boolean;hasPendingComment:()=>boolean;commitDraft:()=>Promise<boolean>;suspend:()=>void;resume:()=>void}{
  const available=(view:StageComment['viewport'])=>host.viewportAvailable?.(view)!==false;
@@ -117,7 +121,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
  let enabled=false,disposed=false,pending:{view:StageComment['viewport'];start:MarkPoint;end:MarkPoint;mode:string;id:number;interaction:number;settled:Promise<void>}|null=null,composer:HTMLFormElement|null=null,composerField:HTMLInputElement|null=null,composerSubmit:(()=>Promise<boolean>)|null=null,composerReadOnly=false,composerGeneral=false,syncComposerLang:(()=>void)|null=null,draftMark:{view:StageComment['viewport'];mode:string;screen:MarkRegion}|null=null,busy=false,last='',raf=0,interaction=0;
  let geometryEdit:{view:StageComment['viewport'];screen:MarkRegion;id?:string;update:(screen:MarkRegion)=>void;changed:boolean;camera:string}|null=null;
  let rangeComposer:{pane:HTMLElement;place:()=>void}|null=null;
- let geometryDrag:{id:number;start:MarkPoint;screen:MarkRegion;handle:string}|null=null;
+ let geometryDrag:CommentGeometryDrag|null=null;
  let suppressPinClick=false;
  let pinPress:{id:number;view:StageComment['viewport'];start:MarkPoint;pin:HTMLButtonElement}|null=null;
  const setCapture=(value:boolean)=>{value=value&&host.hasPicture?.()!==false;enabled=value;toggle.setAttribute('aria-pressed',String(value||!inline&&!list.hidden));for(const pane of Object.values(host.viewports))pane!.classList.toggle('stage-comment-mode',value);};
@@ -383,10 +387,8 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
   if(view&&pose&&host.codec?.geometry&&!composerReadOnly){
    geometryEdit={view,screen:{...screen},id:existing?.id,changed:false,camera:JSON.stringify(pose.camera),update:next=>{
     const a=unprojectMark(next,pose.camera),b=unprojectMark({x:next.x+next.width,y:next.y+next.height},pose.camera);
-    let x=Math.round(a.x),y=Math.round(a.y),right=Math.round(b.x),bottom=Math.round(b.y);
-    if(right<=x){if(geometryDrag?.handle.includes('w'))x=right-1;else right=x+1;}
-    if(bottom<=y){if(geometryDrag?.handle.includes('n'))y=bottom-1;else bottom=y+1;}
-    screen=region(projectMark({x,y},pose.camera),projectMark({x:right,y:bottom},pose.camera));draftMark={view,mode:placementMode!,screen};geometryEdit!.screen=screen;geometryEdit!.changed=true;
+    const [start,end]=snapCommentCorners(a,b,geometryDrag?.handle);
+    screen=region(projectMark(start,pose.camera),projectMark(end,pose.camera));draftMark={view,mode:placementMode!,screen};geometryEdit!.screen=screen;geometryEdit!.changed=true;
     if(!partsTouched){selectedParts=host.codec?.chips?.(pose,screen)?.selected.slice();syncChips();}
     prepared=crop(pose,screen);prepared.catch(()=>{});last='';place();
    }};
@@ -470,11 +472,8 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
   const move=(e:PointerEvent)=>{
    if(!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
    if(geometryDrag?.id===e.pointerId&&geometryEdit){
-    e.preventDefault();e.stopImmediatePropagation();const p=local(e),g=geometryDrag,r=g.screen,dx=p.x-g.start.x,dy=p.y-g.start.y;
-    let x=r.x,y=r.y,right=r.x+r.width,bottom=r.y+r.height;
-    if(g.handle==='move'){x=Math.max(0,Math.min(pane!.clientWidth-r.width,x+dx));y=Math.max(0,Math.min(pane!.clientHeight-r.height,y+dy));right=x+r.width;bottom=y+r.height;}
-    else {if(g.handle.includes('w'))x=Math.max(0,Math.min(right-1,x+dx));if(g.handle.includes('e'))right=Math.min(pane!.clientWidth,Math.max(x+1,right+dx));if(g.handle.includes('n'))y=Math.max(0,Math.min(bottom-1,y+dy));if(g.handle.includes('s'))bottom=Math.min(pane!.clientHeight,Math.max(y+1,bottom+dy));}
-    geometryEdit.update({x,y,width:right-x,height:bottom-y});return;
+    e.preventDefault();e.stopImmediatePropagation();
+    geometryEdit.update(dragCommentRegion(geometryDrag,local(e),pane!));return;
    }
    if(pinPress?.id===e.pointerId){
     const p=pinPress,at=local(e);if(Math.hypot(at.x-p.start.x,at.y-p.start.y)<4)return;
@@ -533,25 +532,18 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
   const box=rectElement(r),pin=document.createElement('button');pin.type='button';pin.className='stage-comment-pin stage-comment-ui';pin.textContent=String(i+1);pin.setAttribute('aria-label',`${t('Comment {0}:').replace('{0}',String(i+1))} ${f.summary}`);pin.title=f.summary;Object.assign(pin.style,{left:r.x+'px',top:r.y+'px'});pin.onclick=()=>openComment(f);layer.append(box,pin);
   const pane=host.viewports[mark.viewport]!;
   if(host.codec?.geometry&&r.x>=0&&r.y>=0&&r.x<=pane.clientWidth&&r.y<=pane.clientHeight){
-   const width=pin.offsetWidth||24,height=pin.offsetHeight||24,placed=occupied.get(mark.viewport)??[];
+   const placed=occupied.get(mark.viewport)??[];
    if(!occupied.has(mark.viewport)){
     occupied.set(mark.viewport,placed);
     if(geometryEdit?.view===mark.viewport){const r=geometryEdit.screen;for(const [,x,y]of resizeHandles)placed.push({x:r.x+r.width*x!,y:r.y+r.height*y!,width:12,height:12});}
    }
-   const clamp=(n:number,size:number,limit:number)=>Math.max(size/2,Math.min(limit-size/2,n));
-   const clear=(x:number,y:number)=>placed.every(p=>Math.abs(p.x-x)>=(p.width+width)/2+2||Math.abs(p.y-y)>=(p.height+height)/2+2);
-   let x=clamp(r.x,width,pane.clientWidth),y=clamp(r.y,height,pane.clientHeight),distance=Infinity;
-   if(!clear(x,y))for(let py=height/2;py<=pane.clientHeight-height/2;py+=height+4)for(let px=width/2;px<=pane.clientWidth-width/2;px+=width+4){const d=(px-r.x)**2+(py-r.y)**2;if(d<distance&&clear(px,py)){x=px;y=py;distance=d;}}
-   placed.push({x,y,width,height});Object.assign(pin.style,{left:x+'px',top:y+'px'});
+   placeGeometryPin(pin,r,pane,placed);
   }
 
  }if(draftMark&&!geometryEdit)layers.get(draftMark.view)?.append(rectElement(draftMark.screen));
  if(geometryEdit){
-  const {view,screen:r}=geometryEdit,layer=layers.get(view)!,box=rectElement(r);box.dataset.commentHandle='move';Object.assign(box.style,{pointerEvents:'auto',cursor:'move'});layer.prepend(box);
-  for(const [name,x,y]of resizeHandles){
-   const handle=document.createElement('button');handle.type='button';handle.dataset.commentHandle=name;handle.className='stage-comment-ui';handle.setAttribute('aria-label',t('Resize comment area: {0}').replace('{0}',name));
-   Object.assign(handle.style,{position:'absolute',left:r.x+r.width*x+'px',top:r.y+r.height*y+'px',width:'12px',height:'12px',minWidth:'12px',minHeight:'12px',padding:'0',transform:'translate(-50%,-50%)',pointerEvents:'auto',cursor:name+'-resize',borderWidth:'2px',borderStyle:'solid',borderColor:'var(--link)',background:'var(--rv-panel)'});layer.append(handle);
-  }
+  const {view,screen}=geometryEdit;
+  renderCommentGeometry(layers.get(view)!,rectElement(screen),screen,resizeHandles);
  }}};
  const paint=()=>{raf=0;if(disposed||host.shortcutActive?.()===false)return;renderPins();raf=requestAnimationFrame(paint);};
  const suspend=()=>{cancelAnimationFrame(raf);raf=0;};
