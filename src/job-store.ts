@@ -1,13 +1,16 @@
 import { Database, constants as sqliteConstants } from 'bun:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import {validatePngCrop} from './comment-crops.ts';
+import {validatePngCrop,type PngCrop} from './comment-crops.ts';
 import { JOB_API_SCHEMA, JOB_ACT_SCHEMA, type JobEvent } from './job-contract.ts';
 import {
   requiredJobTables, type JobRow, type JobSnapshotOwner, type JobSnapshotTombstone, type JobStoredStill,
 } from './job-store-schema.ts';
 
 import { privateEntryIdentity, openJobStorage } from './job-store-storage.ts';
+import {
+  assertSerializableJobValue, assertUnpackedJobCrops, packJobCropReferences, restoreJobCropReferences,
+} from './job-store-crop-codec.ts';
 import {record} from './value-checks.ts';
 import {JobError, validEventCursor} from './job-validation.ts';
 export {JobError} from './job-validation.ts';
@@ -30,38 +33,25 @@ export interface JobClosure {
 }
 
 const maximumDocumentBytes = 16 * 1024 * 1024;
+const storageFailure = (): never => { throw new JobError('JOB_STORAGE_FAILED'); };
 
 /** Private representation only. Public act bytes are reconstructed without changing key order. */
 export function jobCropReferences(value: unknown, save?: (sha256: string, bytes: Buffer) => void): string {
-  const paths = new WeakMap<object, string[]>(), references: [string[], string][] = [];
-  const text = JSON.stringify(value, function(key, item) {
-    if (save && (item === undefined || typeof item === 'function' || typeof item === 'symbol' ||
-        typeof item === 'bigint' || typeof item === 'number' && !Number.isFinite(item))) throw new JobError('JOB_STORAGE_FAILED');
-    // Only the replacer's root holder is untracked. An empty property name is a real path segment.
-    const parent = paths.get(this);
-    const path = parent ? [...parent, key] : [];
-    if (item && typeof item === 'object') paths.set(item, path);
-    if (key === 'png' && typeof item === 'string' && item.startsWith('data:image/png;base64,') &&
-        this.path === `comment-crops/${this.sha256}.png`) {
-      if (save) save(this.sha256, validatePngCrop(this));
-      references.push([path, this.sha256]);
-      return 'job-crop:' + this.sha256;
-    }
-    return item;
-  });
-  if (!references.length) return text;
-  const packed = JSON.parse(text);
-  packed._jobCommentCrops = references;
-  return JSON.stringify(packed);
+  return packJobCropReferences(value, owner => {
+    const crop = owner as PngCrop;
+    if (crop.path !== `comment-crops/${crop.sha256}.png`) return;
+    if (save) save(crop.sha256, validatePngCrop(crop));
+    return crop.sha256;
+  }, save ? storageFailure : undefined);
 }
 
-function encode(value: unknown): string {
+function encode(value: unknown, unpackedDocument = false): string {
   try {
-    const text = JSON.stringify(value, (_key, item) => {
-      if (item === undefined || typeof item === 'function' || typeof item === 'symbol' ||
-          typeof item === 'bigint' || typeof item === 'number' && !Number.isFinite(item)) {
-        throw new JobError('JOB_STORAGE_FAILED');
-      }
+    let root = true;
+    const text = JSON.stringify(value, function(this: object, key, item: unknown) {
+      assertSerializableJobValue(this, key, item, storageFailure);
+      if (root && unpackedDocument) assertUnpackedJobCrops(item, storageFailure);
+      root = false;
       return item;
     });
     if (text === undefined || Buffer.byteLength(text) > maximumDocumentBytes) {
@@ -265,7 +255,7 @@ export class JobStore<Data> {
       ).get(rootKey);
       if (current) return this.get(current.job_id);
       const jobId = derivedId ?? randomUUID();
-      const document = encode(initialize(jobId));
+      const document = encode(initialize(jobId), true);
       this.db.query('INSERT INTO jobs(job_id,root_key,revision,active,document) VALUES(?,?,0,1,?)')
         .run(jobId, rootKey, document);
       return this.get(jobId);
@@ -345,26 +335,7 @@ export class JobStore<Data> {
   }
 
   private restoreCrops<T>(value: T): T {
-    const packed = value as Record<string, unknown>, references = packed._jobCommentCrops;
-    if (references === undefined) return value;
-    if (!Array.isArray(references)) throw new JobError('JOB_STORAGE_FAILED');
-    delete packed._jobCommentCrops;
-    const cache = new Map<string, string>();
-    for (const [path, sha256] of references) {
-      if (!Array.isArray(path) || !path.every(key => typeof key === 'string') || path.at(-1) !== 'png' ||
-          typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) throw new JobError('JOB_STORAGE_FAILED');
-      let owner: unknown = packed;
-      for (const key of path.slice(0, -1)) {
-        if (!owner || typeof owner !== 'object' || !Object.hasOwn(owner, key)) throw new JobError('JOB_STORAGE_FAILED');
-        owner = (owner as Record<string, unknown>)[key];
-      }
-      const crop = record(owner);
-      if (crop?.png !== 'job-crop:' + sha256 || crop.sha256 !== sha256 ||
-          crop.path !== `comment-crops/${sha256}.png`) throw new JobError('JOB_STORAGE_FAILED');
-      if (!cache.has(sha256)) cache.set(sha256, 'data:image/png;base64,' + this.readCrop(sha256).toString('base64'));
-      crop.png = cache.get(sha256);
-    }
-    return value;
+    return restoreJobCropReferences(value, sha256 => this.readCrop(sha256), storageFailure);
   }
 
   /** Close never grows or rewrites the bounded historical document. */

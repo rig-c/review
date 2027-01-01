@@ -1,4 +1,5 @@
-import {inspectionViewSwitch,type ViewSwitchConfig,type ViewSwitchMode} from './view-controls-config.ts';
+import {inspectionViewSwitch,type ViewSwitchConfig} from './view-controls-config.ts';
+import {viewSwitchState} from './view-controls-menu-state.ts';
 import type {RigPlayer} from '@rig-c/play';
 import type {SingleLayout} from '../src/comparison-eligibility.ts';
 import type {ControlView} from '../src/control.ts';
@@ -109,35 +110,16 @@ export function createViewControls(options:ViewControlsOptions) {
  const zoomButtons=[zoomIn,zoomOut,fit];
  const zoomGroup=panelMake('div',{className:'zoom-controls'});
  const nativeOne=actionButton(t('1:1'),null);nativeOne.id='native-one';
- let viewSwitch:HTMLDetailsElement|null=null,viewLabel:HTMLSpanElement|null=null;
- const modes=new Map<string,{mode:ViewSwitchMode;button:HTMLButtonElement;group:readonly ViewSwitchMode[]}>();
- /** A null effective mode clears pressed states but may still name the requested mode. */
- const setMode=(id:string|null,summaryId:string|null=id)=>{
-  const selected=id===null?undefined:modes.get(id),summary=summaryId===null?undefined:modes.get(summaryId);
-  if(id!==null&&!selected)return;
-  for(const item of modes.values())if(id===null||item.group===selected?.group){
-   const pressed=String(item===selected);
-   if(item.button.getAttribute?.('aria-pressed')!==pressed)item.button.setAttribute('aria-pressed',pressed);
-  }
-  if(viewLabel&&summary)setSourceText(viewLabel,t(summary.mode.labelKey));
- };
- const setDisabled=(id:string,reason:string|null)=>{
-  const item=modes.get(id);if(!item)return;
-  const {button}=item;
-  if(button.disabled!==!!reason)button.disabled=!!reason;
-  if(button.title!==(reason??''))button.title=reason??'';
-  if(reason){
-   if(button.getAttribute?.('aria-description')!==reason)button.setAttribute('aria-description',reason);
-  }else if(button.getAttribute?.('aria-description')!==null)button.removeAttribute('aria-description');
- };
- let config=options.viewSwitch;
- let menuPlacement:ResizeObserver|null=null;
- const stopMenuPlacement=()=>{menuPlacement?.disconnect();menuPlacement=null;};
- const configure=(next:ViewSwitchConfig)=>{
-  config=next;modes.clear();stopMenuPlacement();
-  for(const item of viewSwitch!.querySelectorAll?.('button')??[])(item as HTMLButtonElement).onclick=null;
-  if(viewSwitch!.children.length)viewSwitch!.replaceChildren();
-  viewSwitch!.open=false;
+ const viewSwitch=panelMake('details',{id:'view-menu',className:'view-menu'});
+ let viewLabel:HTMLSpanElement|null=null;
+ const {modes,setMode,setDisabled,replaceViewSwitch,stopMenuPlacement,observeMenuPlacement}=viewSwitchState(
+  options.viewSwitch,configure,mode=>{if(viewLabel)setSourceText(viewLabel,t(mode.labelKey));},
+ );
+ function configure(next:ViewSwitchConfig){
+  modes.clear();stopMenuPlacement();
+  for(const item of viewSwitch.querySelectorAll?.('button')??[])(item as HTMLButtonElement).onclick=null;
+  if(viewSwitch.children.length)viewSwitch.replaceChildren();
+  viewSwitch.open=false;
   const groups=next.groups.filter(group=>!group.hidden)
    .map(group=>({...group,modes:group.modes.filter(mode=>!mode.hidden)})).filter(group=>group.modes.length);
   const current=groups.flatMap(group=>group.modes).find(mode=>mode.id===next.currentMode);
@@ -153,25 +135,23 @@ export function createViewControls(options:ViewControlsOptions) {
   const summary=panelMake('summary',{},t('View switch')+' ',summaryLabel);summary.setAttribute('aria-label',t('View layout'));
   if(next.disabled){
    summary.tabIndex=-1;
-   viewSwitch!.setAttribute('aria-disabled','true');summary.setAttribute('aria-disabled','true');
+   viewSwitch.setAttribute('aria-disabled','true');summary.setAttribute('aria-disabled','true');
    summary.onclick=event=>event.preventDefault();
    summary.onkeydown=event=>{if(event.key==='Enter'||event.key===' ')event.preventDefault();};
-   viewSwitch!.ontoggle=()=>{if(viewSwitch!.open)viewSwitch!.open=false;};
+   viewSwitch.ontoggle=()=>{if(viewSwitch.open)viewSwitch.open=false;};
   }else{
-   viewSwitch!.removeAttribute('aria-disabled');
-   viewSwitch!.ontoggle=()=>{
+   viewSwitch.removeAttribute('aria-disabled');
+   viewSwitch.ontoggle=()=>{
     stopMenuPlacement();
-    const toolbar=viewSwitch!.closest('.workspace-main-toolbar');
-    if(!viewSwitch!.open||!toolbar)return;
+    const toolbar=viewSwitch.closest('.workspace-main-toolbar');
+    if(!viewSwitch.open||!toolbar)return;
     const align=()=>{
-     if(!toolbar.isConnected||!viewSwitch!.open){stopMenuPlacement();return;}
+     if(!toolbar.isConnected||!viewSwitch.open){stopMenuPlacement();return;}
      const {left,right}=toolbar.getBoundingClientRect(),button=summary.getBoundingClientRect();
      const width=list.getBoundingClientRect().width;
      list.classList.toggle('view-menu-list-start',button.right-width<left&&button.left+width<=right);
     };
-    align();
-    menuPlacement=new ResizeObserver(align);
-    for(const node of [toolbar,summary,list])menuPlacement.observe(node);
+    observeMenuPlacement(align,[toolbar,summary,list]);
    };
   }
   const list=panelMake('div',{className:'view-menu-list'});list.setAttribute('role','group');list.setAttribute('aria-label',t('View'));
@@ -180,7 +160,7 @@ export function createViewControls(options:ViewControlsOptions) {
    for(const mode of group){
     const button=actionButton(t(mode.labelKey),()=>{
      if(next.disabled||button.disabled)return;
-     setMode(mode.id,keepSummary?null:mode.id);viewSwitch!.open=false;next.onChange?.(mode.id);
+     setMode(mode.id,keepSummary?null:mode.id);viewSwitch.open=false;next.onChange?.(mode.id);
     });
     if(mode.labelSuffix!==undefined){
      const suffix=panelMake('span',{},' · '+mode.labelSuffix);suffix.setAttribute('translate','no');button.append(suffix);
@@ -191,14 +171,9 @@ export function createViewControls(options:ViewControlsOptions) {
     list.append(button);
    }
   }
-  viewSwitch!.append(summary,list);
- };
- const replaceViewSwitch=(next:ViewSwitchConfig)=>{
-  if(!viewSwitch||!config)return ()=>{};
-  const previous=config;configure(next);let active=true;
-  return ()=>{if(!active)return;active=false;if(config===next)configure(previous);};
- };
- viewSwitch=panelMake('details',{id:'view-menu',className:'view-menu'});configure(options.viewSwitch);
+  viewSwitch.append(summary,list);
+ }
+ configure(options.viewSwitch);
  zoomGroup.append(...zoomButtons,nativeOne,viewSwitch,value);
  return {zoomButtons,zoomGroup,syncLabel,value,nativeOne,viewSwitch,get viewModeIds(){return [...modes.keys()];},setMode,setDisabled,replaceViewSwitch};
 }
