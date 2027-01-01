@@ -7,11 +7,10 @@ import { toolVersions } from './versions.ts';
 import type { FeedbackCatalog } from './feedback-validation.ts';
 import { validatePoseSequence } from './pose.ts';
 import { fail, parseReport, type ReportSeeds } from './report.ts';
-import { framesSetClock, type DeclaredFrameClock } from './frame-clock.ts';
 import { readFile, realpath, stat, lstat, readdir } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
-import { basename, dirname, isAbsolute, relative, resolve, posix } from 'node:path';
-import { isBuildRoot, parseHandoffDeclaration, resolveHandoff, type Handoff, type HandoffDeclaration, type HandoffFlags, type HandoffRecord } from './handoff.ts';
+import { basename, dirname, relative, resolve, posix } from 'node:path';
+import { isBuildRoot, parseHandoffDeclaration, resolveHandoff, type Handoff, type HandoffFlags } from './handoff.ts';
 import { parsePanelComposition, type JobErrorCode, type JobFileIdentity, type JobPanelComposition,
   type JobPreviousBuild, type JobSelector } from './job-contract.ts';
 import { exactObject, jobHash, parseFileRow } from './job-api.ts';
@@ -26,7 +25,23 @@ import {
   previousBuildByteLimit, modelPagePaths, parsePreviousBuild, previousBuildFileError, previousBuildFiles,
   previousBuildInvalid, previousBuildLimit, previousModelPages,
 } from './manifest-previous-build.ts';
+import {
+  choice, id, list, manifestObject, modelAnimations, modelNames, numberField as number, optionalNumber, optionalString,
+  type PreviousOpenSource, type ReviewedSource, type ReviewManifest,
+} from './manifest-fields.ts';
+import {
+  buildCheckPackage, folderManifest, safeFile, sourcePainting, SOURCE_PAINTING_ID, UnrecognizedOutputError, type SourcePainting,
+} from './manifest-folder.ts';
+import { declaredFrameClocks, parseFrames, type ReviewFrames } from './manifest-frames.ts';
 
+export {
+  choice, numberField, type Checkpoint, type Json, type PreviousOpenSource, type Reference, type ReviewedSource, type ReviewManifest,
+} from './manifest-fields.ts';
+export {
+  buildCheckPackage, BUILD_MODEL_PATH, safeFile, SOURCE_PAINTING_ID, SOURCE_PAINTING_PATH, UnrecognizedOutputError,
+  type SourcePainting,
+} from './manifest-folder.ts';
+export { FRAMES_DURATION_TOLERANCE, type ReviewFrameSet, type ReviewFrames } from './manifest-frames.ts';
 export {packagePath, string} from './manifest-path.ts';
 export {
   parsePreviousBuild, previousBuildByteLimit, previousBuildFileError,
@@ -35,25 +50,6 @@ export {
 export { object } from './value-checks.ts';
 export { parsePanelComposition } from './job-contract.ts';
 
-export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-export interface Reference { id: string; label: string; type: 'image' | 'video' | 'pose'; path: string; width?: number; height?: number }
-export interface Checkpoint { id: string; title: string; time?: number; animation?: string; reference?: string; note?: string; workspace?: 'modeling' | 'motion'; camera?: { zoom: number; x: number; y: number }; axis?: {id:string;value:number} }
-export interface ReviewManifest {
-  schema: 'rig-review/1'; id: string; title: string; revision: string; model?: string; frames?: string; motion?: string;
-  sceneReport?: JobFileIdentity;
-  direction?: string; scene?: string; sets?: string;
-  references: Reference[]; animations: { id: string; label?: string; duration?: number }[];
-  checkpoints: Checkpoint[]; authoring: { label: string; path: string }[];
-  axes: { id: string; label: string; animation: string; min: number; max: number }[];
-  audio: { clips: { id: string; label?: string; path: string }[]; cues: { id: string; clip: string; time: number; animation?: string }[] };
-  /** Optional producer handoff (#101): package-relative literal paths; checked when the package loads. */
-  producer?: HandoffDeclaration;
-  panels?: JobPanelComposition;
-  previousBuild?: JobPreviousBuild;
-}
-export interface ReviewFrameSet { animation: string; fps: number; written: number; stride: number; duration: number }
-export interface ReviewFrames { path: string; sha256: string; sets: ReviewFrameSet[] }
-export interface ReviewedSource { readonly packageRevision:string; readonly viewerVersion:string; readonly runtimeVersion:string; readonly rig:{readonly path:string;readonly sha256:string}|null; readonly motion:{readonly path:string;readonly sha256:string}|null; readonly handoff?:HandoffRecord }
 export interface ReviewPackage { scene?:SceneInspection; sceneCamera?:BoundSceneCamera; direction?:DirectionInspection; setsHash?:string; referenceHashes?:Record<string,string>; root: string; manifestPath: string; manifest: ReviewManifest; sourceHash: string; reviewedSource:ReviewedSource; files: Set<string>; report:ReportSeeds|null; frames:ReviewFrames|null; feedbackCatalog:FeedbackCatalog;
   /** The resolved producer handoff (#101) and, when there is none, the refusal line naming where it was looked for. */
   handoff: Handoff|null; handoffReason: string|null; handoffInputs?: HandoffFlags;
@@ -73,24 +69,6 @@ export interface ReviewPackage { scene?:SceneInspection; sceneCamera?:BoundScene
   sourcePainting?: SourcePainting }
 export function reviewProducerStarts(p: ReviewPackage, cwd = process.cwd()): string[] {
   return [p.originalProducerRoot ?? p.root, cwd];
-}
-function id(value: unknown, field: string): string { const s = string(value, field); if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(s)) fail(field, 'identifier [A-Za-z0-9][A-Za-z0-9._-], at most 128 characters'); return s; }
-export function choice<T extends string>(value: unknown, choices: readonly T[], field: string): T { if (!choices.includes(value as T)) fail(field, choices.join(' | ')); return value as T; }
-function number(value: unknown, field: string, min = 0): number { if (typeof value !== 'number' || !Number.isFinite(value) || value < min) fail(field, `finite number >= ${min}`); return value; }
-export { number as numberField };
-function optionalString(value: unknown, field: string): string | undefined { return value === undefined ? undefined : string(value, field); }
-function optionalNumber(value: unknown, field: string): number | undefined { return value === undefined ? undefined : number(value, field); }
-function list<T>(value: unknown, field: string, parse: (v: Record<string, unknown>, field: string) => T): T[] {
-  if (value === undefined) return []; if (!Array.isArray(value) || value.length > 10000) fail(field, 'array of at most 10000 entries');
-  const result = value.map((v, i) => parse(object(v, `${field}[${i}]`), `${field}[${i}]`));
-  const ids = result.filter((v): v is T & { id: string } => !!v && typeof v === 'object' && 'id' in v);
-  if (new Set(ids.map(v => v.id)).size !== ids.length) fail(field, 'unique ids'); return result;
-}
-/** Manifest paths are literal portable relative paths, never encoded URLs. */
-export async function safeFile(root: string, path: string): Promise<string> {
-  packagePath(path); const full = await realpath(resolve(root, path)); const rel = relative(root, full);
-  if (!rel || rel.startsWith('..' + '/') || rel === '..' || isAbsolute(rel)) fail(path, 'file inside package (symlinks may not escape)');
-  if (!(await stat(full)).isFile()) fail(path, 'regular file'); return full;
 }
 
 export function readPreviousBuildFile(root: string, file: {path: string; sha256: string | null}, bytesRead?: number): Buffer {
@@ -215,8 +193,8 @@ async function admitSceneReport(bytes: Uint8Array, path: string, root: string, m
 }
 
 function parseReviewManifest(input: unknown, parsePath: typeof packagePath): ReviewManifest {
-  const m = object(input, 'review'); if (m.schema !== 'rig-review/1') fail('schema', 'rig-review/1');
-  const audio = m.audio === undefined ? {} : object(m.audio, 'audio');
+  const m = manifestObject(input, 'review'); if (m.schema !== 'rig-review/1') fail('schema', 'rig-review/1');
+  const audio = m.audio === undefined ? {} : manifestObject(m.audio, 'audio');
   let panels: JobPanelComposition | undefined;
   if (m.panels !== undefined) {
     try { panels = parsePanelComposition(m.panels); }
@@ -234,7 +212,7 @@ function parseReviewManifest(input: unknown, parsePath: typeof packagePath): Rev
     motion:m.motion===undefined?undefined:parsePath(m.motion,'motion'),
     references: list(m.references, 'references', (v,f) => ({ id:id(v.id,f+'.id'), label:string(v.label,f+'.label'), type:choice(v.type,['image','video','pose'],f+'.type'), path:parsePath(v.path,f+'.path'), width:v.width===undefined?undefined:number(v.width,f+'.width',Number.EPSILON), height:v.height===undefined?undefined:number(v.height,f+'.height',Number.EPSILON) })),
     animations: list(m.animations,'animations',(v,f) => ({id:id(v.id,f+'.id'),label:optionalString(v.label,f+'.label'),duration:optionalNumber(v.duration,f+'.duration')})),
-    checkpoints: list(m.checkpoints,'checkpoints',(v,f) => ({id:id(v.id,f+'.id'),title:string(v.title,f+'.title'),time:optionalNumber(v.time,f+'.time'),animation:optionalString(v.animation,f+'.animation'),reference:optionalString(v.reference,f+'.reference'),note:optionalString(v.note,f+'.note'),workspace:v.workspace === undefined ? undefined : choice(v.workspace,['modeling','motion'] as const,f+'.workspace'),axis:v.axis===undefined?undefined:(()=>{const a=object(v.axis,f+'.axis');return {id:id(a.id,f+'.axis.id'),value:number(a.value,f+'.axis.value',-Number.MAX_VALUE)};})(),camera:v.camera === undefined ? undefined : (() => {const c=object(v.camera,f+'.camera'); const zoom=number(c.zoom,f+'.camera.zoom',Number.EPSILON); return {zoom,x:number(c.x,f+'.camera.x',-Number.MAX_VALUE),y:number(c.y,f+'.camera.y',-Number.MAX_VALUE)};})()})),
+    checkpoints: list(m.checkpoints,'checkpoints',(v,f) => ({id:id(v.id,f+'.id'),title:string(v.title,f+'.title'),time:optionalNumber(v.time,f+'.time'),animation:optionalString(v.animation,f+'.animation'),reference:optionalString(v.reference,f+'.reference'),note:optionalString(v.note,f+'.note'),workspace:v.workspace === undefined ? undefined : choice(v.workspace,['modeling','motion'] as const,f+'.workspace'),axis:v.axis===undefined?undefined:(()=>{const a=manifestObject(v.axis,f+'.axis');return {id:id(a.id,f+'.axis.id'),value:number(a.value,f+'.axis.value',-Number.MAX_VALUE)};})(),camera:v.camera === undefined ? undefined : (() => {const c=manifestObject(v.camera,f+'.camera'); const zoom=number(c.zoom,f+'.camera.zoom',Number.EPSILON); return {zoom,x:number(c.x,f+'.camera.x',-Number.MAX_VALUE),y:number(c.y,f+'.camera.y',-Number.MAX_VALUE)};})()})),
     authoring:list(m.authoring,'authoring',(v,f)=>({label:string(v.label,f+'.label'),path:parsePath(v.path,f+'.path')})),
     axes:list(m.axes,'axes',(v,f)=>({id:id(v.id,f+'.id'),label:string(v.label,f+'.label'),animation:string(v.animation,f+'.animation'),min:number(v.min,f+'.min',-Number.MAX_VALUE),max:number(v.max,f+'.max',-Number.MAX_VALUE)})),
     ...(m.producer===undefined?{}:{producer:parseHandoffDeclaration(m.producer)}),
@@ -253,55 +231,6 @@ function parseReviewManifest(input: unknown, parsePath: typeof packagePath): Rev
   for (const a of manifest.axes) { if(a.min >= a.max) fail(`axis ${a.id}`,'min < max'); if(!manifest.animations.some(v=>v.id===a.animation)) fail(`axis ${a.id}.animation`,'declared animation id'); }
   for(const c of manifest.checkpoints) if(c.axis){const a=manifest.axes.find(a=>a.id===c.axis!.id);if(!a)fail(`checkpoint ${c.id}.axis`,'declared axis id');if(c.axis.value<a.min||c.axis.value>a.max)fail(`checkpoint ${c.id}.axis.value`,`number in [${a.min}, ${a.max}]`);}
   return manifest;
-}
-function parseFrames(text: string, path: string, sha256: string): ReviewFrames {
-  let raw: unknown;
-  try { raw = JSON.parse(text); } catch (e) { throw new Error(`FRAMES_JSON: ${path}: ${e instanceof Error ? e.message : String(e)}`); }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`FRAMES_FIELD: ${path}: expected object`);
-  const doc = raw as Record<string, unknown>;
-  if (doc.spec !== 'rigc-frames/1') throw new Error(`FRAMES_SPEC: ${path}.spec: expected rigc-frames/1`);
-  if (!Array.isArray(doc.sets) || doc.sets.length > 10000) throw new Error(`FRAMES_FIELD: ${path}.sets: expected array of at most 10000 entries`);
-  const seen = new Set<string>();
-  const sets = doc.sets.map((entry, i): ReviewFrameSet => {
-    const f = `${path}.sets[${i}]`;
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(`FRAMES_FIELD: ${f}: expected object`);
-    const s = entry as Record<string, unknown>;
-    if (typeof s.animation !== 'string' || !s.animation.trim() || s.animation.length > 10000) throw new Error(`FRAMES_FIELD: ${f}.animation: expected nonempty string`);
-    if (seen.has(s.animation)) throw new Error(`FRAMES_DUPLICATE_ANIMATION: ${f}.animation: duplicate animation ${JSON.stringify(s.animation)}`);
-    seen.add(s.animation);
-    if (typeof s.fps !== 'number' || !Number.isSafeInteger(s.fps) || s.fps <= 0) throw new Error(`FRAMES_FIELD: ${f}.fps: expected integer > 0`);
-    if (typeof s.written !== 'number' || !Number.isSafeInteger(s.written) || s.written < 0) throw new Error(`FRAMES_FIELD: ${f}.written: expected integer >= 0`);
-    if (typeof s.stride !== 'number' || !Number.isSafeInteger(s.stride) || s.stride <= 0) throw new Error(`FRAMES_FIELD: ${f}.stride: expected integer > 0`);
-    if (typeof s.duration !== 'number' || !Number.isFinite(s.duration) || s.duration < 0) throw new Error(`FRAMES_FIELD: ${f}.duration: expected finite number >= 0`);
-    return { animation: s.animation, fps: s.fps, written: s.written, stride: s.stride, duration: s.duration };
-  });
-  return { path, sha256, sets };
-}
-/** Seconds a set's `duration` may differ from the producer's last sample time: float rounding only (#1018). */
-export const FRAMES_DURATION_TOLERANCE = 1e-9;
-/**
- * #1018: one clock per set of the declared record, each checked against the compiled model's animation before it
- * indexes anything. The producer samples an animation of duration D at fps to round(D * fps) + 1 frames, frame i at
- * i / fps, writes every stride-th one from frame 0, and records the last sample's time as `duration`; a set that is
- * not that schedule for the model's animation is refused by name. An animation the report's clock names keeps the
- * report's clock, so its set adds none. A package without a compiled model plays nothing, so its record adds no clock.
- */
-function declaredFrameClocks(frames: ReviewFrames, animations: {name: string; duration: number}[], report: ReportSeeds | null): DeclaredFrameClock[] {
-  return frames.sets.flatMap(set => {
-    const where = `${frames.path}: set ${JSON.stringify(set.animation)}`;
-    const clip = animations.find(value => value.name === set.animation);
-    if (!clip) throw new Error(`FRAMES_ANIMATION_UNKNOWN: ${where} names no animation of the compiled model`);
-    const last = Math.round(clip.duration * set.fps), written = Math.floor(last / set.stride) + 1;
-    if (set.written !== written) throw new Error(`FRAMES_COUNT_MISMATCH: ${where} writes ${set.written} frame(s) at ${set.fps} fps stride ${set.stride}; the model's ${clip.duration} s animation samples to ${written}`);
-    if (Math.abs(set.duration - last / set.fps) > FRAMES_DURATION_TOLERANCE) throw new Error(`FRAMES_DURATION_MISMATCH: ${where} lasts ${set.duration} s; the model's ${clip.duration} s animation at ${set.fps} fps ends its last sample at ${last / set.fps} s`);
-    return report?.clock && report.animation === set.animation ? [] : [{animation: set.animation, clock: framesSetClock(set)}];
-  });
-}
-export const BUILD_MODEL_PATH = 'build/skeleton.model.json';
-export interface PreviousOpenSource {
-  rawManifest: Record<string, unknown> | ReviewManifest;
-  files: ReadonlyMap<string, string>;
-  playback: {model: JobFileIdentity; atlas: JobFileIdentity; pages: JobFileIdentity[]};
 }
 
 function previousOpenPath(path: unknown, field = 'path'): string {
@@ -375,7 +304,7 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
   let rawManifest: Record<string, unknown> | ReviewManifest;
   try {
     rawManifest=manifestBytes===null
-      ? await folderManifest(root,!!sealedPlayback,previousOpen ? path=>previousOpenFile(root,path) : undefined)
+      ? await folderManifest(root,parseManifest,!!sealedPlayback,previousOpen ? path=>previousOpenFile(root,path) : undefined)
       : object(JSON.parse(manifestBytes.toString('utf8')),'review');
   } catch (error) {
     if (previousOpen && error instanceof UnrecognizedOutputError)
@@ -563,76 +492,8 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
   return {...(scene?{scene}:{}),...(sceneCamera?{sceneCamera}:{}),...(direction?{direction}:{}),...(manifest.sets?{setsHash:fileHashes.get(manifest.sets)!}:{}),referenceHashes:Object.fromEntries(manifest.references.map(r=>[r.id,r.id===painting?.id?painting.sha256:fileHashes.get(r.path)!])),root,manifestPath,manifest,sourceHash:hash.digest('hex'),reviewedSource,files,report,frames,feedbackCatalog,handoff,handoffReason,...(handoff?.flags?{handoffInputs:handoff.flags}:{}),...(buildRoot?{buildRoot}:{}),...(painting?{sourcePainting:painting}:{}),...(options.cwd?{cwd:options.cwd}:{}),...(options.handoffStarts?{handoffStarts:options.handoffStarts}:{}),...(options.originalProducerRoot?{originalProducerRoot:options.originalProducerRoot}:{}),...(options.selector!==undefined?{selector:options.selector}:{})};
 }
 
-/** #329: the reference id and served path of the handoff's source painting; the path is a name, never a package file. */
-export const SOURCE_PAINTING_ID='source-painting';
-export const SOURCE_PAINTING_PATH='__review_source_painting__.png';
-export interface SourcePainting {id:string;path:string;sha256:string}
-/**
- * #329: when the handoff knows the source painting (declared `source`, or `painting.png` beside a discovered config),
- * it becomes the first reference, labelled as the original, and — for the folder adapter, whose checkpoints are one per
- * reference — the first checkpoint, so it is the reference selected on open. The manifest is changed in place before it
- * is hashed; with no painting nothing is added. `path` is the handoff record's own display path.
- */
-function sourcePainting(manifest:ReviewManifest,handoff:Handoff|null,folder:boolean):SourcePainting|null{
-  const record=handoff?.record.source;if(!record)return null;
-  if(manifest.references.some(r=>r.id===SOURCE_PAINTING_ID)||manifest.checkpoints.some(c=>c.id===SOURCE_PAINTING_ID))fail(`references ${SOURCE_PAINTING_ID}`,'an id the handoff source painting does not take');
-  const reference:Reference={id:SOURCE_PAINTING_ID,label:'Original painting · '+posix.basename(record.path),type:'image',path:SOURCE_PAINTING_PATH};
-  manifest.references.unshift(reference);
-  if(folder)manifest.checkpoints.unshift({id:reference.id,title:'Inspect '+reference.label,reference:reference.id,workspace:'motion'});
-  return {id:reference.id,path:record.path,sha256:record.sha256};
-}
 /** Job lookup is fixed to its designation and this Review install, never the operator's shell. */
 export function loadJobReview(input: string, root: string, selector?: JobSelector | null): Promise<ReviewPackage> {
   return loadReview(input, {cwd: root, handoffStarts: [root, fileURLToPath(new URL('..', import.meta.url))], strictSceneReport: true,
     ...(selector !== undefined ? {selector} : {})});
-}
-
-/**
- * #149: the `check/` package of a rig-parts build root ({@link isBuildRoot}), when the folder has neither of the two
- * adapter model paths itself (a folder that does keeps opening as before). Fixed names, no search.
- */
-export async function buildCheckPackage(dir:string):Promise<string|null>{
-  for(const candidate of ['skeleton.model.json',BUILD_MODEL_PATH]){try{await lstat(resolve(dir,candidate));return null;}catch(e){if(!['ENOENT','ENOTDIR'].includes((e as NodeJS.ErrnoException).code??''))throw e;}}
-  return await isBuildRoot(dir)?resolve(dir,'check'):null;
-}
-/** Same text for every command; `root` lets the open launcher name the refused input. */
-export class UnrecognizedOutputError extends Error {
-  constructor(readonly root:string){super('Output folder: no recognized skeleton.*, build/skeleton.model.json, rig-parts build root (check/build/skeleton.model.json), motion.json, report.json, source video, pose sequence or contact strip');}
-}
-/** An adapter over an existing output directory; never writes a manifest there. */
-async function folderManifest(root:string,playbackOnly=false,strictFile?:(path:string)=>string):Promise<ReviewManifest>{
-  const entries=(await readdir(root,{withFileTypes:true})).filter(v=>v.isFile()||v.isSymbolicLink()).map(v=>v.name).sort();
-  if(playbackOnly&&entries.length)fail('output folder','build playback without top-level files');
-  const has=(name:string)=>entries.includes(name);const references:Reference[]=[];
-  // Sealed playback validates the fixed model through assetFile before any lookup.
-  let model:string|undefined=playbackOnly?BUILD_MODEL_PATH:undefined;
-  // These are named layouts, not a recursive search. Check existence separately
-  // so an existing broken symlink is refused rather than treated as absent.
-  for(const candidate of playbackOnly?[]:['skeleton.model.json',BUILD_MODEL_PATH]){
-    try{await lstat(resolve(root,candidate));}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')continue;throw e;}
-    if(strictFile)strictFile(candidate);else await safeFile(root,candidate);model=candidate;break;
-  }
-  for(const name of entries){
-    if(/\.(mp4|webm|mov)$/i.test(name))references.push({id:`video-${references.length+1}`,label:name,type:'video',path:name});
-    if(/(strip|contact|sheet|띠|filmstrip)/i.test(name)&&/\.(png|jpe?g|webp|svg)$/i.test(name))references.push({id:`strip-${references.length+1}`,label:name,type:'image',path:name});
-    if(/pose/i.test(name)&&/\.json$/i.test(name)){const value=JSON.parse(await readFile(strictFile?strictFile(name):await safeFile(root,name),'utf8'));if(value?.spec==='rig-pose-sequence/1'||value?.schema==='rig-review-pose/1')references.push({id:`pose-${references.length+1}`,label:name,type:'pose',path:name});}
-  }
-  const name=basename(root);const packageId=name.replace(/[^a-zA-Z0-9._-]+/g,'-').replace(/^[^a-zA-Z0-9]+/,'').slice(0,128)||'output-bundle';
-  const authoring=entries.filter(n=>n==='motion.json'||n==='report.json'||(/^skeleton\./i.test(n)&&n!=='skeleton.model.json')).map(path=>({label:path+' · read only',path}));
-  if(!references.length&&!authoring.length&&!model)throw new UnrecognizedOutputError(root);
-  return parseManifest({schema:'rig-review/1',id:packageId,title:name,revision:'folder-adapter/1',model,motion:has('motion.json')?'motion.json':undefined,references,authoring,checkpoints:references.map(r=>({id:r.id,title:'Inspect '+r.label,reference:r.id,workspace:'motion'}))});
-}
-
-/** Exact hashed model bytes supply names; absent metadata stays unavailable. */
-function modelNames(model:Record<string,unknown>|null,field:'bones'|'slots'):string[]|null {
-  if(model===null||model[field]===undefined)return null;
-  const entries=model[field];if(!Array.isArray(entries))fail(`model.${field}`,'array');
-  const names=entries.map((value,i)=>string(object(value,`model.${field}[${i}]`).name,`model.${field}[${i}].name`));
-  if(new Set(names).size!==names.length)fail(`model.${field}`,'unique names');return names;
-}
-function modelAnimations(model:Record<string,unknown>|null):FeedbackCatalog['animations'] {
-  if(model===null||model.animations===undefined)return null;
-  if(!Array.isArray(model.animations))fail('model.animations','array');
-  const animations=model.animations.map((value,i)=>{const v=object(value,`model.animations[${i}]`);return {name:string(v.name,`model.animations[${i}].name`),duration:number(v.duration,`model.animations[${i}].duration`)};});
-  if(new Set(animations.map(value=>value.name)).size!==animations.length)fail('model.animations','unique names');return animations;
 }
