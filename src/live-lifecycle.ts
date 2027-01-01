@@ -20,7 +20,10 @@
  * - In-flight work: an active HTTP request or producer Apply/rebuild delays exit until it finishes, then re-checks the
  *   live connection count before flushing state, stopping the listener, printing one reason line, and exiting 0.
  */
-import type { ServerWebSocket, WebSocketHandler } from 'bun';
+import type { WebSocketHandler } from 'bun';
+import { createLiveSockets, type LiveSocketData, type UpgradableServer } from './live-lifecycle-sockets.ts';
+
+export type { UpgradableServer };
 
 export const LIVE_PATH = '/api/live';
 
@@ -40,22 +43,12 @@ export const DEFAULT_UNOPENED_TIMEOUT_MS = 30 * 60 * 1_000;
 
 /** Wall-clock jump beyond the check interval that indicates machine sleep / process pause. */
 const SLEEP_JUMP_THRESHOLD_MS = 2_000;
-const KEEPALIVE_INTERVAL_MS = 5_000;
 
 type LiveExitReason = 'last-window-closed' | 'unopened-timeout';
 
 export interface LiveExitInfo {
   reason: LiveExitReason;
   line: string;
-}
-
-interface LiveSocketData {
-  key?: string;
-  release?: () => void;
-}
-
-export interface UpgradableServer {
-  upgrade(req: Request, options: { data: LiveSocketData; headers?: HeadersInit }): boolean;
 }
 
 export interface LiveLifecycleOptions {
@@ -96,10 +89,15 @@ function formatExitLine(label: string, reason: LiveExitReason, graceMs: number, 
   return `${label}: exiting — no review window connected within ${unopenedTimeoutMs}ms.`;
 }
 
+function timeoutMs(value: number | undefined, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value) || value > Number.MAX_SAFE_INTEGER) return fallback;
+  return Math.max(10, value);
+}
+
 export function createLiveLifecycle(options: LiveLifecycleOptions = {}): LiveLifecycle {
   const label = options.label ?? 'review';
-  const graceMs = Math.max(10, options.graceMs ?? DEFAULT_CLOSE_GRACE_MS);
-  const unopenedTimeoutMs = Math.max(10, options.unopenedTimeoutMs ?? DEFAULT_UNOPENED_TIMEOUT_MS);
+  const graceMs = timeoutMs(options.graceMs, DEFAULT_CLOSE_GRACE_MS);
+  const unopenedTimeoutMs = timeoutMs(options.unopenedTimeoutMs, DEFAULT_UNOPENED_TIMEOUT_MS);
   const now = options.now ?? (() => Date.now());
   const log = options.log ?? ((line: string) => console.log(line));
 
@@ -111,7 +109,7 @@ export function createLiveLifecycle(options: LiveLifecycleOptions = {}): LiveLif
   let stopped = false;
   let closing = false;
   let waitingForInFlight = false;
-  const activeSockets = new Set<ServerWebSocket<LiveSocketData>>();
+  let activityDuringFlush = false;
 
   let resolveExited!: (info: LiveExitInfo | null) => void;
   const exited = new Promise<LiveExitInfo | null>(resolve => {
@@ -128,6 +126,7 @@ export function createLiveLifecycle(options: LiveLifecycleOptions = {}): LiveLif
   async function triggerExit(reason: LiveExitReason): Promise<void> {
     if (stopped || closing) return;
     closing = true;
+    activityDuringFlush = false;
     const line = formatExitLine(label, reason, graceMs, unopenedTimeoutMs);
     const info: LiveExitInfo = { reason, line };
     try {
@@ -135,14 +134,14 @@ export function createLiveLifecycle(options: LiveLifecycleOptions = {}): LiveLif
     } catch { /* best-effort state flush */ }
     // An explicit stop owns shutdown once it settles exited during the flush.
     if (stopped) return;
-    // Re-check connection count if a page connected or new work arrived while flushing.
-    if (connections > 0 || isBusy()) {
+    // A reload can start and finish during flush. Its new grace still applies.
+    if (activityDuringFlush || connections > 0 || isBusy()) {
       closing = false;
       if (connections > 0) zeroSince = null;
       return;
     }
     clearInterval(timer);
-    clearInterval(keepaliveTimer);
+    sockets.stop();
     try {
       await options.onClose?.(info);
     } catch { /* best-effort close hook */ }
@@ -151,7 +150,8 @@ export function createLiveLifecycle(options: LiveLifecycleOptions = {}): LiveLif
       await options.stopServer?.();
     } catch { /* best-effort server stop */ }
     stopped = true;
-    log(line);
+    // The workspace stopServer hook itself calls stop(). Still report automatic shutdown.
+    try { log(line); } catch (error) { console.error(line, error); }
     resolveExited(info);
     if (options.exitOnClose) {
       process.exit(0);
@@ -203,20 +203,11 @@ export function createLiveLifecycle(options: LiveLifecycleOptions = {}): LiveLif
   }, checkIntervalMs);
   timer.unref?.();
 
-  const keepaliveTimer = setInterval(() => {
-    if (stopped || closing || activeSockets.size === 0) return;
-    for (const ws of [...activeSockets]) {
-      try {
-        ws.send('keepalive');
-        ws.ping?.();
-      } catch {
-        ws.data?.release?.();
-      }
-    }
-  }, KEEPALIVE_INTERVAL_MS);
-  keepaliveTimer.unref?.();
+  const sockets = createLiveSockets(attachSocket, () => stopped || closing);
 
   function attachSocket(): { close(): void } {
+    if (stopped) return { close() {} };
+    if (closing) activityDuringFlush = true;
     connections += 1;
     everConnected = true;
     zeroSince = null;
@@ -227,7 +218,7 @@ export function createLiveLifecycle(options: LiveLifecycleOptions = {}): LiveLif
         if (released) return;
         released = true;
         connections = Math.max(0, connections - 1);
-        if (connections === 0 && !stopped && !closing) {
+        if (connections === 0 && !stopped) {
           zeroSince = now();
           check();
         }
@@ -235,64 +226,11 @@ export function createLiveLifecycle(options: LiveLifecycleOptions = {}): LiveLif
     };
   }
 
-  function upgrade(req: Request, srv: UpgradableServer, baseHeaders: Record<string, string>, key?: string): Response | undefined {
-    if (stopped || closing) {
-      return new Response('Server is closing', { status: 503, headers: baseHeaders });
-    }
-    if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
-      return new Response('WebSocket upgrade required', { status: 426, headers: baseHeaders });
-    }
-    const upgraded = srv.upgrade(req, {
-      data: { key },
-      headers: baseHeaders,
-    });
-    if (upgraded) return undefined;
-    return new Response('WebSocket upgrade failed', { status: 400, headers: baseHeaders });
-  }
-
-  const websocket: WebSocketHandler<LiveSocketData> = {
-    idleTimeout: 0,
-    open(ws) {
-      if (stopped || closing) {
-        try { ws.close(); } catch {}
-        return;
-      }
-      const handle = attachSocket();
-      activeSockets.add(ws);
-      ws.data = {
-        ...ws.data,
-        release: () => {
-          activeSockets.delete(ws);
-          handle.close();
-        },
-      };
-      try {
-        ws.send(ws.data.key ? JSON.stringify({ type: 'live', key: ws.data.key }) : 'live');
-      } catch {
-        ws.data.release?.();
-      }
-    },
-    message() {},
-    close(ws) {
-      ws.data?.release?.();
-    },
-  };
-
-  function dropSockets(): number {
-    const list = [...activeSockets];
-    for (const ws of list) {
-      try {
-        ws.close(1012, 'dropped');
-      } catch {}
-      ws.data?.release?.();
-    }
-    return list.length;
-  }
-
   function onRequestStart(pathname: string): void {
     if (isIgnoredActivityPath(pathname)) return;
+    if (stopped) return;
     inFlightRequests += 1;
-    if (stopped || closing) return;
+    if (closing) activityDuringFlush = true;
     const current = now();
     if (everConnected && connections === 0) {
       zeroSince = current;
@@ -326,19 +264,16 @@ export function createLiveLifecycle(options: LiveLifecycleOptions = {}): LiveLif
     stopped = true;
     closing = false;
     clearInterval(timer);
-    clearInterval(keepaliveTimer);
-    for (const ws of [...activeSockets]) {
-      try { ws.close(); } catch {}
-    }
-    activeSockets.clear();
+    sockets.stop();
+    connections = 0;
     resolveExited(null);
   }
 
   return {
-    upgrade,
-    websocket,
+    upgrade: sockets.upgrade,
+    websocket: sockets.websocket,
     attachSocket,
-    dropSockets,
+    dropSockets: sockets.dropSockets,
     onRequestStart,
     onRequestEnd,
     rearmUnopened,
