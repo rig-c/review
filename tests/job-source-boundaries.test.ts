@@ -7,8 +7,10 @@ import { parseCommentsAct } from '../src/job-host.ts';
 import { parseJobPartsIdentity } from '../src/job-source.ts';
 import commentsLegacy from './fixtures/comments-contract-legacy.json';
 import { checkpointFixtures } from './helpers/job-checkpoint-evidence-fixtures.ts';
+import { sourceFixtures } from './helpers/job-source-fixtures.ts';
 
 const { recordFixture, evidence, temp } = checkpointFixtures();
+const { fixture } = sourceFixtures();
 const inheritedNames = ['constructor', '__proto__', 'toString'];
 
 test('checkpoint packets reject inherited names as own keys, wrong versions and duplicate IDs', () => {
@@ -71,4 +73,16 @@ test('record source rejects inherited names, stale identity and malformed projec
     { sourceHash: '0'.repeat(64) }, { projectHash: '0'.repeat(64) },
     { files: [...source.files, source.files[0]] },
   ]) expect(() => parseRecordSource({ ...source, ...change })).toThrow('JOB_SOURCE_MISMATCH');
+});
+
+test('package publishing refuses malformed producer plan steps without moving the head', async () => {
+  const f = await fixture();
+  const context = f.getContext();
+  const valid = await f.publish();
+  for (const plan of [{}, {steps: null}, {steps: new Array<unknown>(1)}]) {
+    f.setContext({...context, plan: plan as typeof context.plan});
+    const result = await (await f.call(await f.publishRequest())).json();
+    expect(result).toMatchObject({ok: false, error: {code: 'JOB_SOURCE_MISMATCH'}});
+    expect(f.session.status().publication).toEqual(valid);
+  }
 });

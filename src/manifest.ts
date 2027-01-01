@@ -264,13 +264,17 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
   if(sealedPlayback&&(!directory||options.handoff!==false||inputPath!==resolve(input)))fail('sealed playback','literal folder with handoff disabled');
   if(directory&&!sealedPlayback){
     const namedManifest=resolve(inputPath,'review.json');
-    const entry=await (previousOpen?lstat:stat)(namedManifest).catch(error=>{
+    const entry=await lstat(namedManifest).catch(error=>{
       if((error as NodeJS.ErrnoException).code==='ENOENT')return null;
       throw error;
     });
     if(entry){
       if(previousOpen&&entry.isSymbolicLink())throw previousBuildFileError('review.json','symlink input');
-      return loadReview(namedManifest,options);
+      const file=previousOpen?previousOpenFile(inputPath,'review.json'):await safeFile(inputPath,'review.json').catch(error=>{
+        if((error as NodeJS.ErrnoException).code==='ENOENT')fail('review.json','regular file');
+        throw error;
+      });
+      return loadReview(file,options);
     }
     // #149: a rig-parts build root without a model of its own opens as its check package, exactly as opening check/ does.
     const check=await buildCheckPackage(inputPath);if(check)return loadReview(check,options);}
@@ -303,6 +307,7 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
   const {files, rigPath, motionPath} = await planManifestAssets(root, manifest,
     directory ? undefined : relative(root, manifestPath), candidate?.bytes.keys() ?? [], !!(sealedPlayback || candidate));
   let modelBytesHash:string|null=null;
+  let modelMetadata:Record<string,unknown>|null=null;
   let playback:PreviousOpenSource['playback']|undefined;
   if(manifest.model) {
     files.add(manifest.model);
@@ -321,8 +326,9 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
     modelBytesHash=jobHash(bytes);
     if (candidate && modelBytesHash !== candidate.direction.model.sha256) throw new JobError('JOB_SOURCE_MISMATCH');
     if(sealedPlayback&&modelBytesHash!==sealedPlayback.get(manifest.model))fail(manifest.model,'sealed playback hash');
-    const pages=previousOpen?previousModelPages(manifest.model,bytes,true)
-      :modelPagePaths(manifest.model,object(JSON.parse(bytes.toString('utf8')),'model'),!!sealedPlayback);
+    const previousPages=previousOpen?previousModelPages(manifest.model,bytes,true):undefined;
+    modelMetadata=object(JSON.parse(bytes.toString('utf8')),'model');
+    const pages=previousPages??modelPagePaths(manifest.model,modelMetadata,!!sealedPlayback);
     for (const path of pages) files.add(path);
     if(previousOpen){
       const atlasPath=await previousOpenAtlas(root,manifest.model,previousOpen.side,previousOpen.atlas);
@@ -341,7 +347,7 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
     validatePoseReference(bytes, r.id);
     poseHashes.push([r.path, jobHash(bytes)]);
   }
-  const reportPath=files.has('report.json')?'report.json':uniqueAuthoringPath(manifest,'report.json');let report:ReportSeeds|null=null;let frames:ReviewFrames|null=null;let modelMetadata:Record<string,unknown>|null=null;let directionInput:unknown;
+  const reportPath=files.has('report.json')?'report.json':uniqueAuthoringPath(manifest,'report.json');let report:ReportSeeds|null=null;let frames:ReviewFrames|null=null;let directionInput:unknown;
   let sceneReportBytes: Buffer | undefined;
   let sceneModelBytes: Buffer | undefined;
   if (manifest.sceneReport) files.add(manifest.sceneReport.path);
@@ -362,9 +368,8 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
     const direction=readDirectionInspection(JSON.parse(dirBytes.toString()),{path:manifest.direction!,sha256:createHash('sha256').update(dirBytes).digest('hex')},{path:manifest.model!,sha256:modelBytesHash!});
     const sha256=createHash('sha256').update(bytes).digest('hex');
     if(direction.scene?.path!==manifest.scene||direction.scene.sha256!==sha256)throw new Error('SCENE_SOURCE_MISMATCH: '+manifest.scene);
-    const model=object(JSON.parse((await readFile(await safeFile(root,manifest.model!))).toString()),'model');
     let sceneInput:unknown;try{sceneInput=JSON.parse(bytes.toString());}catch{throw new Error('SCENE_SOURCE_MISMATCH: '+manifest.scene);}
-    scene=readSceneInspection(sceneInput,{path:manifest.scene,sha256},direction,model);
+    scene=readSceneInspection(sceneInput,{path:manifest.scene,sha256},direction,modelMetadata!);
     sceneBytes.set(manifest.scene,bytes);sceneBytes.set(manifest.direction!,dirBytes);
     for(const [path,bytes] of await scenePlateBytes(root,scene))sceneBytes.set(path,bytes);
     for(const path of sceneBytes.keys())files.add(path);
@@ -407,9 +412,7 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
     if (sceneReport) sceneReportBytes = Buffer.concat(metadataChunks);
     if (p === manifest.model) {
       if (fileHashes.get(p) !== modelBytesHash) throw new Error(`Model ${p} changed while hashing; retry with stable package inputs`);
-      const bytes = Buffer.concat(metadataChunks);
-      modelMetadata = object(JSON.parse(bytes.toString('utf8')), 'model');
-      if (manifest.sceneReport) sceneModelBytes = bytes;
+      if (manifest.sceneReport) sceneModelBytes = Buffer.concat(metadataChunks);
     }
     if(isDirection)directionInput=JSON.parse(Buffer.concat(metadataChunks).toString('utf8'));
     if(p===reportPath&&!sceneReport){let value:unknown;try{value=JSON.parse(Buffer.concat(metadataChunks).toString('utf8'));}catch(e){throw new Error(`${p}: ${e instanceof Error?e.message:String(e)}`);}report=parseReport(value,p);}

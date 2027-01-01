@@ -7,7 +7,7 @@ import { checkedPath, readProject, readRegular } from './interview-project.ts';
 import { jobHash, requestDigest } from './job-api-common.ts';
 import { parsePublishedChestLandmarks } from './job-api-edits.ts';
 import { parseJobInterviewDiagnostics } from './job-api-interview.ts';
-import { commitFields } from './job-api-record-context.ts';
+import { commitFields, parsePlanIdentity } from './job-api-record-context.ts';
 import { assertJobApiSchema, parseRecordFreeze, stripPackageResultKind } from './job-api-requests.ts';
 import { checkpointEvidenceFields, checkpointEvidenceMetadata } from './job-checkpoint-evidence.ts';
 import {
@@ -193,6 +193,13 @@ export async function prepareJobSource(options: {
   if (previousBuild && context.selector?.kind !== 'rig' && context.selector?.kind !== 'post')
     throw new JobError('JOB_PREVIOUS_BUILD_INVALID');
   const build = previousBuild ? {previousBuild} : {};
+  if (context.plan !== null) {
+    parsePlanIdentity(context.plan, 'JOB_SOURCE_MISMATCH');
+    const {steps} = context.plan;
+    for (let index = 0; index < steps.length; index++) {
+      if (!Object.hasOwn(steps, index)) throw new JobError('JOB_SOURCE_MISMATCH');
+    }
+  }
   const declared = publishedIdentities(context);
   const previous = previousDraftFields(context, context.selector, declared);
   const evidence = checkpointEvidenceFields(context, context.plan, context.subjects, declared);

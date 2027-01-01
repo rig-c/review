@@ -149,3 +149,93 @@ test('dispose removes capture mode from a reused video pane and preserves a newe
   expect(ui.toggle.onclick).toBe(newer);
  }finally{ui.cleanup();}
 });
+
+test('opening a general draft supersedes a pending pin restore and releases the pane',async()=>{
+ const pinned={id:'pin',summary:'Pinned',context:{comment:mark({sourceHash:'a'.repeat(64)})}};
+ let finish=()=>{};
+ const ui=commentUI([pinned],{inline:true,general:true,restoreImpl:()=>new Promise<void>(resolve=>{finish=resolve;})});
+ try{
+  ui.pane.style.visibility='inherit';
+  const pending=ui.list().children.find(node=>node.dataset.commentId==='pin')!.children[0]!.onclick!();
+  expect(ui.pane.style.visibility).toBe('hidden');
+  ui.list().children.find(node=>node.dataset.commentGeneral==='')!.onclick!();
+  const form=ui.list().children.find(node=>node.className.includes('stage-comment-composer'))!;
+  form.children[0]!.value='Keep this draft';
+  const visibility=ui.pane.style.visibility;
+  finish();await pending;
+  expect(ui.list().children).toContain(form);
+  expect(visibility).toBe('inherit');
+  expect(ui.pane.children.some(node=>node.className.includes('stage-comment-composer'))).toBe(false);
+  expect(await ui.tool.commitDraft()).toBe(true);
+  expect(ui.changes()).toBe(1);
+ }finally{finish();ui.cleanup();}
+});
+
+test('a completed general save cannot close a newer composer or submit its detached form twice',async()=>{
+ const rows:{id:string;summary:string}[]=[];
+ let finish=()=>{};
+ const saved=new Promise<void>(resolve=>{finish=resolve;});
+ const ui=commentUI(rows,{inline:true,general:true,changedImpl:()=>saved});
+ try{
+  const compose=(text:string)=>{
+   ui.list().children.find(node=>node.dataset.commentGeneral==='')!.onclick!();
+   const form=ui.list().children.find(node=>node.className.includes('stage-comment-composer'))!;
+   form.children[0]!.value=text;
+   return form;
+  };
+  const first=compose('First'),saving=ui.tool.commitDraft();
+  const next=compose('Next');
+  finish();await saving;
+  expect(ui.list().children).toContain(next);
+  expect(await first.onsubmit!({preventDefault(){}})).toBe(false);
+  expect(await ui.tool.commitDraft()).toBe(true);
+  expect(rows.map(row=>row.summary)).toEqual(['First','Next']);
+ }finally{finish();ui.cleanup();}
+});
+
+test('saved pins follow source and model changes even when camera and time stay fixed',()=>{
+ const comment=mark({sourceHash:'a'.repeat(64)});
+ comment.animation='idle';
+ const ui=commentUI([{id:'pin',summary:'Saved',context:{comment}}]);
+ try{
+  const layer=ui.pane.children[0]!;
+  expect(layer.children).toHaveLength(2);
+  for(const key of ['sourceHash','modelHash']){
+   const original=ui.pose[key];
+   ui.pose[key]='b'.repeat(64);ui.tick();
+   expect(layer.children).toHaveLength(0);
+   ui.pose[key]=original;ui.tick();
+   expect(layer.children).toHaveLength(2);
+  }
+ }finally{ui.cleanup();}
+});
+
+test('only an own comment in an own context can supply a saved pin',()=>{
+ const context={comment:mark({sourceHash:'a'.repeat(64)})};
+ const row={id:'own',summary:'<em>literal</em>',context};
+ const ui=commentUI([row,{...row,id:'inherited',context:Object.create(context)},
+  Object.assign(Object.create({context}),{id:'prototype',summary:'Other'})],{inline:true});
+ try{
+  const items=ui.list().children.filter(node=>node.dataset.commentId);
+  expect(items.map(node=>node.dataset.commentId)).toEqual(['own']);
+  expect(items[0]!.children[0]!.textContent).toContain(row.summary);
+ }finally{ui.cleanup();}
+});
+
+for(const action of ['edit','delete'])test('a stale composer cannot '+action+' a replacement with the same ID',async()=>{
+ const original={id:'same',summary:'Before'},replacement={...original,summary:'Newer'};
+ const rows=[original];
+ const ui=commentUI([],{inline:true,general:true,generalRows:rows});
+ try{
+  await ui.list().children.find(node=>node.dataset.commentId===original.id)!.children[0]!.onclick!();
+  const form=ui.list().children.find(node=>node.className.includes('stage-comment-composer'))!;
+  rows[0]=replacement;
+  if(action==='edit'){
+   form.children[0]!.value='Stale';
+   expect(await ui.tool.commitDraft()).toBe(false);
+  }else form.children.find(node=>node.className==='stage-comment-delete')!.onclick!();
+  expect(rows).toEqual([{id:'same',summary:'Newer'}]);
+  expect(original.summary).toBe('Before');
+  expect(ui.changes()).toBe(0);
+ }finally{ui.cleanup();}
+});

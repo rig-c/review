@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {loadReview, parseManifest, parsePreviousBuild} from '../src/manifest.ts';
+import {installSceneFixture} from './helpers/scene-inspection-fixture.ts';
 
 const manifest = {schema: 'rig-review/1', id: 'audit', title: 'Audit', revision: 'v1'};
 
@@ -109,3 +110,45 @@ for (const [mode, source, refusal] of raceCases) {
     }
   });
 }
+
+test('scene admission uses the same model bytes as the package hash', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'manifest-scene-audit-'));
+  try {
+    const canonicalRoot = await fs.realpath(root);
+    await fs.cp(new URL('./fixtures/viewport-387/package', import.meta.url), canonicalRoot, {recursive: true});
+    const {scene, direction, model} = await installSceneFixture(canonicalRoot);
+    const entry = join(canonicalRoot, 'review.json');
+    const target = join(canonicalRoot, scene.rig.model.path);
+    const previousModel = await fs.readFile(target, 'utf8');
+    const currentModel = JSON.stringify({...model, stage: {...model.stage, width: 96}});
+    const hash = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
+    scene.rig.model.sha256 = hash(currentModel);
+    direction.rig.model.sha256 = hash(currentModel);
+    const sceneBytes = JSON.stringify(scene);
+    direction.scene.sha256 = hash(sceneBytes);
+    await fs.writeFile(target, currentModel);
+    await fs.writeFile(join(canonicalRoot, 'scene.json'), sceneBytes);
+    await fs.writeFile(join(canonicalRoot, 'direction.json'), JSON.stringify(direction));
+    await expect(loadReview(entry, {handoff: false})).rejects.toThrow('SCENE_MODEL_MISMATCH');
+
+    const script = `
+      import {mock} from 'bun:test';
+      import * as fs from 'node:fs/promises';
+      const original = {...fs};
+      let modelReads = 0;
+      mock.module('node:fs/promises', () => ({...original, readFile: async (file, ...args) => {
+        if (file === ${JSON.stringify(target)} && ++modelReads === 2)
+          return Buffer.from(${JSON.stringify(previousModel)});
+        return original.readFile(file, ...args);
+      }}));
+      const {loadReview} = await import(${JSON.stringify(new URL('../src/manifest.ts', import.meta.url).href)});
+      const result = await loadReview(${JSON.stringify(entry)}, {handoff: false}).catch(error => error);
+      console.log(JSON.stringify({modelReads, refusal: result instanceof Error ? result.message : null}));
+    `;
+    const child = Bun.spawnSync([process.execPath, '-e', script], {stdout: 'pipe', stderr: 'pipe', timeout: 3000});
+    expect({exit: child.exitCode, stderr: child.stderr.toString()}).toEqual({exit: 0, stderr: ''});
+    expect(JSON.parse(child.stdout.toString())).toEqual({modelReads: 1, refusal: 'SCENE_MODEL_MISMATCH: scene.frame'});
+  } finally {
+    await fs.rm(root, {recursive: true, force: true});
+  }
+});

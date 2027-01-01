@@ -70,7 +70,9 @@ function finiteValue(_key: string, value: unknown): unknown {
 
 function decode<Data>(row: JobRow): StoredJob<Data> {
   try {
-    if (Buffer.byteLength(row.document) > maximumDocumentBytes || !Number.isSafeInteger(row.revision) ||
+    if (typeof row.document !== 'string' || Buffer.byteLength(row.document) > maximumDocumentBytes ||
+        (row.closure != null && (typeof row.closure !== 'string' || Buffer.byteLength(row.closure) > maximumDocumentBytes)) ||
+        !Number.isSafeInteger(row.revision) ||
         row.revision < 0 || ![0, 1].includes(row.active)) throw new Error('Invalid row');
     const closure: JobClosure | undefined = row.closure == null ? undefined : JSON.parse(row.closure, finiteValue);
     if (closure !== undefined) {
@@ -145,7 +147,9 @@ export class JobStore<Data> {
       [this.root, this.identities.directory, true],
       [join(this.root, 'jobs.sqlite'), this.identities.file, false],
     ] as const) {
-      const current = privateEntryIdentity(path, directory);
+      let current: ReturnType<typeof privateEntryIdentity>;
+      try { current = privateEntryIdentity(path, directory); }
+      catch { throw new JobError('JOB_STORAGE_FAILED'); }
       if (!current) throw new JobError('JOB_STORAGE_FAILED', 'Job state requires private owned regular storage');
       if (current.dev !== captured.dev || current.ino !== captured.ino) throw new JobError('JOB_STORAGE_FAILED');
     }
@@ -160,31 +164,44 @@ export class JobStore<Data> {
   }
 
   private transaction<Value>(operation: () => Value): Value {
+    const verify = this.writeAdoption;
+    let readonlyDb: Database | undefined;
+    let result: Value;
     try {
+      this.assertStorage();
       if (this.readOnly) {
-        if (!this.writeAdoption) throw new JobError('JOB_STORAGE_FAILED');
-        this.assertStorage();
+        if (!verify) throw new JobError('JOB_STORAGE_FAILED');
         const writable = new Database(join(this.root, 'jobs.sqlite'), sqliteConstants.SQLITE_OPEN_READWRITE | sqliteConstants.SQLITE_OPEN_NOFOLLOW);
         try {
           this.assertStorage();
           writable.exec('PRAGMA synchronous=FULL; PRAGMA busy_timeout=1000;');
         } catch (error) { writable.close(); throw error; }
-        this.db.close(); this.db = writable; this.readOnly = false;
+        readonlyDb = this.db;
+        this.db = writable;
+        this.readOnly = false;
       }
-      return this.db.transaction(() => {
-        if (this.writeAdoption) {
-          this.assertStorage(); this.writeAdoption(); this.writeAdoption = undefined;
+      result = this.db.transaction(() => {
+        if (verify) {
+          this.assertStorage(); verify(); this.writeAdoption = undefined;
         }
         return operation();
       }).immediate();
-    }
-    catch (error) {
-      if (typeof (error as { code?: unknown }).code === 'string' &&
-          String((error as { code: string }).code).startsWith('SQLITE_')) {
+    } catch (error) {
+      if (readonlyDb) {
+        const writable = this.db;
+        this.db = readonlyDb;
+        this.readOnly = true;
+        this.writeAdoption = verify;
+        writable.close();
+      }
+      const code = record(error)?.code;
+      if (typeof code === 'string' && code.startsWith('SQLITE_')) {
         throw new JobError('JOB_STORAGE_FAILED', 'Job transaction could not be committed');
       }
       throw error;
     }
+    readonlyDb?.close();
+    return result;
   }
 
   /** Observe committed writes to one job without decoding its document or crops. */
@@ -256,8 +273,9 @@ export class JobStore<Data> {
       if (current) return this.get(current.job_id);
       const jobId = derivedId ?? randomUUID();
       const document = encode(initialize(jobId), true);
-      this.db.query('INSERT INTO jobs(job_id,root_key,revision,active,document) VALUES(?,?,0,1,?)')
+      const insert = this.db.query('INSERT INTO jobs(job_id,root_key,revision,active,document) VALUES(?,?,0,1,?)')
         .run(jobId, rootKey, document);
+      if (insert.changes !== 1) throw new JobError('JOB_STORAGE_FAILED');
       return this.get(jobId);
     });
   }
@@ -281,17 +299,18 @@ export class JobStore<Data> {
         throw new JobError('JOB_GENERATION_STALE');
       }
       const next = operation(current);
-      const active = next.active ?? current.active;
+      if (!Object.hasOwn(next, 'data')) throw new JobError('JOB_STORAGE_FAILED');
+      const active = (Object.hasOwn(next, 'active') ? next.active : undefined) ?? current.active;
+      const snapshot = Object.hasOwn(next, 'snapshot') ? next.snapshot : undefined;
+      const still = Object.hasOwn(next, 'still') ? next.still : undefined;
       const document = encode(JSON.parse(this.saveCrops(next.data)));
-      if (next.snapshot) {
-        const snapshot = next.snapshot;
+      if (snapshot) {
         const insert = this.db.query(`INSERT INTO job_snapshot_owners
           (job_id,publication_id,snapshot_hash,snapshot_root,dev,ino) VALUES(?,?,?,?,?,?)`)
           .run(jobId, snapshot.publicationId, snapshot.snapshotHash, snapshot.snapshotRoot, snapshot.dev, snapshot.ino);
         if (insert.changes !== 1) throw new JobError('JOB_STORAGE_FAILED');
       }
-      if (next.still) {
-        const still = next.still;
+      if (still) {
         const insert = this.db.query(`INSERT INTO job_act_stills
           (job_id,act_id,page_id,submission_id,sha256,binding,png,act_bytes) VALUES(?,?,?,?,?,?,?,?)`)
           .run(jobId, still.actId, still.pageId, still.submissionId, still.sha256, still.binding, still.png,
@@ -318,9 +337,13 @@ export class JobStore<Data> {
   }
 
   readCrop(sha256: string): Buffer {
-    const row = this.db.query<{png: Uint8Array}, [string]>('SELECT png FROM job_comment_crops WHERE sha256=?').get(sha256);
-    if (!row || createHash('sha256').update(row.png).digest('hex') !== sha256) throw new JobError('JOB_STORAGE_FAILED');
-    return Buffer.from(row.png);
+    try {
+      const row = this.db.query<{png: Uint8Array}, [string]>('SELECT png FROM job_comment_crops WHERE sha256=?').get(sha256);
+      if (row?.png instanceof Uint8Array && createHash('sha256').update(row.png).digest('hex') === sha256) {
+        return Buffer.from(row.png);
+      }
+    } catch { throw new JobError('JOB_STORAGE_FAILED'); }
+    throw new JobError('JOB_STORAGE_FAILED');
   }
 
   private saveCrops(value: unknown): string {
@@ -418,11 +441,11 @@ export class JobStore<Data> {
         'SELECT 1 AS present FROM job_snapshot_reads WHERE snapshot_root=? LIMIT 1').get(owner.snapshotRoot);
       if (current.active || finalized(current.data) || reading ||
           this.snapshotReferenced(owner.snapshotRoot, {jobId, publicationId})) return null;
-      const mark = this.db.query(`INSERT OR IGNORE INTO job_snapshot_tombstones
+      this.db.query(`INSERT OR IGNORE INTO job_snapshot_tombstones
         (job_id,publication_id,snapshot_hash,reclaimed_at,reason) VALUES(?,?,?,?,?)`)
         .run(jobId, publicationId, snapshotHash, new Date().toISOString(), 'closed');
       // A retry may reuse the same tombstone. Never authorize removal without one.
-      if (!mark.changes && this.snapshotTombstone(jobId, publicationId)?.snapshotHash !== snapshotHash) {
+      if (this.snapshotTombstone(jobId, publicationId)?.snapshotHash !== snapshotHash) {
         throw new JobError('JOB_STORAGE_FAILED');
       }
       return owner;
