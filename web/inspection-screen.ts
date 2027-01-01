@@ -8,7 +8,7 @@ import {controlComparison,type ControlCommand,type ControlInspection,type Contro
 import {connectInspectionPersistence,restoredZoom,restoreTransaction,captureInputs,restoreInputs,type InspectionBookmark,type InspectionBinding} from './inspection-persistence.ts';
 import type {Feedback} from '../src/session.ts';
 import {requestDecodedReferenceTime} from './playback-clock.ts';
-import {readPose,readSequence} from './reference-pane.ts';
+import {bindInspectionReference} from './inspection-reference.ts';
 import type {RigScreenPorts} from './rig-screen-ports.ts';
 
 type Ports=Pick<RigScreenPorts,
@@ -34,7 +34,7 @@ export function bindInspectionScreen(live:Ports){
  const {
  managed,inputRoot,isActive,persistenceOptions,screenDom,el,input,select,text,errorText,boundSceneCamera,
  heldSceneCamera,activeScene,viewport,fitCamera,paneFrame,renderCameraControls,updateCamera,
- fitActiveCamera,layers,reportView,message,referenceUrl,updateSavedState,renderDraftState,
+ fitActiveCamera,layers,reportView,message,updateSavedState,renderDraftState,
  renderProvenance,renderCheckpoints,renderCheckpoint,setView,layoutEligibility,renderSequenceFrame,
  showReference,renderTransport,drawRig,drawPlayer,authoredControlSeek,chooseAnimation,pause,tick,
  restartSetupPlayer,chooseAxis,applyAxis,renderProposals,showCheckpointPair,mountCheckpointPair,
@@ -47,14 +47,19 @@ function controlState():ControlInspection {
  const rigScale=managed&&live.suspended&&rigFrame?rigFrame.baseScale*viewport.state.zoom:viewport.state.rigScale;
  const referenceScale=managed&&live.suspended&&referenceFrame?referenceFrame.baseScale*viewport.state.referenceZoom:viewport.state.referenceScale;
  const box=live.assets?.stage??live.player?.bounds(),center=rigFrame?.center??(box?{x:box.x+box.width/2,y:box.y+box.height/2}:null);
- return {part:live.parts?.value()??null,partGeneration:live.parts?.observation()?.generation??null,view:numericView(),theme:live.appearance?.get()??'system',layout:'auto',effectiveLayout:el('stage-layout').dataset.orientation==='vertical'?'column':'row',cameras:{rig:{zoom:live.player?viewport.state.zoom:1,pan:{x:center&&viewport.state.cameraCenter?(center.x-viewport.state.cameraCenter.x)*rigScale:0,y:center&&viewport.state.cameraCenter?(viewport.state.cameraCenter.y-center.y)*rigScale:0}},reference:{zoom:live.referenceSize?viewport.state.referenceZoom:1,pan:{x:live.referenceSize&&viewport.state.referenceCenter?(live.referenceSize.width/2-viewport.state.referenceCenter.x)*referenceScale:0,y:live.referenceSize&&viewport.state.referenceCenter?(live.referenceSize.height/2-viewport.state.referenceCenter.y)*referenceScale:0}}},animation:live.animation||null,time:live.time,playing:live.playing,loop:canRepeatIdle()?'idle':'off',layers:{images:!!live.player&&layers.images,meshes:!!live.player&&layers.mesh,bones:!!live.player&&layers.bones},ready:!!live.data,seeking:live.seekingControl||!!live.video?.seeking||!!live.persistence?.restoring(),dirty:localDraft(),busy:live.saving||live.stripBusy||!!live.persistence?.restoring(),feedbackEligible:!live.persistence?.restoring(),comparison:controlComparison(layoutEligibility()),capabilities:{camera:!!live.player,referenceCamera:!!live.referenceSize,animation:!!live.player,time:live.duration>0,playback:live.duration>0,layers:{images:!!live.player,meshes:!!live.player,bones:!!live.player}}};
+ const cameras={rig:{zoom:live.player?viewport.state.zoom:1,pan:{x:center&&viewport.state.cameraCenter?(center.x-viewport.state.cameraCenter.x)*rigScale:0,y:center&&viewport.state.cameraCenter?(viewport.state.cameraCenter.y-center.y)*rigScale:0}},reference:{zoom:live.referenceSize?viewport.state.referenceZoom:1,pan:{x:live.referenceSize&&viewport.state.referenceCenter?(live.referenceSize.width/2-viewport.state.referenceCenter.x)*referenceScale:0,y:live.referenceSize&&viewport.state.referenceCenter?(live.referenceSize.height/2-viewport.state.referenceCenter.y)*referenceScale:0}}};
+ if(!Object.values(cameras).every(({pan})=>Number.isFinite(pan.x)&&Number.isFinite(pan.y)))throw new Error('CONTROL_CAMERA_UNAVAILABLE');
+ return {part:live.parts?.value()??null,partGeneration:live.parts?.observation()?.generation??null,view:numericView(),theme:live.appearance?.get()??'system',layout:'auto',effectiveLayout:el('stage-layout').dataset.orientation==='vertical'?'column':'row',cameras,animation:live.animation||null,time:live.time,playing:live.playing,loop:canRepeatIdle()?'idle':'off',layers:{images:!!live.player&&layers.images,meshes:!!live.player&&layers.mesh,bones:!!live.player&&layers.bones},ready:!!live.data,seeking:live.seekingControl||!!live.video?.seeking||!!live.persistence?.restoring(),dirty:localDraft(),busy:live.saving||live.stripBusy||!!live.persistence?.restoring(),feedbackEligible:!live.persistence?.restoring(),comparison:controlComparison(layoutEligibility()),capabilities:{camera:!!live.player,referenceCamera:!!live.referenceSize,animation:!!live.player,time:live.duration>0,playback:live.duration>0,layers:{images:!!live.player,meshes:!!live.player,bones:!!live.player}}};
 }
 async function applyControl(command:ControlCommand,signal:AbortSignal):Promise<void> {
  if(dispatchSharedControl(command,signal,()=>localDraft()||live.saving||live.stripBusy,!!live.player))return;
  if(command.type==='camera'||command.type==='fit'){
   const target=command.target;if(target!=='rig'&&target!=='reference')throw new Error('CONTROL_CAMERA_MODE: single review has no A/B panes');
-  const frame=paneFrame(target);if(!frame)throw new Error('CONTROL_CAMERA_UNAVAILABLE');
-  if(command.type==='fit')fitActiveCamera(target);else updateCamera(target,{zoom:command.zoom,pan:{x:command.pan.x/frame.width,y:command.pan.y/frame.height}});return;
+  const frame=paneFrame(target);if(!frame||![frame.width,frame.height].every(n=>Number.isFinite(n)&&n>0))throw new Error('CONTROL_CAMERA_UNAVAILABLE');
+  if(command.type==='fit'){fitActiveCamera(target);return;}
+  const pan={x:command.pan.x/frame.width,y:command.pan.y/frame.height};
+  if(!Number.isFinite(pan.x)||!Number.isFinite(pan.y))throw new Error('CONTROL_CAMERA_UNAVAILABLE');
+  updateCamera(target,{zoom:command.zoom,pan});return;
  }
  if(command.type==='animation'){if(!live.assets?.animations.some(a=>a.name===command.name))throw new Error('CONTROL_ANIMATION_UNAVAILABLE');chooseAnimation(command.name);return;}
  if(command.type==='playback'){
@@ -72,6 +77,7 @@ async function applyControl(command:ControlCommand,signal:AbortSignal):Promise<v
 }
 async function inspectControlTime(target:number,signal:AbortSignal,preserveSeconds=false,useReference=true,authoredSeek?:(seconds:number)=>void):Promise<void> {
  if(signal.aborted)throw new Error('CONTROL_SUPERSEDED');
+ if(!Number.isFinite(target)||target<0)throw new Error('CONTROL_TIME_OUTSIDE_DOMAIN');
  // #191: a control seek is a clip move like the transport's: a seek to 0 restarts the wind clock while the exported world is in use.
  live.clipMoved({kind:'seek',to:target});
  const media=!useReference||activeScene()||authoredSeek?null:live.video;
@@ -83,7 +89,19 @@ async function inspectControlTime(target:number,signal:AbortSignal,preserveSecon
   if(!Number.isFinite(actual)||actual<0||actual>live.duration)throw new Error('CONTROL_TIME_OUTSIDE_DOMAIN');
   const seconds=preserveSeconds?target:actual;
   if(live.player?.current){live.player.seek(seconds);drawRig(()=>live.player!.draw(),'seek');}live.time=seconds;
-  live.controlledVideoSample={media,position:media.currentTime,time:actual};if(live.axisInspection&&live.duration>0){const axis=live.data.manifest.axes.find(item=>item.id===select('axis-select').value&&item.animation===live.animation);if(axis){const value=axis.min+actual/live.duration*(axis.max-axis.min);input('axis-value').value=String(value);text('axis-value-label',value.toFixed(3));}}renderSequenceFrame();renderTransport();
+  live.controlledVideoSample={media,position:media.currentTime,time:actual};
+  if(live.axisInspection&&live.duration>0){
+   const axis=live.data.manifest.axes.find(item=>item.id===select('axis-select').value&&item.animation===live.animation);
+   if(axis){
+    const fraction=actual/live.duration,span=axis.max-axis.min;
+    // A finite axis can straddle zero with a span larger than Number.MAX_VALUE.
+    const value=actual===live.duration?axis.max:Number.isFinite(span)?axis.min+fraction*span:(1-fraction)*axis.min+fraction*axis.max;
+    const field=input('axis-value'),next=String(value);
+    if(field.value!==next)field.value=next;
+    text('axis-value-label',value.toFixed(3));
+   }
+  }
+  renderSequenceFrame();renderTransport();
  };
  try{const actual=await decodedControlTime(media,target,signal);if(signal.aborted||media!==live.video)throw new Error('CONTROL_SUPERSEDED');commit(actual);if(Math.abs(actual-target)>1e-6)message(`Reference decoded ${actual.toFixed(4)} s · requested ${target.toFixed(4)} s. The rig and saved view use the decoded timestamp.`);}
  catch(error){
@@ -105,8 +123,10 @@ async function decodedControlTime(media:HTMLVideoElement,target:number,signal:Ab
   const abort=()=>{cleanup();reject(new Error('CONTROL_SUPERSEDED'));};
   const timer=setTimeout(()=>{cleanup();reject(new Error('CONTROL_REFERENCE_TIMEOUT'));},10000);
   media.addEventListener('seeked',onSeek);signal.addEventListener('abort',abort,{once:true});
-  if(typeof media.requestVideoFrameCallback==='function')cancelFrame=requestDecodedReferenceTime(media,time=>{actual=time;finish();});
-  media.currentTime=target;
+  try{
+   if(typeof media.requestVideoFrameCallback==='function')cancelFrame=requestDecodedReferenceTime(media,time=>{actual=time;finish();});
+   media.currentTime=target;
+  }catch(error){cleanup();reject(error);}
  });
 }
 function numericView():ControlView {
@@ -134,15 +154,7 @@ async function restoreInspection(bookmark:InspectionBookmark,signal:AbortSignal,
 }
 const navigationBookmark=()=>live.checkpointPair?structuredClone(live.checkpointPair.bookmark):inspectionBookmark();
 /** Read the SELECTED reference without replacing the currently inspected DOM/player. */
-async function inspectionReferenceInfo(id:string|null,signal:AbortSignal):Promise<{width:number;height:number;duration:number|null;people:string[]}> {
- if(!id)return {width:0,height:0,duration:null,people:[]};
- const reference=live.data.manifest.references.find(r=>r.id===id);if(!reference)throw new Error('Saved reference is not declared');
- if(id===select('reference-select').value&&live.referenceSize)return {...live.referenceSize,duration:reference.type==='video'&&live.video?live.video.duration:live.sequence?live.sequence.frames[live.sequence.frames.length-1]!.t-live.sequence.frames[0]!.t:null,people:live.sequence?[...new Set(live.sequence.frames.flatMap(f=>f.people.map(p=>p.id)))]:[]};
- if(reference.type==='pose'){const response=await fetch(referenceUrl(reference),{signal});if(!response.ok)throw new Error('Saved pose reference is unavailable');const value:unknown=await response.json(),canonical=readSequence(value);if(canonical)return {width:canonical.width,height:canonical.height,duration:canonical.frames[canonical.frames.length-1]!.t-canonical.frames[0]!.t,people:[...new Set(canonical.frames.flatMap(f=>f.people.map(p=>p.id)))]};const pose=readPose(value);return {width:pose.width,height:pose.height,duration:null,people:[]};}
- if(reference.type==='image')return await new Promise((resolve,reject)=>{const image=new Image(),clean=()=>{clearTimeout(timer);signal.removeEventListener('abort',fail);image.onload=null;image.onerror=null;},fail=()=>{clean();reject(new Error('Saved reference image unavailable'));},timer=setTimeout(fail,10000);image.onload=()=>{clean();resolve({width:image.naturalWidth,height:image.naturalHeight,duration:null,people:[]});};image.onerror=fail;signal.addEventListener('abort',fail,{once:true});image.src=referenceUrl(reference);});
- const media=document.createElement('video');media.preload='metadata';media.muted=true;
- try{media.src=referenceUrl(reference);await waitReferenceMetadata(media,signal);return {width:media.videoWidth,height:media.videoHeight,duration:media.duration,people:[]};}finally{media.pause();media.removeAttribute('src');media.load();}
-}
+const inspectionReferenceInfo=bindInspectionReference(live,waitReferenceMetadata);
 /** One duration bound for validation and carried publication navigation. */
 function inspectionTimeLimit(bookmark:InspectionBookmark,info:{duration:number|null}):number {
  const selection=bookmark.selection;
@@ -252,7 +264,7 @@ async function applyInspection(bookmark:InspectionBookmark,signal:AbortSignal,pr
  }finally{viewport.state.cameraRestoring=false;}
  if(!keepCamera){viewport.requestFit();fitCamera();}
 }
-async function waitReferenceMetadata(media:HTMLVideoElement,signal:AbortSignal):Promise<void> {if(media.readyState>=1)return;await new Promise<void>((resolve,reject)=>{const clean=()=>{clearTimeout(timer);media.removeEventListener('loadedmetadata',ready);media.removeEventListener('error',fail);signal.removeEventListener('abort',fail);};const ready=()=>{clean();resolve();},fail=()=>{clean();reject(new Error('Saved reference metadata unavailable'));};const timer=setTimeout(fail,10000);media.addEventListener('loadedmetadata',ready,{once:true});media.addEventListener('error',fail,{once:true});signal.addEventListener('abort',fail,{once:true});});}
+async function waitReferenceMetadata(media:HTMLVideoElement,signal:AbortSignal):Promise<void> {if(signal.aborted)throw new Error('Saved reference metadata unavailable');if(media.readyState>=1)return;await new Promise<void>((resolve,reject)=>{const clean=()=>{clearTimeout(timer);media.removeEventListener('loadedmetadata',ready);media.removeEventListener('error',fail);signal.removeEventListener('abort',fail);};const ready=()=>{clean();resolve();},fail=()=>{clean();reject(new Error('Saved reference metadata unavailable'));};const timer=setTimeout(fail,10000);media.addEventListener('loadedmetadata',ready,{once:true});media.addEventListener('error',fail,{once:true});signal.addEventListener('abort',fail,{once:true});});}
 let inspectionOpening=false;
 async function setupPersistence(keepCameraOnResume=false):Promise<boolean> {
  let restoredChestFormPart:string|null=null;

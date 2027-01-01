@@ -12,17 +12,17 @@
  */
 import type {CropWorldMapping} from '../src/chest-regions.ts';
 import type {JobMeshEditValue} from '../src/job-contract.ts';
-import {readStoredSetupMesh,setupModel} from '../src/setup-mesh.ts';
 import {
- MESH_EDIT_CODES,MESH_EDIT_NO_MESH,MESH_EDIT_PREVIEW_NOTE,MESH_EDIT_RIG_UNAVAILABLE,MESH_EDIT_SELECT_SLOT,MeshEditSession,affineOf,applyAffine,applyMeshOps,attachmentHashText,draftOps,hitMesh,
+ MESH_EDIT_PREVIEW_NOTE,MeshEditSession,affineOf,applyAffine,applyMeshOps,attachmentHashText,draftOps,hitMesh,
  draftKey,invertAffine,meshEditActValue,meshEditDocument,parseMeshDraft,screenDeltaToCrop,verticesInBox,writeMeshDraft,type MeshEditDocument,type MeshEditResult,type MeshOp,type MeshSource,
- meshEditBinding,meshEditText,
  type MeshEditDraft,type MeshView,type ScreenPoint,type Vec,
 } from '../src/mesh-edit.ts';
 import type {OverlayMeshEdit,OverlayPoint,OverlayProject} from './rig-overlays.ts';
-import type {SetupPose} from './setup-pose.ts';
+import {sha256Hex,type SourceResult} from './mesh-editor-source.ts';
 import {textEntryFocused} from './view-controls.ts';
-import {onLanguageChange,t,tr} from './i18n.ts';
+import {onLanguageChange,setSourceAttribute,setSourceText,t,tr} from './i18n.ts';
+
+export {cropFromWorld,meshEditSource,sha256Hex,exportMesh,type EditExportHost} from './mesh-editor-source.ts';
 
 export type MeshMode='modify'|'create'|'delete'|'edges';
 /** Single-key sub-mode shortcuts. Free of I / M / B (layers), Space (pan), Enter, arrows (nudge) and Z (undo). */
@@ -45,63 +45,12 @@ export function meshEditShortcut(event:KeyLike,state:{active:boolean;mode:MeshMo
   const step=event.shiftKey?10:1,d=({ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]} as Record<string,[number,number]>)[event.key];
   return d?{type:'nudge',dx:d[0],dy:d[1]}:null;
  }
- if(event.repeat||event.shiftKey)return null;
+ if(event.repeat||event.shiftKey||!Object.hasOwn(meshModeKeys,key))return null;
  const mode=meshModeKeys[key];return mode?{type:'mode',mode}:null;
 }
 
-/** World → crop through the inverse of the crop mapping (crop px, x right, y down), unrounded: the producer holds a `move.from` to 1e-3 px. */
-export function cropFromWorld(mapping:Extract<CropWorldMapping,{available:true}>):((x:number,y:number)=>Vec)|null {
- const inverse=invertAffine(affineOf((x,y)=>mapping.toWorld(x,y)));if(!inverse)return null;
- return (x,y)=>{const p=applyAffine(inverse,x,y);return [p.x,p.y];};
-}
-type SourceResult={ok:true;source:Omit<MeshSource,'hash'>;entry:unknown;world:number[]}|{ok:false;code:string};
-/**
- * The selected slot's mesh in setup space: its attachment's entry in the hash-verified compiled model document (the
- * attachment the public setup identity resolves), its public readSetupMesh vertices (`world`, flat x, y)
- * and mapped to crop px. Refuses, in order: no model document (`MESH_EDIT_MODEL_UNAVAILABLE`), whole rig, no setup pose,
- * a non-mesh or linked attachment, no crop mapping.
- */
-export function meshEditSource(input:{slot:string|null;model:unknown;pose:(slot:string)=>SetupPose|null;mapping:CropWorldMapping}):SourceResult {
- const available=setupModel(input.model,MESH_EDIT_CODES);if(!available.ok)return available;
- const {slot}=input;if(!slot)return {ok:false,code:`${MESH_EDIT_SELECT_SLOT}: ${MESH_EDIT_CODES.selectText}`};
- let pose:SetupPose|null;
- try{pose=input.pose(slot);}catch(error){return {ok:false,code:`${MESH_EDIT_RIG_UNAVAILABLE}: ${error instanceof Error?error.message:String(error)}`};}
- if(!pose)return {ok:false,code:`${MESH_EDIT_RIG_UNAVAILABLE}: no rig loaded`};
- const read=readStoredSetupMesh(input.model,slot,pose.identity,MESH_EDIT_CODES);if(!read.ok)return !pose.identity&&pose.reason?{ok:false,code:`${read.code} (${pose.reason})`}:read;
- const mesh=read.mesh,noMesh=(why:string)=>({ok:false as const,code:`${MESH_EDIT_NO_MESH} ${slot}: ${why}`});
- if(mesh.linked)return noMesh(`${mesh.skin} / ${mesh.attachment} is a linked mesh of ${mesh.source.slot} / ${mesh.source.attachment}; edit its source mesh`);
- if(!input.mapping.available)return {ok:false,code:`${input.mapping.reason}: mesh edit needs the crop mapping`};
- let geometry:ReturnType<SetupPose['readMesh']>;
- try{geometry=pose.readMesh();}catch(error){return {ok:false,code:`${MESH_EDIT_RIG_UNAVAILABLE}: ${error instanceof Error?error.message:String(error)}`};}
- if(!geometry||geometry.slot!==slot||geometry.skin!==mesh.skin||geometry.attachment!==mesh.attachment||geometry.vertices.length!==mesh.vertices.length*2)return {ok:false,code:`MESH_EDIT_SOURCE_MISMATCH: ${slot} setup geometry does not match its stored identity or vertex count`};
- if(geometry.hull===null)return noMesh('the model entry stores no hull');
- const world=geometry.vertices;
- const toCrop=cropFromWorld(input.mapping);if(!toCrop)return {ok:false,code:'MESH_EDIT_MAPPING_SINGULAR'};
- const vertices:Vec[]=[];for(let i=0;i<world.length;i+=2)vertices.push(toCrop(world[i]!,world[i+1]!));
- return {ok:true,source:{slot,skin:mesh.skin,attachment:mesh.attachment,vertices,triangles:geometry.triangles,hull:geometry.hull},entry:mesh.entry,world};
-}
 /** Apply · Rebuild with an empty delta: nothing is sent. */
 export const MESH_EDIT_NOTHING_PENDING='MESH_EDIT_NOTHING_PENDING: the delta holds no op; nothing is sent';
-export async function sha256Hex(text:string):Promise<string> {return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)))].map(b=>b.toString(16).padStart(2,'0')).join('');}
-
-export interface EditExportHost {
- /** Read original provenance and the screen's setup mapping after the file bytes have been hashed. */
- source:()=>Pick<Parameters<typeof meshEditBinding>[0],'sourceHash'|'reviewedSource'>&{mapping:CropWorldMapping};
- download:(name:string,content:string,mime:string)=>void;
-}
-
-/** Setup's mesh edit: the selected slot's actual mesh as a typed delta. A two-file client download; nothing reaches the session or the package. */
-export async function exportMesh(doc:MeshEditDocument,host:EditExportHost&{complete:(opCount:number)=>void}):Promise<void> {
- const text=meshEditText(doc),digest=await sha256Hex(text);
- const {sourceHash,reviewedSource,mapping}=host.source();
- const binding=meshEditBinding({
-  fileSha256:digest,sourceHash,reviewedSource,exportedAt:new Date().toISOString(),mapping:mapping.available?mapping.basis:mapping.reason,
-  attachment:{slot:doc.slot,skin:doc.skin,name:doc.attachment,sha256:doc.source.hash},
- });
- host.download('mesh-edit.json',text,'application/json');
- host.download('mesh-edit.binding.json',JSON.stringify(binding,null,2)+'\n','application/json');
- host.complete(doc.ops.length);
-}
 
 export interface MeshEditorHost {
  root?:Pick<Document,'getElementById'|'querySelectorAll'>;active?:()=>boolean;
@@ -201,6 +150,10 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
  if(host.job){status.style.whiteSpace='normal';status.setAttribute('translate','no');}
  let active=false,entering=false,applying=false,mode:MeshMode|null=null,session:MeshEditSession|null=null,space=false,drag:Drag|null=null,pending:number|null=null,hover:ReturnType<typeof hitMesh>=null,note='',noteError=false,appliedOutcome='';
  let preview:MeshView|null=null;const selected=new Set<number>();
+ const clearDrag=()=>{
+  if(drag&&host.pane.hasPointerCapture(drag.pointer))host.pane.releasePointerCapture(drag.pointer);
+  drag=null;preview=null;
+ };
  const view=()=>preview??session?.view()??null;
  const cropToScreen=()=>{const project=host.project(),mapping=host.mapping();if(!project||!mapping.available)return null;return affineOf((x,y)=>{const w=mapping.toWorld(x,y);return project(w.x,w.y);});};
  const screenPoints=():(ScreenPoint|null)[]=>{const m=cropToScreen(),v=view();if(!m||!v)return [];return v.vertices.map(p=>p?applyAffine(m,p[0],p[1]):null);};
@@ -213,29 +166,35 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
   edges:'click vertex A then start vertex B to add a constraint edge · click a constraint edge to remove it'.replace('start ',''),
  };
  const sync=()=>{
+  if(disposed)return;
   if(job&&jobDraftText!==draft.value){
    jobDraftText=draft.value;jobDrafts.clear();
    if(active){void reenter();return;}
   }
   const held=scanJobDraft()?.result;
-  const visible=meshEditVisible(host.inspector());toggle.hidden=!visible;
-  if(host.readOnly)toggle.disabled=true;
+  const visible=meshEditVisible(host.inspector());if(toggle.hidden===visible)toggle.hidden=!visible;
+  if(host.readOnly&&!toggle.disabled)toggle.disabled=true;
   if(!visible&&active){setActive(false);return;}
   if(!host.applied()&&note.startsWith('Applied mesh edit ')){appliedOutcome='';note='';noteError=false;}
-  toggle.setAttribute('aria-pressed',String(active));bar.hidden=!active;
-  for(const button of bar.querySelectorAll<HTMLButtonElement>('[data-mesh-mode]'))button.setAttribute('aria-pressed',String(button.dataset.meshMode===mode));
-  node<HTMLButtonElement>('mesh-undo').disabled=!session?.canUndo();node<HTMLButtonElement>('mesh-redo').disabled=!session?.canRedo();node<HTMLButtonElement>('mesh-reset').disabled=!session?.canUndo()&&!session?.ops().length&&!host.applied();apply.disabled=!!host.readOnly||applying||!!host.job;
-  if(!session){status.textContent=host.applied()&&appliedOutcome?appliedOutcome:'';status.classList.toggle('error',noteError);return;}
+  setSourceAttribute(toggle,'aria-pressed',String(active));if(bar.hidden===active)bar.hidden=!active;
+  for(const button of bar.querySelectorAll<HTMLButtonElement>('[data-mesh-mode]'))setSourceAttribute(button,'aria-pressed',String(button.dataset.meshMode===mode));
+  const canUndo=!!session?.canUndo();
+  const disable=(button:HTMLButtonElement,value:boolean)=>{if(button.disabled!==value)button.disabled=value;};
+  disable(node('mesh-undo'),!canUndo);disable(node('mesh-redo'),!session?.canRedo());
+  disable(node('mesh-reset'),!canUndo&&!session?.ops().length&&!host.applied());disable(apply,!!host.readOnly||applying||!!host.job);
+  status.classList.toggle('error',noteError);
+  if(!session){setSourceText(status,host.applied()&&appliedOutcome?appliedOutcome:'');return;}
   const s=session.source,count=session.ops().length;
   const summary=`${note?note+' · ':''}${count} op${count===1?'':'s'} · setup pose · ${MESH_EDIT_PREVIEW_NOTE} · ${mode?hint[mode]:'no sub-mode — Escape again leaves mesh edit'} · Space-drag pans`;
   const reason=host.job==='read-only'?t('JOB_REVIEW_READ_ONLY'):job?
    t('In a job, press Send comments to send this edit; the producer rebuilds it.'):null;
   const readout=host.job?[reason,held?.stale?t('job.mesh.staleDraft'):null,tr(summary)].filter(Boolean).join(' · '):summary;
-  status.textContent=readout;
-  status.title=t('{0} / {1} / {2} · {3} vertices · {4} triangles · hull {5} · {6}',
-   [s.slot,s.skin,s.attachment,s.vertices.length,s.triangles.length/3,s.hull,readout],host.job?undefined:'en');
-  status.classList.toggle('error',noteError);
-  if(mode)host.pane.dataset.meshMode=mode;else delete host.pane.dataset.meshMode;
+  setSourceText(status,readout);
+  setSourceAttribute(status,'title',t('{0} / {1} / {2} · {3} vertices · {4} triangles · hull {5} · {6}',
+   [s.slot,s.skin,s.attachment,s.vertices.length,s.triangles.length/3,s.hull,readout],host.job?undefined:'en'));
+  if(host.pane.dataset.meshMode!==(mode??undefined)){
+   if(mode)host.pane.dataset.meshMode=mode;else delete host.pane.dataset.meshMode;
+  }
  };
  const say=(text:string,error=false)=>{if(text.startsWith('Applied mesh edit '))appliedOutcome=text;else if(!text)appliedOutcome='';note=text;noteError=error;if(text)host.message(text,error);sync();};
  const setStatusNote=(text:string,error=false)=>{appliedOutcome=text.startsWith('Applied mesh edit ')?text:'';note=text;noteError=error;sync();};
@@ -254,7 +213,7 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
    if(now?.hash===edit.source.hash){text=writeMeshDraft(stored,{...edit,hash:edit.source.hash},[]);delete stored.entries[key];}
    if(live?.modelHash===scan.modelHash&&live.session.source.hash===edit.source.hash){
     live.session.reset();
-    if(live.session===session){drag=null;preview=null;selected.clear();pending=null;note='';noteError=false;}
+    if(live.session===session){clearDrag();selected.clear();pending=null;note='';noteError=false;}
    }
    cleared=true;
   }
@@ -271,11 +230,11 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
   host.changed();
  };
  const lastAdded=()=>(session?.view().vertices.length??1)-1;
- const setMode=(next:MeshMode|null)=>{mode=next;pending=null;drag=null;preview=null;sync();host.changed();};
- const leave=()=>{active=false;mode=null;session=null;drag=null;preview=null;pending=null;hover=null;selected.clear();note='';delete host.pane.dataset.meshHover;delete host.pane.dataset.meshMode;};
+ const setMode=(next:MeshMode|null)=>{mode=next;pending=null;clearDrag();sync();host.changed();};
+ const leave=()=>{active=false;mode=null;session=null;clearDrag();pending=null;hover=null;selected.clear();note='';delete host.pane.dataset.meshHover;delete host.pane.dataset.meshMode;};
  const setActive=(on:boolean)=>{if(!on){leave();sync();host.changed();return;}void enter();};
  const enter=async()=>{
-  if(host.readOnly||entering)return;entering=true;
+  if(disposed||host.readOnly||entering)return;entering=true;
   try{
    const context=host.editContext?.();
    const result=host.source();if(!result.ok){leave();sync();host.message(result.code,true);host.changed();return;}
@@ -292,23 +251,25 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
    sync();host.changed();
   }finally{entering=false;}
  };
- toggle.addEventListener('click',()=>setActive(!active));
- for(const button of bar.querySelectorAll<HTMLButtonElement>('[data-mesh-mode]'))button.addEventListener('click',()=>setMode(button.dataset.meshMode as MeshMode));
+ const clicks=new AbortController();
+ const onClick=(button:HTMLButtonElement,handler:()=>void)=>button.addEventListener('click',handler,{signal:clicks.signal});
+ onClick(toggle,()=>setActive(!active));
+ for(const button of bar.querySelectorAll<HTMLButtonElement>('[data-mesh-mode]'))onClick(button,()=>setMode(button.dataset.meshMode as MeshMode));
  const undo=()=>{if(session?.undo()){selected.clear();persist();say('');host.changed();}};
  const redo=()=>{if(session?.redo()){selected.clear();persist();say('');host.changed();}};
- node<HTMLButtonElement>('mesh-undo').addEventListener('click',undo);node<HTMLButtonElement>('mesh-redo').addEventListener('click',redo);
+ onClick(node('mesh-undo'),undo);onClick(node('mesh-redo'),redo);
  /** Leave and re-read the selected slot's setup mesh from whatever model the stage now draws (the draft restores by hash). */
  const reenter=async()=>{leave();sync();await enter();};
- node<HTMLButtonElement>('mesh-reset').addEventListener('click',()=>{
+ onClick(node('mesh-reset'),()=>{
   if(!session||applying)return;
   // A delta revision on the stage: Reset returns to the inspected build, whose setup mesh the draft's delta was drawn over.
   if(host.applied()){if(!host.confirm('Return to the inspected build? The applied delta stays in the local draft.'))return;void (async()=>{applying=true;sync();try{const context=host.editContext?.();await host.resetBuild();if(context!==host.editContext?.())return;await reenter();say('Reset: the inspected build is on the stage; the draft\'s delta is restored over its setup mesh');}finally{applying=false;sync();}})();return;}
   if(!host.confirm(`Drop the whole mesh-edit delta for ${session.source.slot} / ${session.source.attachment}? This cannot be undone.`))return;session.reset();selected.clear();persist();say('delta reset');host.changed();
  });
- node<HTMLButtonElement>('mesh-download').addEventListener('click',()=>{if(session)host.download(meshEditDocument(session));});
+ onClick(node('mesh-download'),()=>{if(session)host.download(meshEditDocument(session));});
  // #135: the delta goes to the producer (`rig-parts remesh --delta`) through the host's shared runner; a built revision
  // loads in place and the editor re-reads its setup mesh; a refusal shows the producer's line verbatim and keeps the delta.
- apply.addEventListener('click',()=>{
+ onClick(apply,()=>{
   if(host.readOnly||!session||applying||host.job)return;
   if(!session.ops().length){say(MESH_EDIT_NOTHING_PENDING,true);return;}
   const doc=meshEditDocument(session),context=host.editContext?.();applying=true;say(`Applying ${doc.ops.length} op(s) on ${doc.slot}: remesh --delta, compile…`);
@@ -338,7 +299,8 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
   const target=event.target;if(target instanceof Element&&target.closest('button,input,select,textarea,a,summary'))return;
   // In a sub-mode every primary press edits; the viewport's pan never sees it (Space-drag still pans).
   event.stopPropagation();event.preventDefault();
-  const p=local(event),points=screenPoints(),current=session.view(),hit=hitMesh(points,current.edges,p,event.pointerType==='touch');
+  const p=local(event);if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
+  const points=screenPoints(),current=session.view(),hit=hitMesh(points,current.edges,p,event.pointerType==='touch');
   const capture=()=>host.pane.setPointerCapture(event.pointerId);
   if(mode==='modify'){
    if(hit?.kind==='vertex'){
@@ -375,8 +337,10 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
  const move=(event:PointerEvent)=>{
   if(drag&&event.pointerId===drag.pointer){
    event.stopPropagation();const p=local(event);
-   if('box' in drag){drag.box=p;host.changed();return;}
-   const m=cropToScreen(),d=m&&screenDeltaToCrop(m,p.x-drag.start.x,p.y-drag.start.y);if(!d||!session)return;
+   const dx=p.x-drag.start.x,dy=p.y-drag.start.y;
+   if(!Number.isFinite(dx)||!Number.isFinite(dy))return;
+   if('box' in drag){if(p.x!==drag.box.x||p.y!==drag.box.y){drag.box=p;host.changed();}return;}
+   const m=cropToScreen(),d=m&&screenDeltaToCrop(m,dx,dy);if(!d||!d.every(Number.isFinite)||!session)return;
    drag.ops=session.moveOps(drag.ids,d[0],d[1],drag.base);
    try{preview=applyMeshOps(session.source,[...session.ops(),...drag.ops]);}catch{preview=null;}
    host.changed();return;
@@ -387,8 +351,7 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
   if(key(next)!==key(hover)){hover=next;if(next)host.pane.dataset.meshHover=next.kind;else delete host.pane.dataset.meshHover;host.changed();}
  };
  const end=(event:PointerEvent)=>{
-  if(!drag||event.pointerId!==drag.pointer)return;const finished=drag;drag=null;preview=null;
-  if(host.pane.hasPointerCapture(event.pointerId))host.pane.releasePointerCapture(event.pointerId);
+  if(!drag||event.pointerId!==drag.pointer)return;const finished=drag;clearDrag();
   if('box' in finished){
    if(event.type!=='pointercancel'){const ids=verticesInBox(screenPoints(),finished.start,finished.box);if(!finished.add)selected.clear();for(const v of ids)selected.add(v);}
    host.changed();return;
@@ -437,6 +400,6 @@ export function bindMeshEditor(host:MeshEditorHost):MeshEditor {
  return {
   active:()=>active,overlay,sync,selectionChanged,session:()=>session,mode:()=>mode,statusNote:()=>note||appliedOutcome,setStatusNote,
   hasJobEdits,jobEdits,
-  dispose:()=>{disposed=true;unsubscribeLanguage?.();draft.removeEventListener('input',draftChanged);observer.disconnect();chestObserver.disconnect();host.pane.removeEventListener('pointerdown',down,true);host.pane.removeEventListener('pointermove',move,true);for(const type of ['pointerup','pointercancel'] as const)host.pane.removeEventListener(type,end,true);document.removeEventListener('keydown',keyDown,true);window.removeEventListener('keyup',keyUp,true);window.removeEventListener('blur',blur);},
+  dispose:()=>{disposed=true;clicks.abort();clearDrag();unsubscribeLanguage?.();draft.removeEventListener('input',draftChanged);observer.disconnect();chestObserver.disconnect();host.pane.removeEventListener('pointerdown',down,true);host.pane.removeEventListener('pointermove',move,true);for(const type of ['pointerup','pointercancel'] as const)host.pane.removeEventListener(type,end,true);document.removeEventListener('keydown',keyDown,true);window.removeEventListener('keyup',keyUp,true);window.removeEventListener('blur',blur);},
  };
 }
