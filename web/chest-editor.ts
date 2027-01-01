@@ -5,9 +5,13 @@
  * host, which sends them to the installed producer (#99); this module never reaches a process or the server.
  */
 import {chestRegionsBinding,CHEST_CIRCLE_LIMITS,type ChestCircle,type CropWorldMapping} from '../src/chest-regions.ts';
-import {BUST_DEFAULTS,deriveBust,parseBustSpec,type BustDerivation,type BustLandmarks,type BustSpec,type RigPoint} from '../src/chest-landmarks.ts';
+import {BUST_DEFAULTS,deriveBust,parseBustSpec,type BustDerivation,type BustLandmarks,type RigPoint} from '../src/chest-landmarks.ts';
 import type {JobChestLandmarkValue,JobPublishedChestLandmark} from '../src/job-contract.ts';
 import {canonicalJson} from '../src/canonical-json.ts';
+import {
+ LANDMARK_SLIDERS,landmarkReadout,nextLandmark,readLandmarkPoints,readLandmarks,type LandmarkRead,
+} from './chest-editor-landmarks.ts';
+export {LANDMARK_SLIDERS,landmarkReadout,nextLandmark,readLandmarks,type LandmarkRead} from './chest-editor-landmarks.ts';
 import {chestInputIds,chestRegionRows,chestRowId,type ChestEvaluation,type ChestFieldReader,type ChestFieldValue} from './chest-regions-tool.ts';
 import {sha256Hex,type EditExportHost} from './mesh-editor.ts';
 import {projectCircle,type OverlayCircle,type OverlayMarker,type OverlayPoint,type OverlayProject} from './rig-overlays.ts';
@@ -82,9 +86,10 @@ export function chestMarkers(mapping:CropWorldMapping,chestEditor:Pick<ChestEdit
   const x=Number(input(landmarkInputId(key,'x')).value.trim()||NaN),y=Number(input(landmarkInputId(key,'y')).value.trim()||NaN);
   return Number.isFinite(x)&&Number.isFinite(y)?mapping.toWorld(x,y):null;
  };
- const apexes=[at('apex_r'),at('apex_l')].filter((p):p is {x:number;y:number}=>!!p);
- return LANDMARKS.flatMap(({key,tag})=>{
-  const p=at(key);if(!p)return [];
+ const points=LANDMARKS.map(({key,tag})=>({key,tag,p:at(key)}));
+ const apexes=points.flatMap(({key,p})=>key!=='cleavage'&&p?[p]:[]);
+ return points.flatMap(({key,tag,p})=>{
+  if(!p)return [];
   const stroke=token(key==='apex_r'?'--rv-bust-r':key==='apex_l'?'--rv-bust-l':'--rv-landmark');
   return [{at:p,tag,active:armed===key,colors:{stroke,fill:stroke,ink:token('--rv-landmark-ink'),labelBg:token('--rv-bust-label-bg')},...(key==='cleavage'?{guideTo:apexes}:{})}];
  });
@@ -102,87 +107,16 @@ export async function exportChest(value:ChestEvaluation,host:EditExportHost&{ref
  host.download('chest-regions.binding.json',JSON.stringify(binding,null,2)+'\n','application/json');
  host.complete();
 }
-/** Slider ranges; the producer's defaults sit inside them. */
-export const LANDMARK_SLIDERS={alpha:{min:0.05,max:0.95,step:0.01},clearance:{min:0,max:40,step:0.1}} as const;
-export type LandmarkRead={spec:BustSpec;derived:BustDerivation}|{missing:LandmarkKey[]}|{error:string};
-type LandmarkPoints = {points:Partial<Record<LandmarkKey,RigPoint>>;missing:LandmarkKey[]}|{error:string};
-
-function readLandmarkPoints(value:(id:string)=>string,optionalCleavage=false):LandmarkPoints {
- const points:Partial<Record<LandmarkKey,RigPoint>>={},missing:LandmarkKey[]=[];
- for(const {key} of LANDMARKS){
-  const x=value(landmarkInputId(key,'x')),y=value(landmarkInputId(key,'y'));
-  if(!x||!y){
-   if(key!=='cleavage'||!optionalCleavage||x||y)missing.push(key);
-   continue;
-  }
-  const p:RigPoint=[Number(x),Number(y)];
-  if(!p.every(Number.isFinite))return {error:`LANDMARK_VALUE_INVALID: ${key}`};
-  if(!p.every(n=>Number.isInteger(n*256)))return {error:`LANDMARK_VALUE_INVALID: ${key} is off the 1/256 px grid`};
-  points[key]=p;
- }
- return {points,missing};
+interface JobChestHost {
+ hasPublishedSpec:()=>boolean;
+ seeds:()=>readonly JobPublishedChestLandmark[];
+ selection:()=>{slot:string;skin:string|null;attachment:string|null}|null;
+ download:(edit:JobChestLandmarkValue)=>void;
 }
-/**
- * The landmark fields → the `contour.bust` entry and the producer's derivation of it. Points are rig px (integers from a
- * click, any 1/256 value typed); alpha and clearance are always stated; an empty bone field is the producer's default.
- */
-export function readLandmarks(read:ChestFieldReader):LandmarkRead {
- const value=(id:string)=>(read(id)?.value??'').trim();
- const result=readLandmarkPoints(value);if('error' in result)return result;
- const {points,missing}=result;
- if(missing.length)return {missing};
- const alpha=Number(value('lm-alpha')||BUST_DEFAULTS.alpha),clearance=Number(value('lm-clearance')||BUST_DEFAULTS.clearance);
- if(!Number.isFinite(alpha)||alpha<=0||alpha>=1)return {error:'LANDMARK_VALUE_INVALID: alpha is a core ratio in (0, 1)'};
- if(!Number.isFinite(clearance))return {error:'LANDMARK_VALUE_INVALID: clearance'};
- const spec:BustSpec={apex_r:points.apex_r!,apex_l:points.apex_l!,cleavage:points.cleavage!,alpha,clearance};
- for(const key of ['bone_r','bone_l'] as const){const bone=value(`lm-${key}`);if(bone)spec[key]=bone;}
- return {spec,derived:deriveBust(spec)};
+export interface JobChestDraftSubmission {
+ edits:readonly JobChestLandmarkValue[];
+ clear:(accepted:readonly JobChestLandmarkValue[])=>void;
 }
-
-const landmarkFieldIds=[...LANDMARKS.flatMap(({key})=>[landmarkInputId(key,'x'),landmarkInputId(key,'y')]),
- ...[...landmarkNumbers,...landmarkBones].map(key=>`lm-${key}`)];
-
-type JobLandmarkRead={spec:BustLandmarks;derived:BustDerivation|null}|{missing:LandmarkKey[]}|{error:string};
-function readJobLandmarks(fields:Record<string,string>,seed:JobChestLandmarkValue):JobLandmarkRead {
- const value=(id:string)=>(fields[id]??'').trim();
- const result=readLandmarkPoints(value,true);if('error' in result)return result;
- const {points,missing}=result;
- if(missing.length)return {missing};
- const {width,height}=seed.source.frame;
- if(Object.values(points).some(([x,y])=>x<0||x>width||y<0||y>height))return {error:'JOB_ACT_INVALID'};
- const candidate:Record<string,unknown>={...points,...(seed.bust.spacing===undefined?{}:{spacing:seed.bust.spacing})};
- for(const key of landmarkNumbers){
-  const n=Number(value(`lm-${key}`));
-  if(!Number.isFinite(n)||(key==='alpha'&&n<=0))return {error:'JOB_ACT_INVALID'};
-  if(n!==BUST_DEFAULTS[key]||seed.bust[key]!==undefined)candidate[key]=n;
- }
- for(const key of landmarkBones){
-  const bone=value(`lm-${key}`);if(bone)candidate[key]=bone;
-  if(bone.length>128)return {error:'JOB_ACT_INVALID'};
- }
- const spec=parseBustSpec(candidate,'bust',true);
- return {spec,derived:spec.cleavage?deriveBust({...spec,cleavage:spec.cleavage}):null};
-}
-/** Whole sentences per remaining set, so each one is a single catalog entry (no translated fragments). */
-const LANDMARK_NEXT:Readonly<Record<string,string>>={
- "apex_r,apex_l,cleavage":"Click the part to place right apex → left apex → cleavage, in that order; drag a marker to move it",
- "apex_r,apex_l":"Click the part to place right apex → left apex, in that order; drag a marker to move it",
- "apex_r,cleavage":"Click the part to place right apex → cleavage, in that order; drag a marker to move it",
- "apex_l,cleavage":"Click the part to place left apex → cleavage, in that order; drag a marker to move it",
- apex_r:"Click the part to place the right apex (character's right, image left); drag its marker to move it",
- apex_l:"Click the part to place the left apex (character's left, image right); drag its marker to move it",
- cleavage:"Click the part to place the cleavage; drag its marker to move it",
-};
-/** The landmark bar's readout: the derived circles, the producer's refusal verbatim, or which click comes next. */
-export function landmarkReadout(result:LandmarkRead):{text:string;error:boolean} {
- if('error' in result)return {text:result.error,error:true};
- if('missing' in result)return {text:LANDMARK_NEXT[result.missing.join(',')]??LANDMARK_NEXT[result.missing[0]!]!,error:false};
- if(result.derived.refusal)return {text:result.derived.refusal,error:true};
- const [r,l]=result.derived.regions;
- return {text:`bust_r (${r.cx},${r.cy}) r ${r.r} band ${r.band} → ${r.bone} · bust_l (${l.cx},${l.cy}) r ${l.r} band ${l.band} → ${l.bone} · D ${result.derived.D.toFixed(2)} px · the producer derives these again`,error:false};
-}
-/** The next point a click places: the armed one, else the first one not yet placed, else none. */
-export function nextLandmark(armed:LandmarkKey|null,missing:readonly LandmarkKey[]):LandmarkKey|null {return armed??missing[0]??null;}
 
 export interface ChestEditorHost {
  root?:Pick<Document,'getElementById'|'querySelectorAll'>;active?:()=>boolean;
@@ -201,16 +135,7 @@ export interface ChestEditorHost {
  reset:()=>void;
  message:(text:string,error?:boolean)=>void;
  inspector:()=>string|undefined;
- job?:'read-only'|{
-  hasPublishedSpec:()=>boolean;
-  seeds:()=>readonly JobPublishedChestLandmark[];
-  selection:()=>{slot:string;skin:string|null;attachment:string|null}|null;
-  download:(edit:JobChestLandmarkValue)=>void;
- };
-}
-export interface JobChestDraftSubmission {
- edits:readonly JobChestLandmarkValue[];
- clear:(accepted:readonly JobChestLandmarkValue[])=>void;
+ job?:'read-only'|JobChestHost;
 }
 export interface ChestEditor {active:()=>boolean;flashing:(side:BustSide)=>boolean;sync:()=>void;dispose:()=>void;
  /** Circles or Landmarks; Apply sends regions or `contour.bust` accordingly. */
@@ -241,6 +166,31 @@ const CHEST_EDIT_TITLE='Place the two chest regions on the rig: drag a centre, t
 const CHEST_MARKERS_TITLE='Draw the chest regions on the rig and edit them there; the same toggle as Chest regions in the view bar';
 const BUST_APPLY_TITLE='Run the installed producer (rig-parts remesh) on these regions or landmarks into a scratch build and load it here; the package is unchanged';
 
+const landmarkFieldIds=[...LANDMARKS.flatMap(({key})=>[landmarkInputId(key,'x'),landmarkInputId(key,'y')]),
+ ...[...landmarkNumbers,...landmarkBones].map(key=>`lm-${key}`)];
+
+type JobLandmarkRead={spec:BustLandmarks;derived:BustDerivation|null}|{missing:LandmarkKey[]}|{error:string};
+function readJobLandmarks(fields:Record<string,string>,seed:JobChestLandmarkValue):JobLandmarkRead {
+ const value=(id:string)=>(fields[id]??'').trim();
+ const result=readLandmarkPoints(value,true);if('error' in result)return result;
+ const {points,missing}=result;
+ if(missing.length)return {missing};
+ const {width,height}=seed.source.frame;
+ if(Object.values(points).some(([x,y])=>x<0||x>width||y<0||y>height))return {error:'JOB_ACT_INVALID'};
+ const candidate:Record<string,unknown>={...points,...(seed.bust.spacing===undefined?{}:{spacing:seed.bust.spacing})};
+ for(const key of landmarkNumbers){
+  const n=Number(value(`lm-${key}`));
+  if(!Number.isFinite(n)||(key==='alpha'&&n<=0))return {error:'JOB_ACT_INVALID'};
+  if(n!==BUST_DEFAULTS[key]||seed.bust[key]!==undefined)candidate[key]=n;
+ }
+ for(const key of landmarkBones){
+  const bone=value(`lm-${key}`);if(bone)candidate[key]=bone;
+  if(bone.length>128)return {error:'JOB_ACT_INVALID'};
+ }
+ const spec=parseBustSpec(candidate,'bust',true);
+ return {spec,derived:spec.cleavage?deriveBust({...spec,cleavage:spec.cleavage}):null};
+}
+
 type JobChestFields=Record<string,string>;
 const jobChestKey=(seed:JobChestLandmarkValue)=>JSON.stringify([seed.skin,seed.slot,seed.attachment,seed.source.hash]);
 function jobChestEdit(seed:JobPublishedChestLandmark,bust:BustLandmarks):JobChestLandmarkValue {
@@ -249,7 +199,7 @@ function jobChestEdit(seed:JobPublishedChestLandmark,bust:BustLandmarks):JobChes
 }
 
 /** Keep all edited attachments in the source-scoped inspection draft's UI state. */
-function bindJobChestDraft(field:(id:string)=>HTMLInputElement|null,job:Exclude<ChestEditorHost['job'],'read-only'|undefined>){
+function bindJobChestDraft(field:(id:string)=>HTMLInputElement|null,job:JobChestHost){
  const snapshot=()=>Object.fromEntries(landmarkFieldIds.map(id=>[id,field(id)?.value??'']));
  const restore=(values:JobChestFields)=>{
   for(const key of landmarkNumbers){
@@ -268,7 +218,8 @@ function bindJobChestDraft(field:(id:string)=>HTMLInputElement|null,job:Exclude<
   restore(bustLandmarkFields(target.bust));
  };
  const bindTarget=(force=false)=>{
-  const selection=job.selection(),next=job.seeds().find(seed=>seed.slot===selection?.slot&&seed.skin===selection.skin&&seed.attachment===selection.attachment);
+  const selection=job.selection();
+  const next=selection?job.seeds().find(seed=>seed?.slot===selection.slot&&seed.skin===selection.skin&&seed.attachment===selection.attachment):undefined;
   if(!force&&target===next)return false;
   target=next;
   restore(next?drafts.get(jobChestKey(next))??bustLandmarkFields(next.bust):{});
@@ -278,11 +229,11 @@ function bindJobChestDraft(field:(id:string)=>HTMLInputElement|null,job:Exclude<
   drafts.clear();
   try{
    const stored:unknown=JSON.parse(text??'[]');
-   if(Array.isArray(stored))for(const seed of job.seeds()){
+   if(Array.isArray(stored))job.seeds().forEach(seed=>{
     const key=jobChestKey(seed);
     const entry=stored.find(row=>Array.isArray(row)&&row[0]===key)?.[1];
     if(entry&&landmarkFieldIds.every(id=>typeof entry[id]==='string'))drafts.set(key,entry);
-   }
+   });
   }catch{/* An unreadable local form never supplies a submitted edit. */}
   bindTarget(true);
  };
@@ -291,20 +242,23 @@ function bindJobChestDraft(field:(id:string)=>HTMLInputElement|null,job:Exclude<
   drafts.set(jobChestKey(target),snapshot());
  };
  const read=()=>target?readJobLandmarks(snapshot(),target):null;
+ const pendingFor=(seed:JobPublishedChestLandmark)=>{
+  const key=jobChestKey(seed),values=drafts.get(key);if(!values)return null;
+  const result=readJobLandmarks(values,seed);
+  if(!('spec' in result)||result.derived?.refusal||canonicalJson(result.spec)===canonicalJson(seed.bust))return null;
+  return {key,values,edit:jobChestEdit(seed,result.spec)};
+ };
+ // The live readout needs only the selected attachment. Submission still snapshots every pending edit.
+ const pendingTarget=()=>target?pendingFor(target)?.edit:undefined;
  const edits=():JobChestDraftSubmission=>{
-  const pending=job.seeds().flatMap(seed=>{
-   const key=jobChestKey(seed),values=drafts.get(key);if(!values)return [];
-   const read=readJobLandmarks(values,seed);
-   if(!('spec' in read)||read.derived?.refusal||canonicalJson(read.spec)===canonicalJson(seed.bust))return [];
-   return [{key,values,edit:jobChestEdit(seed,read.spec)}];
-  });
+  const pending=job.seeds().flatMap(seed=>pendingFor(seed)??[]);
   return {edits:pending.map(row=>row.edit),clear:accepted=>{
    const acknowledged=new Set(accepted.map(jobChestKey));
    for(const {key,values} of pending)if(acknowledged.has(key)&&drafts.get(key)===values)drafts.delete(key);
    bindTarget(true);
   }};
  };
- return {bindTarget,restoreDraft,reset,changed,read,edits,target:()=>target,text:()=>drafts.size?JSON.stringify([...drafts]):null};
+ return {bindTarget,restoreDraft,reset,changed,read,edits,pendingTarget,target:()=>target,text:()=>drafts.size?JSON.stringify([...drafts]):null};
 }
 
 export function bindChestEditor(host:ChestEditorHost):ChestEditor {
@@ -399,8 +353,7 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
   for(const id of ['lm-alpha','lm-clearance']){const out=root.getElementById(`${id}-value`);const f=field(id);if(out&&f)out.textContent=f.value;}
   if(job){
    if(modeInput)modeInput.value='landmarks';
-   const target=jobDraft!.target();
-   const draft=target&&jobDraft!.edits().edits.find(edit=>jobChestKey(edit)===jobChestKey(target));
+   const draft=jobDraft!.pendingTarget();
    const count=draft?.bust.cleavage?3:2;
    const summary=draft?`${t('job.chest.sendHint')} · ${t('job.chest.placed',[count])}`:t('job.chest.sendHint');
    status.setAttribute('translate','no');status.textContent=summary;status.title=summary;status.classList.remove('error');
@@ -412,23 +365,29 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
    status.textContent=shown.text;status.title=shown.text;status.classList.toggle('error',shown.error);
   }
  };
- const setActive=(on:boolean)=>{active=on;toggle.setAttribute('aria-pressed',String(on));markers?.setAttribute('aria-pressed',String(on));bar.hidden=!on;if(!on){drag=null;landmarkDrag=null;armed=null;delete host.pane.dataset.chestHover;}sync();host.changed();};
- toggle.addEventListener('click',()=>{if(!toggle.disabled)setActive(!active);});
- markers?.addEventListener('click',()=>{if(!toggle.disabled)setActive(!active);});
+ const setActive=(on:boolean)=>{active=on;toggle.setAttribute('aria-pressed',String(on));markers?.setAttribute('aria-pressed',String(on));bar.hidden=!on;if(!on)cancelGesture();sync();host.changed();};
+ const controls=new AbortController();
+ const options={signal:controls.signal};
+ const toggleEditor=()=>{if(!toggle.disabled)setActive(!active);};
+ toggle.addEventListener('click',toggleEditor,options);
+ markers?.addEventListener('click',toggleEditor,options);
+ const landmarkChanged=()=>{jobDraft?.changed();sync();host.changed();};
  bar.addEventListener('input',event=>{
-  const target=event.target as HTMLInputElement,match=/^bust-([rl])-(x|y|r|band)$/.exec(target.id);if(!match)return;
+  const target=event.target as HTMLInputElement;
+  if(target.id.startsWith('lm-')){landmarkChanged();return;}
+  const match=/^bust-([rl])-(x|y|r|band)$/.exec(target.id);if(!match)return;
   const value=Number(target.value);if(!target.value.trim()||!Number.isFinite(value))return;
   const side=match[1] as BustSide,key=({x:'cx',y:'cy',r:'r',band:'band'} as const)[match[2] as typeof bustFields[number]];
   // #315: r on an ellipse row follows the handles' rule (ay and the clip offset scale with it).
   const shape=key==='r'?rowShape(read,sideRow(side)):null;
   write(sideRow(side),shape?resizeBust(shape,value):{[key]:value});host.changed();
- });
+ },options);
  bar.addEventListener('change',event=>{
   const target=event.target as HTMLInputElement,match=/^bust-([rl])-/.exec(target.id);if(!match)return;
   const side=match[1] as BustSide,mine=rowShape(read,sideRow(side));
   if(mine){const r=limit(Math.round(mine.r),CHEST_CIRCLE_LIMITS.r);commit(side,{...(r===mine.r?mine:resizeBust(mine,r)),band:limit(Math.round(mine.band),CHEST_CIRCLE_LIMITS.band)});}
   sync();host.changed();
- });
+ },options);
  for(const button of bar.querySelectorAll<HTMLButtonElement>('[data-bust-mode]'))button.addEventListener('click',()=>{
   if(job)return;
   const nextMode=button.dataset.bustMode==='landmarks'?'landmarks':'circles';
@@ -437,25 +396,23 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
   }
   if(modeInput){modeInput.value=nextMode;modeInput.dispatchEvent(new Event('input',{bubbles:true}));}
   armed=null;sync();host.changed();
- });
- for(const button of bar.querySelectorAll<HTMLButtonElement>('[data-landmark]'))button.addEventListener('click',()=>{const key=button.dataset.landmark as LandmarkKey;armed=armed===key?null:key;sync();host.changed();});
- const landmarkChanged=()=>{jobDraft?.changed();sync();host.changed();};
- bar.addEventListener('input',event=>{const id=(event.target as HTMLElement).id;if(/^lm-/.test(id))landmarkChanged();});
+ },options);
+ for(const button of bar.querySelectorAll<HTMLButtonElement>('[data-landmark]'))button.addEventListener('click',()=>{const key=button.dataset.landmark as LandmarkKey;armed=armed===key?null:key;sync();host.changed();},options);
  node<HTMLButtonElement>('bust-mirror').addEventListener('click',()=>{
   const right=rowCircle(read,0),leftX=Number((read(chestRowId(1,'cx'))?.value??'').trim()||NaN);
   if(!right||!Number.isFinite(leftX)){host.message('Mirror needs a complete R circle and an L x.',true);return;}
   write(0,right);write(1,mirrorBust(right,{cx:leftX}));sync();host.changed();
- });
+ },options);
  downloadButton.addEventListener('click',()=>{
   if(!job){host.download();return;}
   const target=jobDraft?.target(),result=jobDraft?.read();
   if(target&&result&&'spec' in result&&!result.derived?.refusal)job.download(jobChestEdit(target,result.spec));
- });
- apply.addEventListener('click',()=>{if(!apply.disabled)host.apply();});
+ },options);
+ apply.addEventListener('click',()=>{if(!apply.disabled)host.apply();},options);
  reset.addEventListener('click',()=>{
   if(!jobDraft){host.reset();return;}
   jobDraft.reset();cancelGesture();sync();host.changed();
- });
+ },options);
  const keyDown=(event:KeyboardEvent)=>{if(host.active?.()!==false&&event.code==='Space'&&!textEntryFocused(event.target))space=true;};
  const keyUp=(event:KeyboardEvent)=>{if(event.code==='Space')space=false;};
  const blur=()=>{space=false;};
@@ -511,7 +468,7 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
    const draft=jobDraft.edits();
    return {...draft,clear:accepted=>{draft.clear(accepted);sync();host.changed();}};
   },
-  dispose:()=>{unsubscribeLanguage?.();observer.disconnect();host.pane.removeEventListener('pointerdown',down,true);host.pane.removeEventListener('pointermove',move,true);for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)host.pane.removeEventListener(type,end,true);document.removeEventListener('keydown',keyDown,true);window.removeEventListener('keyup',keyUp,true);window.removeEventListener('blur',blur);},
+  dispose:()=>{controls.abort();unsubscribeLanguage?.();observer.disconnect();host.pane.removeEventListener('pointerdown',down,true);host.pane.removeEventListener('pointermove',move,true);for(const type of ['pointerup','pointercancel','lostpointercapture'] as const)host.pane.removeEventListener(type,end,true);document.removeEventListener('keydown',keyDown,true);window.removeEventListener('keyup',keyUp,true);window.removeEventListener('blur',blur);cancelGesture();},
  };
 }
 
@@ -569,11 +526,14 @@ export function createChestPartBinding({root,input,el,currentPart,setPart,editor
  };
 }
 
-export function bindChestForm({el,button,render,exportChest}:{
- el:typeof panelNode;button:(id:string)=>HTMLButtonElement;render:()=>void;exportChest:()=>Promise<void>;
+export function bindChestForm({el,button,render,exportChest,signal}:{
+ el:typeof panelNode;button:(id:string)=>HTMLButtonElement;render:()=>void;exportChest:()=>Promise<void>;signal?:AbortSignal;
 }):void {
-  button('chest-export').onclick = () => { void exportChest(); };
-  for (const event of ['input', 'change']) el('chest-regions').addEventListener(event, render);
+ if(signal?.aborted)return;
+ const download=button('chest-export'),onExport=()=>{void exportChest();};
+ download.onclick=onExport;
+ for(const event of ['input','change'])el('chest-regions').addEventListener(event,render,{signal});
+ signal?.addEventListener('abort',()=>{if(download.onclick===onExport)download.onclick=null;},{once:true});
 }
 export function chestPartForNotice(
  rebuildStatus:RebuildStatusView|null,chestEditor:ChestEditor|null,chestField:ChestFieldReader,chestFormPart:string|null,

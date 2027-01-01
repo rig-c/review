@@ -13,7 +13,8 @@ import {type PartsSubjectEntry,type PartsSubjectSession,leaveRigDifference as pr
 import {rigWorkspaceMarkup,rigReviewDialogMarkup as rigFeedbackMarkup} from '../src/rig-workspace-markup.ts';
 import {bindDirectionPanel} from './direction-panel.ts';
 import {attachStageCommentList,bindCommentDetailFocus,clearPairCommentDetails,type CommentRow} from './stage-comments.ts';
-import {PartExplorer,partBounds} from './part-selection.ts';
+import {PartExplorer} from './part-selection.ts';
+import {inspectorBonePoints,inspectorSlotBox} from './main-inspector-geometry.ts';
 import {AnimationInspectionPanel} from './animation-inspection.ts';
 import {PartThumbnails} from './part-thumbnails.ts';
 import {RigPlayer,type BoneAdjust,type ModelAssets,type PoseBounds} from '@rig-c/play';
@@ -477,7 +478,7 @@ function sealedRecordRigReadOnly():string|null {return host?.record&&data?.recor
 
 function bind(): void {
   button('strip-export').onclick = () => { void exportStrip(); };
-  bindChestForm({el,button,render:renderChest,exportChest});
+  bindChestForm({el,button,signal:lifecycle.signal,render:renderChest,exportChest});
   // A discarded local draft restores the form after its button's own handler; re-read the tool then.
   bindRigRecovery(el,lifecycle.signal,() => { renderChest(); restoreEnvironment(); physicsPanel?.restore(); bonesPanel?.restore(); cutsPanel?.restore(); clothPanel?.restore(); idlePanel?.restore(); rigFieldsPanel?.restore(); syncCorrectionStage(); });
   for (const id of ['strip-scope', ...paired?[]:['strip-reference'], 'strip-format']) select(id).onchange = () => stripStatus('Selection changed. Check the ranges, animation and reference video before downloading.');
@@ -502,8 +503,9 @@ function bind(): void {
   if(paired){
    for(const side of ['a','b'] as const)pairOverlays[side]=new RigOverlays({canvas:el(side+'-overlay'),rigRoot:el(side+'-root')});
   }else overlays=new RigOverlays({canvas:el<HTMLCanvasElement>('rig-overlay'),rigRoot:el('rig-root')});
+  const projectForInspector=()=>player?rigProject():null;
   bindRigInspectorTools({el,disposeWithScreen:dispose=>viewDisposers.push(dispose),unavailable:sealedRecordRigReadOnly,renderReadingTicks:()=>renderReadingTicks(),
-   chestEditor:bind=>chestEditor=bind({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>activeChestMapping(),
+   chestEditor:bind=>chestEditor=bind({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:projectForInspector,mapping:()=>activeChestMapping(),
    job:host?(readOnly||host.direction?'read-only':{
     hasPublishedSpec:()=>!!host?.chestLandmarks?.length,
     seeds:()=>inspectionSourceState==='ready'&&stageModelHash===data.reviewedSource.rig?.sha256&&chestMapping.available?host?.chestLandmarks??[]:[],
@@ -511,32 +513,36 @@ function bind(): void {
     download:edit=>download('chest-landmarks.json',JSON.stringify(edit,null,2)+'\n','application/json'),
    }):undefined,
    changed:()=>{renderChest();if(host)renderEditDraftState();},download:()=>{void exportChest();},apply:()=>{void applyRebuild();},reset:()=>{void resetRebuild();},message,inspector:()=>selectedInspector(screenDom)}),
-   meshEditor:(bind,editRefusal)=>meshEditor=bind({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),readOnly:!!editRefusal,source:meshSource,pause,editContext,
+   meshEditor:(bind,editRefusal)=>meshEditor=bind({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:projectForInspector,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),readOnly:!!editRefusal,source:meshSource,pause,editContext,
    job:host?(host.record||host.direction||!host.access.capability?'read-only':{slots:()=>data.feedbackCatalog.slots??[],modelHash:()=>inspectionSourceState==='ready'&&chestMapping.available?stageModelHash:null}):undefined,changed:()=>{if(host)renderEditDraftState();redrawOverlay(false);},download:doc=>{void exportMesh(doc);},
    apply:(doc,line)=>applyMeshDelta(doc,line),applied:()=>appliedOnStage?.schema==='rig-review-applied/3',resetBuild:()=>resetRebuild(stageWorld()),message,confirm:text=>window.confirm(tr(text)),token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
-   weightsView:bind=>weightsView=bind({root:screenDom,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,inspector:()=>selectedInspector(screenDom),slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,
+   weightsView:bind=>weightsView=bind({root:screenDom,pane:editPane,canvas:editCanvas,project:projectForInspector,inspector:()=>selectedInspector(screenDom),slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,
    model:()=>hasStageModel()?partModel??undefined:null,setup:slot=>assets?setupPoseMesh(assets,partModel,slot,document.createElement('div')):null,changed:()=>redrawOverlay(false),
    token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
-   bonesPanel:bind=>bonesPanel=bind({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
+   bonesPanel:bind=>bonesPanel=bind({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:projectForInspector,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
    check:checkBones,editContext,apply:async ops=>{await applyBones(ops);},reset:resetBonesBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
-   cutsPanel:bind=>cutsPanel=bind({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
+   cutsPanel:bind=>cutsPanel=bind({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:projectForInspector,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
    apply:applyCuts,reset:resetCutsBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim(),route:path=>access.route(path)}),
-   clothPanel:bind=>clothPanel=bind({el,root:inputRoot,project:()=>player?rigProject():null,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
+   clothPanel:bind=>clothPanel=bind({el,root:inputRoot,project:projectForInspector,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
    apply:applyCloth,reset:resetClothBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
    physicsPanel:bind=>physicsPanel=bind({el,root:inputRoot,preview:edits=>{const before=JSON.stringify(physicsPreview.read()),next=physicsPreview.sync(player,edits);if(player?.current&&!playing&&before!==JSON.stringify(next)){player.repose();drawRig(()=>drawPlayer(player!));}return physicsPreview.read();},previewRead:()=>physicsPreview.read(),apply:async ops=>{await applyPhysics(ops);},reset:resetPhysicsBuild,pane:editPane,saved:()=>persistence?.save(),
-   bonePoints:bones=>{if(!player)return null;const project=rigProject(),pane=el('rig-pane').getBoundingClientRect(),view=el('rig-root').parentElement!.getBoundingClientRect(),out=new Map<string,{x:number;y:number}>();for(const name of bones){try{const b=player.bone(name),p=project(b.x,b.y);out.set(name,{x:p.x+view.left-pane.left,y:p.y+view.top-pane.top});}catch{/* a bone this model lacks is not pickable */}}return out;}}),
-   meshPanel:bind=>meshPanel=bind({el,pane:editPane,project:()=>player?rigProject():null,mapping:()=>chestMapping,bones:()=>activeSetupBones()??[],
+   bonePoints:bones=>{
+    if(!player)return null;
+    const project=rigProject(),pane=el('rig-pane').getBoundingClientRect(),view=el('rig-root').parentElement!.getBoundingClientRect();
+    return inspectorBonePoints(player,bones,project,{pane,view});
+   }}),
+   meshPanel:bind=>meshPanel=bind({el,pane:editPane,project:projectForInspector,mapping:()=>chestMapping,bones:()=>activeSetupBones()??[],
    apply:async(part,entry)=>{await applyMesh(part,entry);},reset:resetMeshBuild,folds:async()=>{await meshFolds();},changed:()=>{redrawOverlay(false);densityStrip?.changed();},saved:()=>persistence?.save(),
    token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
    densityStrip:bind=>densityStrip=bind({part:()=>meshPanel?.part()??null,entry:()=>meshPanel?.entry()??null,build:buildDensityStrip,load:async i=>{await stageLoadStripRow(stageJobs(), i);},back:()=>stageStripBack(stageJobs()),close:closeDensityStrip}),
    idlePanel:bind=>idlePanel=bind({el,root:inputRoot,apply:async(ops,keys)=>{await applyIdle(ops,keys);},reset:resetIdleBuild,pane:editPane,saved:()=>persistence?.save(),
    preview:fn=>{idleAdjust=fn;setAdjust();},
-   bonePoints:bones=>{if(!player)return null;const project=rigProject(),out=new Map<string,{x:number;y:number}>();for(const name of bones){try{const b=player.bone(name);out.set(name,project(b.x,b.y));}catch{/* a bone this model lacks has no handle */}}return out;}}),
+   bonePoints:bones=>player?inspectorBonePoints(player,bones,rigProject()):null}),
    rigFieldsPanel:bind=>rigFieldsPanel=bind({el,root:inputRoot,active:isActive,apply:async ops=>{await applyRigFields(ops);},reset:resetRigFieldsBuild,reading:async(bone,relative)=>{await runReadings({readings:[{kind:'angle-range',bone,relative}]});},
    part:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,inspector:()=>selectedInspector(screenDom),pause,saved:()=>persistence?.save(),
    toPane:(x,y)=>{if(!player||!chestMapping.available)return null;const w=chestMapping.toWorld(x,y);return rigProject()(w.x,w.y);},
    toRig:(x,y)=>player&&chestMapping.available?canvasToCrop(rigProject(),chestMapping.toWorld,{x,y}):null,
-   slotBox:slot=>{const frame=player?.posedFrame();if(!frame)return null;try{const b=partBounds(frame,slot);if(!b)return null;const project=rigProject(),a=project(b.x,b.y),c=project(b.x+b.width,b.y+b.height);return {left:Math.min(a.x,c.x),right:Math.max(a.x,c.x),top:Math.min(a.y,c.y),bottom:Math.max(a.y,c.y)};}catch{return null;}},
+   slotBox:slot=>inspectorSlotBox(player?.posedFrame(),slot,rigProject),
    dial:fn=>{dialAdjust=fn as BoneAdjust|null;setAdjust();},
    hasTurn:()=>{if(!player)return false;try{player.bone(TURN_BONE);return true;}catch{return false;}}}),
    readingsPanel:bind=>readingsPanel=bind({el,run:()=>{void runReadings();},seek:seekReading}),
@@ -678,10 +684,10 @@ function suspendScreen():void {
  if(managed){
   persistence?.suspend();comments?.suspend();partsSubject?.suspendComments();turnPad?.suspend();
   resumeGate=new Promise(resolve=>{releaseResume=resolve;});
-  if(editorWindow.rigReviewEditor===publicEditor)delete editorWindow.rigReviewEditor;
   suspendedPreview=false;pairScreen.pairGesture=null;++activation;
   screenRoot.inert=true;
  }else{persistence?.dispose();persistence=null;}
+ if(editorWindow.rigReviewEditor===publicEditor)delete editorWindow.rigReviewEditor;
  suspended=true;cancelAnimationFrame(frameHandle);
 }
 async function resumeScreen():Promise<void> {
@@ -745,7 +751,7 @@ function unitScaleMessage(target:CameraTarget):void {return presentUnitScaleMess
 function bindReviewDialog():void {select('correction-stage').onchange=syncCorrectionStage;describeNativeScale(button('native-one'));}
 
 function currentAuthoredProjection() {return presentCurrentAuthoredProjection(stage);}
-function rigProject() {return presentRigProject(stage);}
+function rigProject(authored?:ReturnType<typeof currentAuthoredProjection>) {return presentRigProject(stage,authored);}
 function redrawOverlay(fresh:boolean):void {return presentRedrawOverlay(stage, fresh);}
 /** The pair keeps the source and the rebuild record of each pane when tools follow focus. */
 const pairJobsUI=createJobUiState(()=>editSide);
