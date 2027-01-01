@@ -15,7 +15,12 @@ export function controllerSource(...controllers:Controller[]):string {
  return controllers.map(name=>{
   let source=readFileSync(new URL('../../web/'+name+'.ts',import.meta.url),'utf8');
   if(name==='record-screen'){
-   // Follow the extracted parts mount so existing slices exercise its actual body.
+   // Follow the actual bindings so source slices also exercise the extracted controllers.
+   const drafts=readFileSync(new URL('../../web/record-comment-drafts.ts',import.meta.url),'utf8');
+   const first=drafts.indexOf('function restoreRecordComments('),last=drafts.indexOf(' return {restoreRecordComments,',first);
+   const draftBinding=/ const \{[^}]+\}=bindRecordCommentDrafts\(live\);/;
+   if(first<0||last<first||!draftBinding.test(source))throw Error('Unbound record comment drafts');
+   source=source.replace(draftBinding,()=>drafts.slice(first,last));
    const parts=readFileSync(new URL('../../web/record-parts.ts',import.meta.url),'utf8');
    const start=parts.indexOf('async function startParts('),end=parts.indexOf(' return startParts;',start);
    const binding=/ const startParts=bindRecordParts\(live,\{[^}]+\}\);/;

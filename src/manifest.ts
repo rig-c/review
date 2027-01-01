@@ -10,9 +10,8 @@ import { fail, parseReport, type ReportSeeds } from './report.ts';
 import { readFile, realpath, stat, lstat, readdir } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { basename, dirname, relative, resolve, posix } from 'node:path';
-import { isBuildRoot, parseHandoffDeclaration, resolveHandoff, type Handoff, type HandoffFlags } from './handoff.ts';
-import { parsePanelComposition, type JobErrorCode, type JobFileIdentity, type JobPanelComposition,
-  type JobPreviousBuild, type JobSelector } from './job-contract.ts';
+import { isBuildRoot, resolveHandoff, type Handoff, type HandoffFlags } from './handoff.ts';
+import type { JobErrorCode, JobFileIdentity, JobPreviousBuild, JobSelector } from './job-contract.ts';
 import { exactObject, jobHash, parseFileRow } from './job-api.ts';
 import { readCheckpointEvidenceBytes } from './job-checkpoint-evidence.ts';
 import { JobError, jobId, jobPath, jobPathTextLimit, jobSha } from './job-validation.ts';
@@ -20,13 +19,14 @@ import { SCENE_CAMERA_REPORT_MAX_BYTES, type BoundSceneCamera } from '@rig-c/pla
 import { checkedPath } from './interview-project.ts';
 import { object } from './value-checks.ts';
 
-import {packagePath, string} from './manifest-path.ts';
+import {packagePath} from './manifest-path.ts';
+import { parseManifestFields } from './manifest-parse.ts';
 import {
   previousBuildByteLimit, modelPagePaths, parsePreviousBuild, previousBuildFileError, previousBuildFiles,
   previousBuildInvalid, previousBuildLimit, previousModelPages,
 } from './manifest-previous-build.ts';
 import {
-  choice, id, list, manifestObject, modelAnimations, modelNames, numberField as number, optionalNumber, optionalString,
+  id, list, modelAnimations, modelNames, numberField as number, optionalString,
   type PreviousOpenSource, type ReviewedSource, type ReviewManifest,
 } from './manifest-fields.ts';
 import {
@@ -72,6 +72,8 @@ export function reviewProducerStarts(p: ReviewPackage, cwd = process.cwd()): str
 }
 
 export function readPreviousBuildFile(root: string, file: {path: string; sha256: string | null}, bytesRead?: number): Buffer {
+  if (bytesRead !== undefined && (!Number.isSafeInteger(bytesRead) || bytesRead < 0))
+    throw new JobError(previousBuildInvalid);
   return readCheckpointEvidenceBytes(root, file, previousBuildByteLimit - (bytesRead ?? 0), (failure, size) => {
     if (failure === 'limit') {
       const bound = bytesRead === undefined ? 'asset bytes' : 'closure bytes through asset';
@@ -193,32 +195,7 @@ async function admitSceneReport(bytes: Uint8Array, path: string, root: string, m
 }
 
 function parseReviewManifest(input: unknown, parsePath: typeof packagePath): ReviewManifest {
-  const m = manifestObject(input, 'review'); if (m.schema !== 'rig-review/1') fail('schema', 'rig-review/1');
-  const audio = m.audio === undefined ? {} : manifestObject(m.audio, 'audio');
-  let panels: JobPanelComposition | undefined;
-  if (m.panels !== undefined) {
-    try { panels = parsePanelComposition(m.panels); }
-    catch { panels = undefined; }
-  }
-  const manifest: ReviewManifest = {
-    schema: 'rig-review/1', id: id(m.id, 'id'), title: string(m.title, 'title'), revision: string(m.revision, 'revision'),
-    model: m.model === undefined ? undefined : parsePath(m.model, 'model'),
-    ...(Object.hasOwn(m, 'sceneReport') ? {sceneReport: parseSceneReportPointer(m.sceneReport, parsePath)} : {}),
-    ...(Object.hasOwn(m, 'previousBuild') ? {previousBuild: parsePreviousBuild(m.previousBuild)} : {}),
-    ...(m.frames===undefined?{}:{frames:parsePath(m.frames,'frames')}),
-    ...(m.direction===undefined?{}:{direction:parsePath(m.direction,'direction')}),
-    ...(m.scene===undefined?{}:{scene:parsePath(m.scene,'scene')}),
-    ...(m.sets===undefined?{}:{sets:parsePath(m.sets,'sets')}),
-    motion:m.motion===undefined?undefined:parsePath(m.motion,'motion'),
-    references: list(m.references, 'references', (v,f) => ({ id:id(v.id,f+'.id'), label:string(v.label,f+'.label'), type:choice(v.type,['image','video','pose'],f+'.type'), path:parsePath(v.path,f+'.path'), width:v.width===undefined?undefined:number(v.width,f+'.width',Number.EPSILON), height:v.height===undefined?undefined:number(v.height,f+'.height',Number.EPSILON) })),
-    animations: list(m.animations,'animations',(v,f) => ({id:id(v.id,f+'.id'),label:optionalString(v.label,f+'.label'),duration:optionalNumber(v.duration,f+'.duration')})),
-    checkpoints: list(m.checkpoints,'checkpoints',(v,f) => ({id:id(v.id,f+'.id'),title:string(v.title,f+'.title'),time:optionalNumber(v.time,f+'.time'),animation:optionalString(v.animation,f+'.animation'),reference:optionalString(v.reference,f+'.reference'),note:optionalString(v.note,f+'.note'),workspace:v.workspace === undefined ? undefined : choice(v.workspace,['modeling','motion'] as const,f+'.workspace'),axis:v.axis===undefined?undefined:(()=>{const a=manifestObject(v.axis,f+'.axis');return {id:id(a.id,f+'.axis.id'),value:number(a.value,f+'.axis.value',-Number.MAX_VALUE)};})(),camera:v.camera === undefined ? undefined : (() => {const c=manifestObject(v.camera,f+'.camera'); const zoom=number(c.zoom,f+'.camera.zoom',Number.EPSILON); return {zoom,x:number(c.x,f+'.camera.x',-Number.MAX_VALUE),y:number(c.y,f+'.camera.y',-Number.MAX_VALUE)};})()})),
-    authoring:list(m.authoring,'authoring',(v,f)=>({label:string(v.label,f+'.label'),path:parsePath(v.path,f+'.path')})),
-    axes:list(m.axes,'axes',(v,f)=>({id:id(v.id,f+'.id'),label:string(v.label,f+'.label'),animation:string(v.animation,f+'.animation'),min:number(v.min,f+'.min',-Number.MAX_VALUE),max:number(v.max,f+'.max',-Number.MAX_VALUE)})),
-    ...(m.producer===undefined?{}:{producer:parseHandoffDeclaration(m.producer)}),
-    ...(panels===undefined?{}:{panels}),
-    audio:{clips:list(audio.clips,'audio.clips',(v,f)=>({id:id(v.id,f+'.id'),label:optionalString(v.label,f+'.label'),path:parsePath(v.path,f+'.path')})),cues:list(audio.cues,'audio.cues',(v,f)=>({id:id(v.id,f+'.id'),clip:string(v.clip,f+'.clip'),time:number(v.time,f+'.time'),animation:optionalString(v.animation,f+'.animation')}))}
-  };
+  const manifest = parseManifestFields(input, parsePath, parseSceneReportPointer, parsePreviousBuild);
   if(manifest.model&&!manifest.model.endsWith('.model.json'))fail('model','compiled model path ending .model.json (the play runtime input)');
   if (manifest.sceneReport && !manifest.model)
     throw new JobError('SCENE_CAMERA_MODEL_MISMATCH', `SCENE_CAMERA_MODEL_MISMATCH: ${manifest.sceneReport.path} requires model`);
