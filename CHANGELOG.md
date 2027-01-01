@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.7.2
+
+A patch release. Hardens reload readiness, package/store/comment state integrity, input validation, and client lifecycle cleanup across the review app and job host, and modularizes core controllers and test suites. Commands, flags, URLs, record schemas, publications and acts keep their behavior. The `@rig-c/play` (`1.28.0`) and `@rig-c/parts` (`2.80.0`) pins are unchanged.
+
+### Fixed
+
+* Gate `#send-comments` on the mounted publication's display receipt and prevent a retained host from submitting against its replacement, closing the reload race behind intermittent `CHECKPOINT_BROWSER_WAIT comment-only act` timeouts. Release late persistence/playback/reference/video resources on disposed rigs, cancel held animation drags on draft replacement, redraw once on lost bone selection, and refuse sparse or inherited curve holes and malformed selection indices (#1510, #1512).
+* Validate `review.json` entries (refusing directories, escaping links, and dangling entries), verify scene admission against the hashed model bytes, preserve the 512 KiB event-byte bound for package producer plans, retain read-only SQLite adoption across failed first mutations, verify job storage/inserts/crops/tombstones, keep automatic animation undo IDs independent of explicit groups, and invalidate stale stage-comment interactions and pins (#1511, #1513).
+* Preserve raw view refusal descriptions on Korean refresh (#1499), observe both disposal rejections before draining snapshots (#1461), and reject ambiguous job inputs, stale snapshots, non-string digests, inherited lookup keys, and invalid comment, editor, playback, recovery, overlay, strip, mesh, and motion-edit boundaries across `src/` and `web/`.
+
+### Changed
+
+* Decompose `web/main.ts`, `web/animation-inspection.ts`, `web/pair-screen.ts`, `web/rebuild-client.ts`, `web/job-session.ts`, `src/job-api.ts`, `src/job-source.ts`, `src/job-front.ts`, `src/job-contract.ts`, `src/rebuild.ts`, paired i18n catalogs, and large browser/unit test suites into focused acyclic modules with zero new dependency cycles.
+* Move toolchain to TypeScript 7 and `bun lint` (removing ESLint), refresh dev pins (`@rig-c/parts` `2.80.0`, `@rig-c/play` `1.28.0`), and reduce translation writes and stale screen bindings (#1411, #1415, #1417, #1484, #1489).
+
 ## 5.7.1
 
 A patch release. When a rig is rebuilt and republished into the same job host, the open job page now shows the new result even if its saved view cannot be applied. Commands, flags, URLs, record schemas, publications and acts keep their behavior.
