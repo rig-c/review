@@ -1,13 +1,13 @@
 import { Database, constants as sqliteConstants } from 'bun:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import {validatePngCrop} from './comment-crops.ts';
 import { JOB_API_SCHEMA, JOB_ACT_SCHEMA, type JobEvent } from './job-contract.ts';
 import {
-  initializeJobSchema, requiredJobTables, type JobRow, type JobSnapshotOwner, type JobSnapshotTombstone, type JobStoredStill,
+  requiredJobTables, type JobRow, type JobSnapshotOwner, type JobSnapshotTombstone, type JobStoredStill,
 } from './job-store-schema.ts';
 
+import { privateEntryIdentity, openJobStorage } from './job-store-storage.ts';
 import {record} from './value-checks.ts';
 import {JobError, validEventCursor} from './job-validation.ts';
 export {JobError} from './job-validation.ts';
@@ -73,11 +73,16 @@ function encode(value: unknown): string {
   }
 }
 
+function finiteValue(_key: string, value: unknown): unknown {
+  if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('Invalid stored number');
+  return value;
+}
+
 function decode<Data>(row: JobRow): StoredJob<Data> {
   try {
     if (Buffer.byteLength(row.document) > maximumDocumentBytes || !Number.isSafeInteger(row.revision) ||
         row.revision < 0 || ![0, 1].includes(row.active)) throw new Error('Invalid row');
-    const closure: JobClosure | undefined = row.closure == null ? undefined : JSON.parse(row.closure);
+    const closure: JobClosure | undefined = row.closure == null ? undefined : JSON.parse(row.closure, finiteValue);
     if (closure !== undefined) {
       const value = record(closure?.replay?.value);
       if (row.active || !Number.isSafeInteger(closure?.generation) || closure.generation < 1 ||
@@ -92,19 +97,11 @@ function decode<Data>(row: JobRow): StoredJob<Data> {
       rootKey: row.root_key,
       revision: row.revision,
       active: row.active === 1,
-      data: JSON.parse(row.document) as Data,
+      data: JSON.parse(row.document, finiteValue) as Data,
       ...(closure ? {closure} : {}),
     };
   } catch {
     throw new JobError('JOB_STORAGE_FAILED', 'Stored job state is invalid');
-  }
-}
-
-function privateEntry(path: string, directory: boolean): void {
-  const info = lstatSync(path);
-  if (!(directory ? info.isDirectory() : info.isFile()) || (info.mode & 0o077) !== 0 ||
-      (!directory && info.nlink !== 1) || typeof process.getuid === 'function' && info.uid !== process.getuid()) {
-    throw new JobError('JOB_STORAGE_FAILED', 'Job state requires private owned regular storage');
   }
 }
 
@@ -122,34 +119,17 @@ export class JobStore<Data> {
   private readOnly: boolean;
   get isReadonly(): boolean { return this.readOnly; }
   private db: Database;
-  private identities!: {directory: {dev: number; ino: number}; file: {dev: number; ino: number}};
+  private identities: {directory: {dev: number; ino: number}; file: {dev: number; ino: number}};
   private writeAdoption?: () => void;
-
 
   constructor(directory: string, options: JobStoreOpenOptions = {}) {
     this.readOnly = options.readonly === true;
     try {
+      const {root, db, identities} = openJobStorage(directory, this.isReadonly);
+      this.root = root;
+      this.db = db;
+      this.identities = identities;
       if (this.isReadonly) {
-        privateEntry(directory, true);
-        const directInfo = lstatSync(directory);
-        this.root = realpathSync(directory);
-        const realInfo = lstatSync(this.root);
-        if (directInfo.dev !== realInfo.dev || directInfo.ino !== realInfo.ino) {
-          throw new JobError('JOB_STORAGE_FAILED', 'State directory must not be a symlink');
-        }
-        const file = join(this.root, 'jobs.sqlite');
-        privateEntry(file, false);
-        for (const suffix of ['-journal', '-wal', '-shm']) {
-          let exists = false;
-          try { lstatSync(file + suffix); exists = true; }
-          catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-          }
-          if (exists) throw new JobError('JOB_STORAGE_FAILED', 'Unrecovered SQLite sidecar present');
-        }
-        const fileInfo = lstatSync(file);
-        this.identities = {directory: {dev: directInfo.dev, ino: directInfo.ino}, file: {dev: fileInfo.dev, ino: fileInfo.ino}};
-        this.db = new Database(file, sqliteConstants.SQLITE_OPEN_READONLY | sqliteConstants.SQLITE_OPEN_NOFOLLOW);
         try {
           this.db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000;');
           this.assertStorage();
@@ -164,29 +144,10 @@ export class JobStore<Data> {
           this.db.close();
           throw error;
         }
-        return;
       }
-      mkdirSync(directory, { recursive: true, mode: 0o700 });
-      privateEntry(directory, true);
-      this.root = realpathSync(directory);
-      const file = join(this.root, 'jobs.sqlite');
-      try { privateEntry(file, false); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
-      this.db = new Database(file, { create: true });
-      chmodSync(file, 0o600);
-      this.db.exec('PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA busy_timeout=1000;');
-      initializeJobSchema(this.db);
-      this.captureStorage();
     } catch {
       throw new JobError('JOB_STORAGE_FAILED', 'Private job storage could not be opened');
     }
-  }
-
-  private captureStorage(): void {
-    const directory = lstatSync(this.root), file = lstatSync(join(this.root, 'jobs.sqlite'));
-    this.identities = {directory: {dev: directory.dev, ino: directory.ino}, file: {dev: file.dev, ino: file.ino}};
   }
 
   assertStorage(): void {
@@ -194,8 +155,8 @@ export class JobStore<Data> {
       [this.root, this.identities.directory, true],
       [join(this.root, 'jobs.sqlite'), this.identities.file, false],
     ] as const) {
-      privateEntry(path, directory);
-      const current = lstatSync(path);
+      const current = privateEntryIdentity(path, directory);
+      if (!current) throw new JobError('JOB_STORAGE_FAILED', 'Job state requires private owned regular storage');
       if (current.dev !== captured.dev || current.ino !== captured.ino) throw new JobError('JOB_STORAGE_FAILED');
     }
   }

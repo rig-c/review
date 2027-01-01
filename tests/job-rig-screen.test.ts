@@ -293,12 +293,14 @@ test('#992 record and verdict comment drafts survive reload, same-source republi
  const start=main.indexOf('function restoreRecordComments('),end=main.indexOf('function recordCommentsChanged(',start);
  const code=new Bun.Transpiler({loader:'ts'}).transformSync(main.slice(start,end));
  const store=new Map<string,string>();
+ let quotaExceeded=false;
  const listeners=new Set<(event:{key:string|null;newValue:string|null})=>void>();
  const storage={
   get length(){return store.size;},
   key:(index:number)=>[...store.keys()][index]??null,
   getItem:(key:string)=>store.get(key)??null,
   setItem:(key:string,value:string,sender?:unknown)=>{
+   if(quotaExceeded)throw new Error('QuotaExceededError');
    store.set(key,value);
    for(const fn of listeners)if((fn as {owner?:unknown}).owner!==sender)fn({key,newValue:value});
   },
@@ -413,8 +415,17 @@ test('#992 record and verdict comment drafts survive reload, same-source republi
   store.set(legacyKey,JSON.stringify({
    status:'pending',publicationId:legacyPub,sourceHash:hash,comments:[{id:'legacy-1',summary:'Legacy per-publication comment'}],
   }));
-  const fallbackTab=makeTab({jobId:'job-1',draftId,publicationId:'pub-legacy',...(usePrevious?{previousPublicationId:legacyPub}:{}),sourceHash:hash},verdict);
+  const binding={jobId:'job-1',draftId,publicationId:'pub-legacy',...(usePrevious?{previousPublicationId:legacyPub}:{}),sourceHash:hash};
+  const original=store.get(legacyKey)!;
+  quotaExceeded=true;
+  const blocked=makeTab(binding,verdict);
+  quotaExceeded=false;
+  expect(blocked.rows).toEqual([{id:'legacy-1',summary:'Legacy per-publication comment'}]);
+  expect(store.has(blocked.scope.recordCommentKey)).toBe(false);
+  expect(store.get(legacyKey)).toBe(original);
+  const fallbackTab=makeTab(binding,verdict);
   expect(fallbackTab.rows).toEqual([{id:'legacy-1',summary:'Legacy per-publication comment'}]);
+  expect(JSON.parse(store.get(fallbackTab.scope.recordCommentKey)!).comments).toEqual(fallbackTab.rows);
   expect(store.has(legacyKey)).toBe(false);
   fallbackTab.rows.splice(0,fallbackTab.rows.length);
   fallbackTab.persist();

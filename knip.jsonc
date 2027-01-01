@@ -10,6 +10,8 @@
     "web/main.ts!",
     // Browser test suites executed by scripts/browser-gate.ts (.github/workflows/check.yml:109).
     "tests/*-browser.ts",
+    // Manual Nova scene-camera evidence runner (#1316 / #1339).
+    "tests/scene-camera-evidence-run.ts",
     // Subprocess worker scripts spawned by tests/*.test.ts and bundled by tests/sync-measure.ts:62.
     "tests/helpers/job-agent-client.ts",
     "tests/helpers/job-record-source-aggregate-child.ts",
@@ -49,13 +51,7 @@
     // Manual Nova fixture preparation script invoked by tests/helpers/check-385-job.sh:11.
     "tests/helpers/prepare-check-385.ts",
     // Opt-in acceptance suite executed only on explicit copied inputs (RIG_REVIEW_ACCEPT_*).
-    "tests/open-acceptance.ts",
-    // Manual Nova scene-camera evidence runner (#1316 / #1339).
-    "tests/scene-camera-evidence-run.ts",
-    // Dedicated helper imported by tests/scene-camera-evidence-run.ts:18.
-    "tests/helpers/play-camera-coverage.ts",
-    // Dedicated helper imported by tests/scene-camera-evidence-run.ts:21.
-    "tests/helpers/scene-camera-evidence.ts"
+    "tests/open-acceptance.ts"
   ],
   "ignoreDependencies": [
     // False positives: web/workspace-ui.ts:162 defines a local DOM lookup helper `const require = ...`
