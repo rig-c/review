@@ -1,8 +1,50 @@
-import {checkAnimationEditGate,classifyAnimationTracks,type AnimationEditGate,type AnimationOpBuilder,type TrackClassification} from '../src/animation-ops.ts';
+import {
+ AnimationOpBuilder,
+ checkAnimationEditGate,
+ classifyAnimationTracks,
+ type AnimationEditGate,
+ type AnimationSourceOp,
+ type EasingTuple,
+ type TrackClassification,
+} from '../src/animation-ops.ts';
 import type {DraftKey} from './animation-timeline-math.ts';
+
+type EditResult={ok:true;ops:readonly AnimationSourceOp[]}|{ok:false;error:string};
+type EditCommand=(builder:AnimationOpBuilder)=>{ops:readonly AnimationSourceOp[];status:string};
 
 /** One panel's parsed draft and derived lookups, shared by its live controllers. */
 export class AnimationDraftCache {
+ /** A changed handoff can invalidate a later op. Retain the same replayable prefix on every reload. */
+ static replay(text:string,easings:Readonly<Record<string,EasingTuple>>|null|undefined,ops:readonly AnimationSourceOp[]=[]){
+  const builder=new AnimationOpBuilder(text,easings??undefined);
+  for(const op of ops){
+   try{builder.apply(op);}catch{break;}
+  }
+  return builder;
+ }
+
+ static runEdit(
+  command:EditCommand,
+  gate:AnimationEditGate,
+  builder:AnimationOpBuilder|null,
+  sourceAvailable:boolean,
+  report:(text:string,error?:boolean)=>void,
+ ):EditResult{
+  const refuse=(error:string):EditResult=>{
+   report(error,true);
+   return {ok:false,error};
+  };
+  if(!gate.editable)return refuse(`${gate.code}: ${gate.reason??'animation is read-only'}`);
+  if(!builder||!sourceAvailable)return refuse('ANIMATION_SOURCE_MISSING: animation source is not loaded');
+  try{
+   const {ops,status}=command(builder);
+   report(status);
+   return {ok:true,ops};
+  }catch(e){
+   return refuse(e instanceof Error?e.message:String(e));
+  }
+ }
+
  private cachedDraftText:string|null=null;
  private cachedDraftDoc:unknown=undefined;
  private cachedTracksKey='';

@@ -15,7 +15,8 @@ type EventPayload = {[Type in EventV3['type']]: Omit<Extract<EventV3, {type: Typ
 type Post = {input: UISubmissionV3; serve(): Promise<Response>; respond(response: Response): void; fail(error: Error): void};
 
 // #1229 / #1230: all record ask forms are retired; live record submission status transitions exercise Send comments (act@10).
-async function harness(republish = false, kind: 'option-set' | 'interview-picks' | 'checkpoint' | 'signoff' = 'option-set', ask = false) {
+async function harness(republish = false, kind: 'option-set' | 'interview-picks' | 'checkpoint' | 'signoff' = 'option-set', ask = false,
+  beforeDisplayReceipt?: (screen: ReturnType<typeof mountRecordAct>) => void) {
   const picture = republish ? readFileSync(new URL('./fixtures/viewport-387/package/rigid.png', import.meta.url)) : undefined;
   const fixture = await recordScreenFixture(kind, false, undefined, 'direction-review', false, true, undefined, false, false, undefined, undefined, kind === 'interview-picks' || kind === 'option-set' ? undefined : picture, kind === 'interview-picks' || kind === 'option-set' ? picture : undefined);
   const dom = await recordScreenDom();
@@ -35,6 +36,12 @@ async function harness(republish = false, kind: 'option-set' | 'interview-picks'
     const headers = new Headers(init?.headers);
     if (init?.method === 'POST') headers.set('Origin', fixture.origin);
     const serve = () => fetch(url, {...init, headers});
+    if (url.pathname.endsWith('/ui/displayed') && beforeDisplayReceipt) {
+      const response = await serve();
+      expect(response.status).toBe(200);
+      beforeDisplayReceipt(screen!);
+      return response;
+    }
     if (!url.pathname.endsWith('/ui/acts')) return serve();
     const response = Promise.withResolvers<Response>();
     posts.push({input: JSON.parse(String(init?.body)) as UISubmissionV3,
@@ -104,6 +111,25 @@ const idle = {row: true, headline: commentMode, status: 'Not submitted', form: f
 const before = {row: true, headline: commentMode, status: 'Not submitted', form: false, submitDisabled: false, actions: [sendAction(false)]};
 const sending = {...before, status: 'Sending', submitDisabled: true, actions: [sendAction(true)]};
 const accepted = {row: true, headline: commentMode, status: 'Submitted', form: false, submitDisabled: true, actions: [sendAction(true)]};
+
+test('#1510 Send comments waits for the painted publication display receipt', async () => {
+  const comment = 'Restored comment before display acknowledgment';
+  const h = await harness(false, 'checkpoint', false, screen => {
+    screen.addComment(comment);
+    expect(screen.read().actions).toEqual([sendAction(true)]);
+  });
+  try {
+    expect(h.read().actions).toEqual([sendAction(false)]);
+    const {post, submit} = await h.start();
+    expect(post.input).toMatchObject({kind: 'comments', displayedNonce: h.window.state().receipt!.displayedNonce,
+      value: {comments: [{text: comment}]}});
+    const {response, act} = await recorded(post);
+    post.respond(response);
+    await submit;
+    expect(act.value.comments).toEqual([{text: comment}]);
+    expect(h.read()).toMatchObject(accepted);
+  } finally {await h.close();}
+});
 
 for (const order of ['response first', 'stream first'] as const) test(`#1205 record comment submission shows before, sending and accepted (${order})`, async () => {
   const h = await harness();

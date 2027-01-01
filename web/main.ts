@@ -1,4 +1,5 @@
 import {requestRigData,rigAssetUrl,rigReferenceUrl} from './rig-screen-source.ts';
+import {mountRigPackagePreviousBuild,renderRigPackageChrome} from './rig-screen-package.ts';
 import {showWaitingRig,waitForRigPublication} from './rig-screen-preload.ts';
 import {bindRigRecovery,bindRigWindowEvents} from './rig-screen-events.ts';
 import {rigHost,type CheckpointPairView} from './rig-host.ts';
@@ -20,9 +21,9 @@ import {PartThumbnails} from './part-thumbnails.ts';
 import {RigPlayer,type BoneAdjust,type ModelAssets,type PoseBounds} from '@rig-c/play';
 import {type CameraTarget} from './viewport-controller.ts';
 import {pairedViewportId,setView as presentSetView,chooseInspectionView as presentChooseInspectionView,layoutEligibility as presentLayoutEligibility,renderLayout as presentRenderLayout,bindRigNavigation,mountRigStagePanes,bindRigStageViewport} from './viewport-pair.ts';
-import {createPreviousBuildView,leavePreviousBuild as presentLeavePreviousBuild} from './previous-build-view.ts';
+import {type createPreviousBuildView,leavePreviousBuild as presentLeavePreviousBuild} from './previous-build-view.ts';
 import {rendererStatus} from './renderer-status.ts';
-import {panelMake,inspectionViewSwitch,bindAppearance,bindInspectorTabs,automaticIdlePreview,idlePreviewOnOpen,unitScaleMessage as presentUnitScaleMessage,bindRigReferenceControls,bindRigSubjectControls,mountRigViewControls,describeNativeScale} from './view-controls.ts';
+import {panelMake,bindAppearance,bindInspectorTabs,automaticIdlePreview,idlePreviewOnOpen,unitScaleMessage as presentUnitScaleMessage,bindRigReferenceControls,bindRigSubjectControls,mountRigViewControls,describeNativeScale} from './view-controls.ts';
 import {RigOverlays,redrawOverlay as presentRedrawOverlay} from './rig-overlays.ts';
 import {bindChestForm,canvasToCrop,chestField as readChestField,chestPoseOffset,posedChestMapping} from './chest-editor.ts';
 import {sha256Hex} from './mesh-editor.ts';
@@ -374,6 +375,13 @@ const activeChestMapping=():CropWorldMapping=>posedChestMapping(chestMapping,che
 let referenceSize: { width: number; height: number } | null = null;
 let controlledVideoSample:{media:HTMLVideoElement;position:number;time:number}|null=null;
 let referenceGeneration = 0;
+viewDisposers.push(()=>{
+ // Invalidate queued image and video callbacks before detaching the media.
+ ++referenceGeneration;
+ if(!video)return;
+ video.onloadedmetadata=null;video.onerror=null;
+ video.pause();video.removeAttribute('src');video.load();
+});
 let axisInspection = false;
 let sequence:RigScreenPorts['sequence']=null;
 let selectedPerson = '';
@@ -608,46 +616,36 @@ async function start(): Promise<void> {
     }
     data=opened as ReviewResponse;session=saved as ReviewSession;writes=accessState;
     if(!host&&data.capabilities.feedback)localCommentSource={publicationId:'local-package:'+data.manifest.id,sourceHash:data.sourceHash};
-    const previous=data.manifest?.previousBuild;
-    if(previous){
-      const base=data.assetsBase==='/assets/'?access.route(data.assetsBase):data.assetsBase;
-      previousBuildView=createPreviousBuildView(previous,{el,signal:lifecycle.signal,
-        url:path=>new URL(assetUrl(path,base),screenUrl.href).href,
-        modelFetch:(url,hash)=>stageLoadInputs(url,hash,lifecycle.signal).fetch});
-      viewDisposers.push(previousBuildView.dispose,controls.replaceViewSwitch(inspectionViewSwitch(chooseInspectionView,true,true)));
-    }
     // A sealed record rig is the question's picture, so open its existing rig-only view.
     if(host?.record && data.recordSource)view='rig';
     readOnly = host?.unavailable?t('job.refusal.'+host.unavailable):host?.record ? tr('JOB_REVIEW_READ_ONLY') : readOnlyReason(access, writes.capabilityRequired);
     actReadOnly = readOnlyReason(access, writes.capabilityRequired, host?.ownerActAccess);
     if(data.capabilities.preRig&&!host?.record){rigInspector.comments.button.disabled=true;rigInspector.act.hidden=true;}
     submittedBaseline=structuredClone(session);
-    text('package-title', data.manifest.title); text('revision', data.manifest.revision); setScreenTitle(`${data.manifest.title} · rig review`); text('source-hash', `source ${data.sourceHash.slice(0, 12)}`);
-    select('reference-select').replaceChildren(); for (const reference of data.manifest.references) select('reference-select').append(option(reference.id, `${reference.label} · ${reference.type}`));
-    for (const reference of data.manifest.references.filter(item => item.type === 'video')) select('strip-reference').append(option(reference.id, reference.label));
-    if (!data.manifest.references.length) { select('reference-select').append(option('', 'No references supplied')); select('reference-select').disabled = true; }
-    // Checkpoints and reference fold away when the package supplies neither.
-    (el('package-context') as HTMLDetailsElement).open = data.manifest.checkpoints.length > 0 || data.manifest.references.length > 0;
-    const sourceFiles = el('source-files'); for (const file of data.manifest.authoring) { const a = document.createElement('a'); a.href = assetUrl(file.path); a.textContent = file.label; a.className = 'source-link'; a.target = '_blank'; a.rel = 'noopener'; sourceFiles.append(a); } if (!data.manifest.authoring.length) sourceFiles.textContent = 'No source files supplied';sourceFiles.parentElement!.hidden=!data.manifest.authoring.length;
+    previousBuildView=mountRigPackagePreviousBuild(ports);
+    renderRigPackageChrome(ports);
     populateChestBones(); bind(); parts=new PartExplorer(el('workspace-left'),el('selected-part'),previous=>{if(rigDifference){leaveRigDifference();renderLayout();}const part=parts?.value();if(!stageCorrectionRebinding&&(previous?.side!==part?.side||previous?.slot!==part?.slot||previous?.mode!==part?.mode))stageDraftRequestToken++;if(player&&inspectionSourceState==='ready')animationPanel?.capture(player,parts?.frame(toolSide()));else animationPanel?.capture(null,undefined);weightsView?.refresh();redrawOverlay(true);meshEditor?.selectionChanged();if(stageCorrectionPart&&!stageCorrectionRebinding&&(part?.slot??null)!==stageCorrectionPart){stageCorrectionPart=null;screenDom.getElementById('stage-draft-label')?.remove();}animationPanel?.fromParts(part?.slot??null);meshPanel?.select(part?.slot??null);if(host)chestEditor?.sync();else if(part&&!stageCorrectionRebinding)void openStageCorrection({part:part.slot,instrument:'selection'});requirementsPanel?.selectionChanged();renderDropNotices();if(part){viewport.state.activeCamera='rig';if(view==='reference')setView('rig');if(selectedInspector(screenDom)!=='playback')showInspector('rig');renderCameraControls();}if(!viewport.state.cameraRestoring&&(previous?.side!==part?.side||previous?.slot!==part?.slot))cameraAction(()=>fitActiveCamera(part?'rig':availableCamera()));persistence?.save();}); bindAnimationInspection(); updateStripControls(); renderCheckpoints(); renderProposals(); renderProvenance(); updateSavedState(); renderCues(); reportView.init();
     if(!host&&!data.capabilities.preRig)renderPendingSubjects([]);
     const requestedId = entryParams.get('checkpoint'),initial=initialReviewSelection(data.manifest,requestedId,data.explicitReference?.id,data.initialAnimation??undefined),first=initial.checkpoint;
     rigInput=data.manifest.model?{state:'pending'}:{state:'absent'};renderLayout();
     // A job rig subject lands in Animate before the model finishes loading (#709).
     if(host)showInspector(data.manifest.model?'playback':'rig',false);
-    if(initial.referenceId){select('reference-select').value=initial.referenceId;await showReference(initial.referenceId);}
+    if(initial.referenceId){select('reference-select').value=initial.referenceId;await showReference(initial.referenceId);await waitForActive();}
     await initPlayer(first);
+    await waitForActive();
     // initPlayer keeps `player` only after its first draw succeeded; a declared model path alone never counts.
     if(!host?.chestLandmarks?.length)updateChestMapping();
     rigInput=player?{state:'loaded'}:data.manifest.model?{state:'failed',reason:el('rig-empty').textContent||'compiled player unavailable'}:{state:'absent'};renderLayout();
-    if (first) await chooseCheckpoint(first,initial); else renderCheckpoint();
+    if (first) {await chooseCheckpoint(first,initial);await waitForActive();} else renderCheckpoint();
     viewport.state.activeCamera=player?'rig':'reference';if(viewport.state.cameraSync)alignCameras();renderTransport();fitCamera();
     if (requestedId && !first) message(`Checkpoint "${requestedId}" is not in this package. Select one from the list.`, true);
     else if (actReadOnly) message(actReadOnly);
     else if (host?.ownerActAccess) message('Not submitted',false,true);
     else message(data.manifest.model ? 'Saves locally. The producer receives no feedback.' : 'No rig supplied. Review the available references and checkpoints.');
     frameHandle=requestAnimationFrame(tick);
-    const restored=await setupPersistence();await waitForActive();if(localCommentSource)restoreLocalSentRows(session.feedback,'target');setupComments();renderPendingSubjects(host?.pendingSubjects?.()??[]);if(host?.direction)showRecordComments(true);else if(host?.record&&!data.manifest.model)showRecordComments();await loadRebuildStatus();await waitForActive();void loadRequirements();renderChest();restoreEnvironment();physicsPanel?.restore();bonesPanel?.restore();cutsPanel?.restore();clothPanel?.restore();idlePanel?.restore();rigFieldsPanel?.restore();meshPanel?.restore();void refreshDensityStrip();renderIdle();if(idlePreviewOnOpen(restored,!!host)&&canRepeatIdle()&&automaticIdlePreview(assets?.animations.map(item=>item.name)??[],animation,first,!!requestedId))void playPreview();
+    const restored=await setupPersistence();
+    if(disposed){persistence?.dispose();persistence=null;return;}
+    await waitForActive();if(localCommentSource)restoreLocalSentRows(session.feedback,'target');setupComments();renderPendingSubjects(host?.pendingSubjects?.()??[]);if(host?.direction)showRecordComments(true);else if(host?.record&&!data.manifest.model)showRecordComments();await loadRebuildStatus();await waitForActive();void loadRequirements();renderChest();restoreEnvironment();physicsPanel?.restore();bonesPanel?.restore();cutsPanel?.restore();clothPanel?.restore();idlePanel?.restore();rigFieldsPanel?.restore();meshPanel?.restore();void refreshDensityStrip();renderIdle();if(idlePreviewOnOpen(restored,!!host)&&canRepeatIdle()&&automaticIdlePreview(assets?.animations.map(item=>item.name)??[],animation,first,!!requestedId))void playPreview();
     // Only an instance that serves agent control is asked for its config: a plain open has no control endpoint (#164).
     if(!readOnly&&writes.control!==false)bindScreenControl({sourceHash:data.sourceHash,mode:'single',route:access.route,headers:()=>access.headers(),observe:controlState,apply:applyControl,onStatus:value=>text('control-state',value)});
     if(host){
@@ -658,7 +656,9 @@ async function start(): Promise<void> {
         if(!video.seeking&&video.readyState>=2&&video.currentTime===time)setReferenceInput({state:'loaded'});
       }
       if(!player&&(data.manifest.model||referenceInput.state!=='loaded'))throw new Error('JOB_VISUAL_UNAVAILABLE');
-      await restorePublicationNavigation();markScreenReady();
+      await restorePublicationNavigation();
+      if(disposed)return;
+      markScreenReady();
       const screen:JobRigMeshScreen={recordForms:renderRecordForms,pendingSubjects:renderPendingSubjects,progress:setJobProgress,message:(value,error,diagnostic)=>message(value,error,false,diagnostic),syncActRow:syncJobActRow,...host.record?{}:{incompatible:()=>navigationMissing,navigation:()=>({subject:'rig' as const,bookmark:navigationBookmark()})},suspend:suspendScreen,resume:resumeScreen,dispose:disposeScreen,
         hasMeshEdits:()=>!!meshEditor?.hasJobEdits(),meshEdits:async()=>meshEditor?.jobEdits()??null,chestLandmarks:()=>chestEditor?.jobEdits()??null};
       hostAttached=true;host.attach(screen);showInspector(data.manifest.model?'playback':'rig',false);host.displayed();
@@ -714,8 +714,9 @@ async function resumeScreen():Promise<void> {
  try{
   await workspace?.settle();
   if(disposed)return;
-  if(partsOnly){await setupPartsPersistence?.();if(disposed)return;}
+  if(partsOnly)await setupPartsPersistence?.();
   else if(!host?.record||host.record.hasPicture)await setupPersistence(true);
+  if(disposed){persistence?.dispose();persistence=null;return;}
   suspended=false;if(rigActState.jobProgress)renderAskHeadline();
   if(!partsOnly&&(!host?.record||host.record.hasPicture))frameHandle=requestAnimationFrame(tick);ready=true;
  }finally{screenRoot.inert=ready?wasInert:true;if(ready&&!disposed)markScreenReady();}
@@ -730,7 +731,6 @@ function disposeScreen():void {checkpointPair?.release();releaseInterview?.();re
   for(const side of ['a','b'] as const){releasePairThumbnails(side);pairOverlays[side]?.dispose();pairPlayers[side]?.dispose();pairAssets[side]?.dispose();}
   parts=null;
  }else{overlays?.dispose();player?.dispose();assets?.dispose();}
- if(managed){video?.removeAttribute('src');video?.load();}
 }
 window.addEventListener('pagehide',disposeScreen,{once:true,signal:lifecycle.signal});
 /** Old feedback bookmarks keep their inspection mode; only an explicit reveal opens the act. */

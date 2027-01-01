@@ -59,6 +59,7 @@ export interface JobRigMeshScreen extends RigHostScreen {
 }
 export interface JobRigMeshHost extends RigHost {
   canSubmitMeshEdits?(): boolean;
+  commentReceiptReady?(): boolean;
   jobClosed?(): boolean;
   recordSubmission?(): 'sending' | 'submitted' | null;
   readonly chestLandmarks?: readonly JobPublishedChestLandmark[];
@@ -196,11 +197,14 @@ export function createJobRigScreen(options: {
     if(file&&chest?.edits.length)carriers.push({kind:'chest-landmarks',file,chestLandmarks:await Promise.all(chest.edits.map(bind))});
     return {carriers,mesh,chest};
   }
+  function commentReceipt(prepared:JobRigScreenPrepared,state=options.window.state()){
+    return mounted===prepared&&!state.preparing?state.receipt:null;
+  }
   /** #1226: one comment-only act (act@10) bound by the page receipt; it answers no ask and leaves a pending one pending.
    * #1231: the drafts it carried, as the daemon accepted them, are cleared. */
   async function sendCommentAct(prepared:JobRigScreenPrepared,displayedNonce:string,comments:readonly JobContextComment[],drafts:DraftCarriers):Promise<void>{
     const state=options.window.state();
-    if(mounted!==prepared||state.preparing||state.receipt?.displayedNonce!==displayedNonce)throw new Error('JOB_ACT_SOURCE_STALE');
+    if(commentReceipt(prepared,state)?.displayedNonce!==displayedNonce)throw new Error('JOB_ACT_SOURCE_STALE');
     const value={comments,...drafts.carriers.length?{carriers:drafts.carriers}:{}},publicationId=prepared.display.publication.publicationId;
     const key=JSON.stringify([publicationId,displayedNonce,value]);
     if(commentAttempt?.key!==key)commentAttempt={key,request:{kind:'comments',publicationId,pageId:options.pageId,
@@ -224,15 +228,16 @@ export function createJobRigScreen(options: {
   }
   /** Send comments: the person's comments, with any pending Edit Mesh and chest drafts as carriers (#1231).
    * #1242: the same act from the direction, parts and record screens; parts pins keep their source-bound anchor. */
-  async function submitComments(feedback:readonly Feedback[], general:readonly string[], issues:readonly PartsIssue[]=[]):Promise<string>{
-    const prepared=mounted,state=options.window.state();
-    if(!prepared||!state.receipt||state.preparing)throw new Error('JOB_ACT_SOURCE_STALE');
+  async function submitComments(prepared:JobRigScreenPrepared,feedback:readonly Feedback[], general:readonly string[], issues:readonly PartsIssue[]=[]):Promise<string>{
+    const state=options.window.state();
+    const receipt=commentReceipt(prepared,state);
+    if(!receipt)throw new Error('JOB_ACT_SOURCE_STALE');
     if(state.closed)throw new Error('JOB_CLOSED');
     if(!options.access.capability)throw new Error('JOB_CAPABILITY_REQUIRED');
     const comments=[...feedbackContextComments(feedback),...partsIssueComments(issues),...general.map(text=>({text}))];
     const drafts=await draftCarriers(prepared);
     if(!comments.length&&!drafts.carriers.length)throw new Error('JOB_ACT_NOTHING_TO_SUBMIT');
-    await sendCommentAct(prepared,state.receipt.displayedNonce,comments,drafts);
+    await sendCommentAct(prepared,receipt.displayedNonce,comments,drafts);
     return options.translate('job.saved');
   }
   const activeAsks=(pending:readonly JobWindowAsk[],publicationId:string|undefined)=>
@@ -241,6 +246,10 @@ export function createJobRigScreen(options: {
   function host(prepared: JobRigScreenPrepared, ready: {resolve(): void; reject(error: unknown): void}, navigation?:RigHostNavigation): JobRigMeshHost {
     const base = new URL(prepared.entry).pathname;
     const jobId = /^\/jobs\/([^/]+)\//.exec(base)?.[1];
+    const commentSubmission:Pick<JobRigMeshHost,'commentReceiptReady'|'submitComments'>={
+      commentReceiptReady:()=>!!commentReceipt(prepared),
+      submitComments:(feedback,general,issues)=>submitComments(prepared,feedback,general,issues),
+    };
     const recordSubmission = () => {
       if (prepared !== mounted) return null;
       const {pending, recordReceiptAskId} = options.window.state();
@@ -287,7 +296,7 @@ export function createJobRigScreen(options: {
         record:{...(jobId?{jobId}:{}),draftId,publicationId:prepared.display.publication.publicationId,previousPublicationId,label:prepared.display.publication.label,sourceHash:prepared.display.publication.source.sourceHash,hasPicture:!!record.picture,...record.inspection.planPicture?{planPicture:record.inspection.planPicture}:{},...questionPictures(questions,instance),missingPicture:question?.missingPicture,questionPicture:question?.scenePicture || (question?.missingPicture && question.images.length ? true : undefined)},...prepared.refusal?{unavailable:prepared.refusal}:{},pendingSubjects,
         read:(path,method)=>method==='GET'&&backdrop?backdrop.read(path,method):Promise.reject(new Error('JOB_REVIEW_READ_ONLY')),
         // #1242: the record's comments go out as the rig screen's comment-only act.
-        submitComments,jobClosed:()=>options.window.state().closed,
+        ...commentSubmission,jobClosed:()=>options.window.state().closed,
         attach:value=>{screen=value;lastMessage=['',false];streamReport=null;screen.pendingSubjects?.(pendingSubjects());screen.progress?.(latestProgress);refreshRecordForms();},
         displayed:()=>ready.resolve(),failed:error=>ready.reject(error)};
     }
@@ -314,7 +323,7 @@ export function createJobRigScreen(options: {
           feedbackWarnings: [], updatedAt: null} satisfies ReviewSession);
         return Promise.reject(new Error('JOB_REVIEW_READ_ONLY'));
       },
-      submitComments,
+      ...commentSubmission,
       canSubmitMeshEdits:()=>!!(screen?.hasMeshEdits?.()||screen?.chestLandmarks?.()?.edits.length),
       attach: value => {screen = value;lastMessage=['',false];streamReport=null;screen.pendingSubjects?.(pendingSubjects());screen.progress?.(latestProgress);refreshRecordForms();},
       displayed: () => ready.resolve(),
