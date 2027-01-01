@@ -1,13 +1,14 @@
 import {
   JOB_API_SCHEMA, JOB_API_V3_SCHEMA, JOB_ENABLED_ACT_KINDS, JOB_RECORD_SIGNOFF_STAGES, JOB_RESERVED_ACT_KINDS,
   type AgentRequestV3, type FetchActRequestV3, type JobAgentRequest, type JobApiSchema, type JobErrorCode,
-  type JobFetchActRequest, type JobProgressRequestV3, type JobPublicationMode, type JobPublishRequest,
-  type JobSelector, type JobSubject, type ProjectRecord, type PublishRequestV3, type PublishResultV3,
+  type JobFetchActRequest, type JobPublicationMode, type JobPublishRequest,
+  type JobSelector, type JobSubject, type ProjectRecord, type PublishResultV3,
   type RecordFreeze, type RecordOptionResult, type RecordOptionSetRef, type RecordResult,
   type RecordSignoffStage, type RecordSubject,
 } from './job-contract.ts';
 import { JobError, jobId, jobPath, jobSha, jobText } from './job-validation.ts';
 import { exactObject, jobInteger, jobObject, jobRecordListLimit, parseFileRow } from './job-api-common.ts';
+import { parseRequestVerb } from './job-api-requests-verbs.ts';
 
 export const jobWaitLimitMs = 30_000;
 
@@ -88,7 +89,7 @@ export function assertJobApiSchema(
   const schema = expected === 'package-only' || expected === 'record-and-package'
     ? jobApiSchemaForMode(expected)
     : expected;
-  if (value !== schema) {
+  if ((schema !== JOB_API_SCHEMA && schema !== JOB_API_V3_SCHEMA) || value !== schema) {
     throw new JobError('JOB_REQUEST_INVALID', 'JOB_API_SCHEMA_MISMATCH');
   }
 }
@@ -119,12 +120,12 @@ export function parsePublishResultV3(value: unknown): PublishResultV3 {
   switch (item.kind) {
     case 'package':
       jobObject(item, ['kind', 'path', 'selector']);
-      if (!('selector' in item) || item.selector === undefined) throw new JobError('JOB_REQUEST_INVALID');
+      if (!Object.hasOwn(item, 'selector') || item.selector === undefined) throw new JobError('JOB_REQUEST_INVALID');
       return { kind: 'package', path: jobPath(item.path), selector: parseJobSelector(item.selector) };
     case 'option-set': {
       jobObject(item, ['kind', 'questionId', 'setId', 'sets']);
       const first = { questionId: jobId(item.questionId), setId: jobId(item.setId) };
-      if (!('sets' in item)) return { kind: 'option-set', ...first };
+      if (!Object.hasOwn(item, 'sets')) return { kind: 'option-set', ...first };
       return { kind: 'option-set', ...first, sets: parseOptionSetRefs(item.sets, first) };
     }
     case 'plan':
@@ -139,21 +140,24 @@ export function parsePublishResultV3(value: unknown): PublishResultV3 {
 function parseOptionSetRefs(value: unknown, first: RecordOptionSetRef): readonly RecordOptionSetRef[] {
   if (!Array.isArray(value) || value.length < 2 || value.length > jobRecordListLimit) throw new JobError('JOB_REQUEST_INVALID');
   const seen = new Set<string>();
-  const sets = value.map(raw => {
-    const row = exactObject(raw, ['questionId', 'setId'], 'JOB_REQUEST_INVALID');
+  const sets: RecordOptionSetRef[] = [];
+  for (let i = 0; i < value.length; i++) {
+    if (!Object.hasOwn(value, i)) throw new JobError('JOB_REQUEST_INVALID');
+    const row = exactObject(value[i], ['questionId', 'setId'], 'JOB_REQUEST_INVALID');
     const ref = { questionId: jobId(row.questionId), setId: jobId(row.setId) };
     const key = JSON.stringify([ref.questionId, ref.setId]);
     if (seen.has(key)) throw new JobError('JOB_OPTION_SET_DUPLICATE', `set ${ref.questionId}/${ref.setId} is named twice`);
     seen.add(key);
-    return ref;
-  });
+    sets.push(ref);
+  }
   if (sets[0]!.questionId !== first.questionId || sets[0]!.setId !== first.setId) throw new JobError('JOB_REQUEST_INVALID');
   return sets;
 }
 
 /** The sets a record option-set result publishes, in order. */
 export function optionSetRefs(result: RecordOptionResult): readonly RecordOptionSetRef[] {
-  return result.sets ?? [{ questionId: result.questionId, setId: result.setId }];
+  if (Object.hasOwn(result, 'sets') && result.sets !== undefined) return result.sets;
+  return [{ questionId: result.questionId, setId: result.setId }];
 }
 
 export function parseRecordResult(value: unknown): RecordResult {
@@ -228,107 +232,8 @@ export function parseJobRequest(
     ? jobApiSchemaForMode(mode)
     : mode;
   assertJobApiSchema(item.schema, targetSchema);
-  const {verb} = item;
-  if (verb !== 'publish' && verb !== 'next' && verb !== 'close' && verb !== 'fetch-act' &&
-      !(targetSchema === JOB_API_V3_SCHEMA && verb === 'progress')) {
-    const name = jobText(verb);
-    throw new JobError('JOB_REQUEST_INVALID', `Unknown job verb: ${name}`);
-  }
-  if (verb === 'progress') {
-    return { schema: JOB_API_V3_SCHEMA, jobId: jobId(item.jobId), requestId: jobId(item.requestId), verb, ...parseJobProgress(item) };
-  }
-  if (targetSchema === JOB_API_V3_SCHEMA) {
-    const base = { schema: JOB_API_V3_SCHEMA, jobId: jobId(item.jobId), requestId: jobId(item.requestId) };
-    if (verb === 'next') {
-      jobObject(item, ['schema', 'jobId', 'requestId', 'verb', 'after', 'waitMs']);
-      return { ...base, verb: 'next', after: item.after === null ? null : jobId(item.after), waitMs: jobInteger(item.waitMs, jobWaitLimitMs) };
-    }
-    if (verb === 'fetch-act') {
-      jobObject(item, ['schema', 'jobId', 'requestId', 'verb', 'actId']);
-      return { ...base, verb: 'fetch-act', actId: jobId(item.actId) };
-    }
-    const mutation = { ...base, expectedGeneration: jobInteger(item.expectedGeneration), idempotencyKey: jobId(item.idempotencyKey) };
-    switch (verb) {
-      case 'publish': {
-        jobObject(item, ['schema', 'jobId', 'requestId', 'verb', 'expectedGeneration', 'idempotencyKey', 'result', 'freeze']);
-        const result = parsePublishResultV3(item.result);
-        if (result.kind === 'package') {
-          const freeze = jobObject(item.freeze, ['kind', 'holdId', 'record']);
-          if (freeze.kind !== 'producer-held') throw new JobError('JOB_FREEZE_REQUIRED');
-          const record = freeze.record === null ? null : jobObject(freeze.record, ['path', 'sha256']);
-          const parsedPublish: PublishRequestV3 = {
-            ...mutation,
-            verb: 'publish',
-            result,
-            freeze: {
-              kind: 'producer-held',
-              holdId: jobId(freeze.holdId),
-              record: record === null ? null : { path: jobPath(record.path), sha256: jobSha(record.sha256) },
-            },
-          };
-          return parsedPublish;
-        }
-        const parsedRecordPublish: PublishRequestV3 = {
-          ...mutation,
-          verb: 'publish',
-          result,
-          freeze: parseRecordFreeze(item.freeze),
-        };
-        return parsedRecordPublish;
-      }
-      case 'close':
-        jobObject(item, ['schema', 'jobId', 'requestId', 'verb', 'expectedGeneration', 'idempotencyKey', 'reason']);
-        return { ...mutation, verb: 'close', reason: jobText(item.reason, 1024) };
-    }
-  }
-  // jscpd:ignore-start -- v1/v2 JOB_API_SCHEMA branch mirrors v3 dispatch above while narrowing its own literal schema union
-  const base = { schema: JOB_API_SCHEMA, jobId: jobId(item.jobId), requestId: jobId(item.requestId) };
-  if (verb === 'next') {
-    jobObject(item, ['schema', 'jobId', 'requestId', 'verb', 'after', 'waitMs']);
-    return { ...base, verb: 'next', after: item.after === null ? null : jobId(item.after), waitMs: jobInteger(item.waitMs, jobWaitLimitMs) };
-  }
-  if (verb === 'fetch-act') {
-    jobObject(item, ['schema', 'jobId', 'requestId', 'verb', 'actId']);
-    return { ...base, verb: 'fetch-act', actId: jobId(item.actId) };
-  }
-  const mutation = { ...base, expectedGeneration: jobInteger(item.expectedGeneration), idempotencyKey: jobId(item.idempotencyKey) };
-  switch (verb) {
-    case 'publish': {
-      jobObject(item, ['schema', 'jobId', 'requestId', 'verb', 'expectedGeneration', 'idempotencyKey', 'result', 'freeze']);
-      // jscpd:ignore-end
-      const result = jobObject(item.result, ['path', 'selector']);
-      const freeze = jobObject(item.freeze, ['kind', 'holdId', 'record']);
-      if (freeze.kind !== 'producer-held') throw new JobError('JOB_FREEZE_REQUIRED');
-      const record = freeze.record === null ? null : jobObject(freeze.record, ['path', 'sha256']);
-      return {
-        ...mutation, verb: 'publish',
-        result: { path: jobPath(result.path), selector: parseJobSelector(result.selector) },
-        freeze: {
-          kind: 'producer-held', holdId: jobId(freeze.holdId),
-          record: record === null ? null : { path: jobPath(record.path), sha256: jobSha(record.sha256) },
-        },
-      };
-    }
-    case 'close':
-      jobObject(item, ['schema', 'jobId', 'requestId', 'verb', 'expectedGeneration', 'idempotencyKey', 'reason']);
-      return { ...mutation, verb: 'close', reason: jobText(item.reason, 1024) };
-  }
-}
-
-function parseJobProgress(item: Record<string, unknown>): Omit<JobProgressRequestV3, 'schema' | 'jobId' | 'requestId' | 'verb'> {
-  jobObject(item, ['schema', 'jobId', 'requestId', 'verb', 'seq', 'phase', 'text', 'step']);
-  const seq = jobInteger(item.seq), phase = item.phase;
-  if (seq < 1 || (phase !== 'ingest' && phase !== 'build' && phase !== 'measure' && phase !== 'publish' && phase !== 'other')) {
-    throw new JobError('JOB_REQUEST_INVALID');
-  }
-  let text: string | undefined;
-  if (Object.hasOwn(item, 'text')) {
-    text = item.text === '' ? '' : jobText(item.text, 120);
-    if (/[\u0085\u2028\u2029]/u.test(text)) throw new JobError('JOB_REQUEST_INVALID');
-  }
-  if (!Object.hasOwn(item, 'step')) return { seq, phase, ...(text !== undefined ? { text } : {}) };
-  const step = jobObject(item.step, ['i', 'n']);
-  const n = jobInteger(step.n, 1000), i = jobInteger(step.i, n);
-  if (i < 1) throw new JobError('JOB_REQUEST_INVALID');
-  return { seq, phase, ...(text !== undefined ? { text } : {}), step: { i, n } };
+  return parseRequestVerb(item, targetSchema, {
+    JobError, jobObject, jobId, jobInteger, jobPath, jobSha, jobText, jobWaitLimitMs,
+    parseJobSelector, parsePublishResultV3, parseRecordFreeze,
+  });
 }

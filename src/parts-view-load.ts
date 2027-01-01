@@ -1,5 +1,5 @@
 import { refuse } from './correction-handoff.ts';
-import { resolve, dirname, join, basename, relative, sep, posix } from 'node:path';
+import { resolve, dirname, join, basename, relative, sep } from 'node:path';
 import { destinationDirectory } from './destination-directory.ts';
 import { readFile, realpath, lstat, stat } from 'node:fs/promises';
 import { type PartsViewOptions, type ProducerFlag, type LocalFile, type ViewItem, type PartsViewPackage, PARTS_VERDICT_FILE, type ViewPage } from './parts-view-types.ts';
@@ -8,9 +8,15 @@ import { insideRoot, hashBytes, hashFile } from './parts-view-source.ts';
 import { meshReportFlags, checkFlags, checkReadings } from './parts-view-flags.ts';
 import { record, finite as finiteAtLeast } from './value-checks.ts';
 import { safeFile, packagePath, loadReview, type ReviewPackage } from './manifest.ts';
+import { modelPagePaths } from './manifest-previous-build.ts';
+import { attachPartMeshes, locateMeshRasters } from './parts-view-load-mesh.ts';
 import { PNG } from 'pngjs';
 import { createHash } from 'node:crypto';
 import { assertOriginalPaintingSize } from './parts-comparison.ts';
+
+function pathOption(options: PartsViewOptions, key: keyof PartsViewOptions): string | undefined {
+  return Object.hasOwn(options, key) ? options[key] : undefined;
+}
 
 /** A part name is a file stem under `parts/`: no separators, no traversal. */
 function partFileName(name: string): string {
@@ -49,85 +55,17 @@ async function producerFlags(rigDir: string | null, buildRoot: string | null, na
     const found = candidates.find((c): c is [string, string] => !!c && existsSync(c[1]));
     return found ? insideRoot(found[0], found[1], 'PARTS_FLAGS_OUTSIDE', what) : null;
   };
-  const mesh = await pick(options.meshReport, [rigDir ? [rigDir, join(rigDir, 'mesh_report.json')] : null, buildRoot ? [buildRoot, join(buildRoot, 'rig', 'mesh_report.json')] : null], 'mesh_report.json');
+  const mesh = await pick(pathOption(options, 'meshReport'), [rigDir ? [rigDir, join(rigDir, 'mesh_report.json')] : null, buildRoot ? [buildRoot, join(buildRoot, 'rig', 'mesh_report.json')] : null], 'mesh_report.json');
   if (mesh) { const bytes = await readFile(mesh); files.push(hashBytes(mesh, bytes)); meshReport = parseJson(bytes, 'mesh_report.json'); flags.push(...meshReportFlags(meshReport, names)); }
   else notes.push('mesh_report.json');
-  const check = await pick(options.check, [rigDir ? [dirname(rigDir), join(dirname(rigDir), 'check', 'check.json')] : null, buildRoot ? [buildRoot, join(buildRoot, 'check', 'check.json')] : null], 'check/check.json');
+  const check = await pick(pathOption(options, 'check'), [rigDir ? [dirname(rigDir), join(dirname(rigDir), 'check', 'check.json')] : null, buildRoot ? [buildRoot, join(buildRoot, 'check', 'check.json')] : null], 'check/check.json');
   if (check) { const bytes = await readFile(check); files.push(hashBytes(check, bytes)); const doc = parseJson(bytes, 'check.json'); flags.push(...checkFlags(doc, names)); readings.push(...checkReadings(doc, names)); }
   else notes.push('check.json');
   return { flags, readings, files, notes, meshReport };
 }
 
-/** Exact attachment identity and UV-derived geometry; never reconstruct through weights. */
 export function readPartMeshes(raw: unknown, items: ViewItem[], reports: unknown): void {
-  const skins = record(record(raw)?.skins);
-  if (!skins) refuse('PARTS_MESH_MALFORMED', 'rig.json requires skins object');
-  const byName = new Map(items.map(i => [i.name, i]));
-  for (const slots of Object.values(skins!)) for (const attachments of Object.values(record(slots) ?? {})) {
-    for (const [name, value] of Object.entries(record(attachments) ?? {})) {
-      const a = record(value);
-      if (a?.type !== 'mesh') continue;
-      const item = byName.get(name);
-      if (!item) refuse('PARTS_MESH_UNKNOWN_PART', `${name}: found mesh; required a part in parts.json`);
-      if (item!.mesh || item!.meshUnavailable) refuse('PARTS_MESH_AMBIGUOUS', `${name}: found multiple meshes; required one attachment`);
-      if (!finiteAtLeast(a.width, 1) || !Number.isInteger(a.width) || !finiteAtLeast(a.height, 1) || !Number.isInteger(a.height) || typeof a.image !== 'string') refuse('PARTS_MESH_SIZE', `${name}: found invalid raster declaration; required image and positive integer dimensions`);
-      if (Object.hasOwn(a, 'generator')) {
-        if (!record(a.generator) || Object.hasOwn(a, 'uvs')) refuse('PARTS_MESH_UV', `${name}: found invalid uvs; required nonempty coordinate pairs in [0,1]`);
-        if (Object.hasOwn(a, 'triangles')) refuse('PARTS_MESH_TRIANGLE', `${name}: found invalid triangles; required nonempty index triples`);
-        const rows = Array.isArray(reports) ? reports.filter(r => record(r)?.part === name) : [];
-        if (rows.length > 1) refuse('PARTS_MESH_REPORT_AMBIGUOUS', `${name}: found ${rows.length} report rows; required at most one`);
-        item!.meshUnavailable = 'PARTS_MESH_GENERATED';
-        continue;
-      }
-      const uv = a.uvs, triangles = a.triangles;
-      if (!Array.isArray(uv) || !uv.length || uv.length % 2) refuse('PARTS_MESH_UV', `${name}: found invalid uvs; required nonempty coordinate pairs in [0,1]`);
-      for (const v of uv as unknown[]) if (!finiteAtLeast(v, 0) || v > 1) refuse('PARTS_MESH_UV', `${name}: found ${String(v)}; required UV in [0,1]`);
-      const count = (uv as number[]).length / 2;
-      if (!Array.isArray(triangles) || !triangles.length || triangles.length % 3) refuse('PARTS_MESH_TRIANGLE', `${name}: found invalid triangles; required nonempty index triples`);
-      for (const v of triangles as unknown[]) if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v >= count) refuse('PARTS_MESH_TRIANGLE', `${name}: found ${String(v)}; required integer index in [0,${count - 1}]`);
-      const rows = Array.isArray(reports) ? reports.filter(r => record(r)?.part === name) : [];
-      if (rows.length > 1) refuse('PARTS_MESH_REPORT_AMBIGUOUS', `${name}: found ${rows.length} report rows; required at most one`);
-      const row = record(rows[0]) ?? {}, figures: Record<string, unknown> = {};
-      for (const field of ['mode', 'vertices', 'triangles', 'art_coverage', 'stray_cleared']) if (Object.hasOwn(row, field)) figures[field] = row[field];
-      item!.mesh = { vertices: (uv as number[]).map((v, i) => v * (i % 2 ? a.height as number : a.width as number)), triangles: triangles as number[], figures, width: a.width as number, height: a.height as number, image: a.image as string };
-    }
-  }
-}
-
-/** Prove the crop window in the mesh raster byte-for-byte; accept no inferred producer padding. */
-async function locateMeshRasters(rig: unknown, root: string, items: ViewItem[], images: string[], files: LocalFile[]): Promise<void> {
-  const directory = record(rig)?.images;
-  for (const item of items) {
-    const mesh = item.mesh; if (!mesh) continue;
-    let path: string;
-    try {
-      // Validate both literal components before joining: normalization must not hide traversal.
-      path = await safeFile(root, `${packagePath(directory, 'rig.images')}/${packagePath(mesh.image, 'mesh.image')}`);
-    } catch { return refuse('PARTS_MESH_IMAGE_PATH', `${item.name}: found unavailable or unsafe rig image; required a literal local raster inside the rig directory`); }
-    const bytes = await readFile(path);
-    let image: ReturnType<typeof PNG.sync.read>, part: ReturnType<typeof PNG.sync.read>;
-    try {
-      const partBytes = await readFile(images[item.index]!);
-      image = PNG.sync.read(bytes); part = PNG.sync.read(partBytes);
-      // Retain all sixteen bits where present; 8-bit downsampling would hide a differing sample.
-      if (image.depth === 16) image = PNG.sync.read(bytes, { skipRescale: true });
-      if (part.depth === 16) part = PNG.sync.read(partBytes, { skipRescale: true });
-    }
-    catch { return refuse('PARTS_MESH_IMAGE_FORMAT', `${item.name}: found undecodable PNG; required PNG raster`); }
-    if (image.width !== mesh.width || image.height !== mesh.height) refuse('PARTS_MESH_IMAGE_SIZE', `${item.name}: found ${image.width}×${image.height}; required ${mesh.width}×${mesh.height}`);
-    const ox = (mesh.width - part.width) / 2, oy = (mesh.height - part.height) / 2;
-    if (part.width !== item.w || part.height !== item.h || ox < 0 || oy < 0 || !Number.isInteger(ox) || !Number.isInteger(oy)) refuse('PARTS_MESH_IMAGE_MISMATCH', `${item.name}: found incompatible raster window ${ox},${oy}; required a centred integer window of ${item.w}×${item.h}`);
-    const raster = image.data, original = part.data;
-    const rasterScale = image.depth === 16 ? 1 : 257, partScale = part.depth === 16 ? 1 : 257;
-    for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
-      const i = (y * image.width + x) * 4;
-      const inside = x >= ox && x < ox + part.width && y >= oy && y < oy + part.height;
-      const j = ((y - oy) * part.width + x - ox) * 4;
-      if (inside ? [0, 1, 2, 3].some(c => raster[i + c]! * rasterScale !== original[j + c]! * partScale) : raster[i + 3] !== 0) refuse('PARTS_MESH_IMAGE_MISMATCH', `${item.name}: first differing rig pixel (${x},${y}) found RGBA [${[...raster.slice(i, i + 4)]}]; required ${inside ? `RGBA [${[...original.slice(j, j + 4)]}]` : 'border alpha 0'}`);
-    }
-    mesh.vertices = mesh.vertices.map((v, i) => v - (i % 2 ? oy : ox));
-    files.push({ abs: path, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') });
-  }
+  attachPartMeshes(raw, items, reports, refuse);
 }
 
 /** Resolve the existing inline declaration, or the frozen adjacent sidecar only when absent. */
@@ -216,12 +154,14 @@ async function loadPartsMode(root: string, options: PartsViewOptions): Promise<P
   }
   const {paintingInRig, files: paintingFiles} = await resolvePartsPaintingInRig(root, partsBytes);
   files.push(...paintingFiles);
-  let painting:PartsViewPackage['painting'];if(options.painting){
+  const paintingPath = pathOption(options, 'painting');
+  let painting:PartsViewPackage['painting'];if(paintingPath){
     // Both paths are physical: a user-designated alias to an inside file is valid,
     // while a link reaching outside is refused before any painting bytes are read.
     let abs:string,bytes:Buffer;try{
-      const paintingRoot = options.paintingRoot !== undefined ? await realpath(resolve(options.paintingRoot)) : root;
-      abs = await insideRoot(paintingRoot, resolve(options.painting), 'PARTS_PAINTING_OUTSIDE', 'painting');
+      const paintingBase = pathOption(options, 'paintingRoot');
+      const paintingRoot = paintingBase !== undefined ? await realpath(resolve(paintingBase)) : root;
+      abs = await insideRoot(paintingRoot, resolve(paintingPath), 'PARTS_PAINTING_OUTSIDE', 'painting');
       packagePath(relative(paintingRoot, abs).split(sep).join('/'), 'painting');
       bytes = await readFile(abs);
     }catch(error){if(error instanceof Error&&error.message.startsWith('PARTS_PAINTING_OUTSIDE:'))throw error;refuse('PARTS_PAINTING_UNAVAILABLE','painting must be a readable portable package PNG');}
@@ -232,10 +172,11 @@ async function loadPartsMode(root: string, options: PartsViewOptions): Promise<P
   const { flags, readings, files: flagFiles, notes, meshReport } = await producerFlags(root, null, seen, options);
   const protectedPaths = [join(root, 'rig.json'), join(root, 'config.json'), join(root, 'review.json'), join(root, 'report.json')];
   if (basename(root) === 'rig') protectedPaths.push(...['parts.json', 'config.json', 'review.json', 'report.json'].map(name => join(dirname(root), name)));
-  if (options.rig !== undefined) protectedPaths.push(resolve(options.rig));
-  const verdictPath = options.verdict ? verdictDestination(options.verdict) : join(root, PARTS_VERDICT_FILE);
+  const designatedRig = pathOption(options, 'rig'), verdict = pathOption(options, 'verdict');
+  if (designatedRig !== undefined) protectedPaths.push(resolve(designatedRig));
+  const verdictPath = verdict ? verdictDestination(verdict) : join(root, PARTS_VERDICT_FILE);
   await assertVerdictDestination({ files, flagFiles, protectedPaths, verdictPath });
-  const rigPath = options.rig !== undefined ? await realpath(resolve(options.rig)) : existsSync(join(root, 'rig.json')) ? await insideRoot(root, join(root, 'rig.json'), 'PARTS_MESH_OUTSIDE', 'rig.json') : null;
+  const rigPath = designatedRig !== undefined ? await realpath(resolve(designatedRig)) : existsSync(join(root, 'rig.json')) ? await insideRoot(root, join(root, 'rig.json'), 'PARTS_MESH_OUTSIDE', 'rig.json') : null;
   if (rigPath) {
     const report = notes.includes('mesh_report.json') ? undefined : flagFiles[0];
     const rigBytes = await readFile(rigPath);
@@ -243,7 +184,7 @@ async function loadPartsMode(root: string, options: PartsViewOptions): Promise<P
     try { rig = JSON.parse(rigBytes.toString('utf8')); }
     catch (e) { return refuse('PARTS_MESH_MALFORMED', `rig.json: ${e instanceof Error ? e.message : String(e)}`); }
     readPartMeshes(rig, items, report ? meshReport : null);
-    await locateMeshRasters(rig, dirname(rigPath), items, imagePaths, files);
+    await locateMeshRasters(rig, dirname(rigPath), items, imagePaths, files, refuse);
     // Bind exactly the bytes parsed above, even if the path is replaced during raster checks.
     files.push({ abs: rigPath, bytes: rigBytes.length, sha256: createHash('sha256').update(rigBytes).digest('hex') });
     if (report) files.push(report);
@@ -252,7 +193,7 @@ async function loadPartsMode(root: string, options: PartsViewOptions): Promise<P
 }
 
 async function loadAtlasMode(input: string, options: PartsViewOptions): Promise<PartsViewPackage> {
-  if(options.painting)refuse('PARTS_PAINTING_UNAVAILABLE','atlas regions have no rig placement; use a pre-rig parts package');
+  if(pathOption(options, 'painting'))refuse('PARTS_PAINTING_UNAVAILABLE','atlas regions have no rig placement; use a pre-rig parts package');
   const p = await loadReview(input);
   if (!p.manifest.model) return refuse('PARTS_VIEW_NO_ATLAS', `${input} holds neither parts.json nor a compiled model with pages`);
   return loadPartsAtlas(p, options);
@@ -269,10 +210,11 @@ export async function loadPartsAtlas(p: ReviewPackage, options: PartsViewOptions
   if (!Array.isArray(pagesRaw)) return refuse('PARTS_VIEW_NO_ATLAS', `${modelPath} declares no pages`);
   const pages: ViewPage[] = [], pagePaths: string[] = [], items: ViewItem[] = [], files: LocalFile[] = [hashBytes(modelAbs, modelBytes)];
   const names = new Set<string>();
-  for (const raw of pagesRaw) {
+  const paths = modelPagePaths(modelPath, model!);
+  for (const [pageIndex, raw] of pagesRaw.entries()) {
     const page = record(raw);
     if (!page || typeof page.name !== 'string' || !finiteAtLeast(page.width, 1) || !finiteAtLeast(page.height, 1) || !Array.isArray(page.regions)) continue;
-    const abs = await safeFile(p.root, posix.join(posix.dirname(modelPath), page.name));
+    const abs = await safeFile(p.root, paths[pageIndex]!);
     const index = pages.length;
     pages.push({ name: page.name, width: page.width, height: page.height, index });
     pagePaths.push(abs);
@@ -280,7 +222,7 @@ export async function loadPartsAtlas(p: ReviewPackage, options: PartsViewOptions
     for (const value of page.regions) {
       const r = record(value);
       if (!r || typeof r.name !== 'string' || !finiteAtLeast(r.x, 0) || !finiteAtLeast(r.y, 0) || !finiteAtLeast(r.width, 1) || !finiteAtLeast(r.height, 1)) continue;
-      items.push({ name: r.name, index: items.length, x: r.x, y: r.y, w: r.width, h: r.height, page: page.name, degrees: typeof r.degrees === 'number' ? r.degrees : 0 });
+      items.push({ name: r.name, index: items.length, x: r.x, y: r.y, w: r.width, h: r.height, page: page.name, degrees: typeof r.degrees === 'number' && Number.isFinite(r.degrees) ? r.degrees : 0 });
       names.add(r.name);
     }
   }
@@ -291,7 +233,8 @@ export async function loadPartsAtlas(p: ReviewPackage, options: PartsViewOptions
   protectedPaths.push(...['rig.json', 'config.json', 'report.json', 'review.json'].map(name => join(p.root, name)));
   if (p.handoff) protectedPaths.push(...p.handoff.record.files.map(file => resolve(p.root, file.path)));
   if (buildRoot) protectedPaths.push(...['parts.json', 'config.json', 'rig/rig.json', 'rig/parts.json'].map(name => join(buildRoot, name)));
-  return { mode: 'atlas', root: p.root, title: p.manifest.title, rigSize: null, items, pages, flags, readings, files, flagFiles, flagNotes: notes, protectedPaths, verdictPath: options.verdict ? verdictDestination(options.verdict) : join(dirname(modelAbs), PARTS_VERDICT_FILE), imagePaths: [], pagePaths };
+  const verdict = pathOption(options, 'verdict');
+  return { mode: 'atlas', root: p.root, title: p.manifest.title, rigSize: null, items, pages, flags, readings, files, flagFiles, flagNotes: notes, protectedPaths, verdictPath: verdict ? verdictDestination(verdict) : join(dirname(modelAbs), PARTS_VERDICT_FILE), imagePaths: [], pagePaths };
 }
 
 /**
@@ -302,7 +245,11 @@ export async function loadPartsView(input: string, options: PartsViewOptions = {
   const abs = await realpath(resolve(input)).catch(() => refuse('PARTS_VIEW_INPUT_MISSING', `${input} does not exist`));
   if ((await stat(abs)).isDirectory()) {
     if (existsSync(join(abs, 'parts.json'))) return checkedVerdict(await loadPartsMode(abs, options));
-    if (existsSync(join(abs, 'rig', 'parts.json')) && !existsSync(join(abs, 'review.json'))) return checkedVerdict(await loadPartsMode(join(abs, 'rig'), options));
+    if (existsSync(join(abs, 'rig', 'parts.json')) && !existsSync(join(abs, 'review.json'))) {
+      const rig = join(abs, 'rig');
+      await insideRoot(abs, rig, 'PARTS_FILE_OUTSIDE', 'rig');
+      return checkedVerdict(await loadPartsMode(rig, options));
+    }
   }
   return checkedVerdict(await loadAtlasMode(input, options));
 }
