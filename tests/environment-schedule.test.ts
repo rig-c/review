@@ -270,8 +270,9 @@ test('#112: a producer before 1.48.0 is refused by name for check --environment 
   const e=windSchedule(snap({base:40}),1,10/3);
   const line='MODELING_PRODUCER_TOO_OLD 1.47.0 1.48.0: rig-parts check --environment needs @rig-c/parts 1.48.0 or later — bun add -d @rig-c/parts@latest';
   expect(await (await post(base,'/api/environment-check',{build:'inspected',schedule:e.schedule})).json()).toEqual({status:'refused',error:line});
-  const status=await (await fetch(base+'/api/rebuild')).json() as {inputs:{configHash:string}};
-  const patch={schema:'rig-review-config-patch/1',config_sha256:status.inputs.configHash,producer:{name:'@rig-c/parts',version:'1.47.0'},op:{cmd:'rig',args:[]},ops:[{op:'replace',path:'/constraints/0/strength',value:90,name:'c0'}]};
+  // GET /api/rebuild starts a separate inspected check that can race the empty-log assertion.
+  const configHash=sha(await readFile(join(pkg,'rig/config.json')));
+  const patch={schema:'rig-review-config-patch/1',config_sha256:configHash,producer:{name:'@rig-c/parts',version:'1.47.0'},op:{cmd:'rig',args:[]},ops:[{op:'replace',path:'/constraints/0/strength',value:90,name:'c0'}]};
   const refused=await (await post(base,'/api/rebuild',{patch,environment:e.schedule})).json() as {status:string;error:string};
   expect(refused).toMatchObject({status:'refused',error:line});
   expect(await readFile(log,'utf8')).toBe('');

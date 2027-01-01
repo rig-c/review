@@ -1,7 +1,8 @@
 import { applyAnimationOp, type AppliedAnimationOpsResult } from './animation-ops-apply.ts';
 import { cleanMotionNumber, isMotionArray, isMotionNumber, type EasingTuple } from './animation-ops-curves.ts';
 import { resolveEditableTrack } from './animation-ops-gate.ts';
-import { groupSelectionsByTrack, orderedDeleteKeys, orderedMoveKeys } from './animation-ops-selection.ts';
+import { groupSelectionsByTrack, orderedMoveKeys } from './animation-ops-selection.ts';
+import { matchingSelectionMove, planSelectionDeletion, selectionMoveTargets } from './animation-ops-selection-plan.ts';
 import type { AnimationSourceOp } from './animation-ops-parse.ts';
 
 export { applyAnimationOp, type AppliedAnimationOpsResult } from './animation-ops-apply.ts';
@@ -173,6 +174,7 @@ export class AnimationOpBuilder {
       last.undoGroupId === this.activeUndoGroupId &&
       last.op.op === 'insert_key' &&
       op.op === 'set_key_value' &&
+      Number.isInteger(op.key) &&
       last.op.animation === op.animation &&
       last.op.track === op.track
     ) {
@@ -323,62 +325,11 @@ export class AnimationOpBuilder {
     const changedSpans: { start: number; end: number }[] = [];
     try {
       const sortedTracks = [...byTrack.keys()].sort((a, b) => a - b);
-      const targetTimes = new Map<string, number>();
-      for (const track of sortedTracks) {
-        const { classification, keys } = resolveEditableTrack(this.currentText, animation, track);
-        for (const key of byTrack.get(track)!) {
-          const k = keys[key];
-          if (!k) {
-            throw new Error(
-              `ANIMATION_KEY_OUT_OF_RANGE: animation "${animation}" track ${track} ("${classification.target}.${classification.property}") key index ${key} out of [0, ${keys.length - 1}]`,
-            );
-          }
-          targetTimes.set(`${track}:${key}`, cleanMotionNumber(k.t + deltaTime));
-        }
-      }
-
-      // Coalesce with a trailing batch of set_key_time ops on the exact same selection and undo context
-      const last = this.history.at(-1);
-      let suffixStart = this.history.length;
-      let existingGroupId: number | undefined;
-      const canTryCoalesce =
-        last !== undefined &&
-        last.undoGroupId !== undefined &&
-        (this.activeUndoGroupId !== undefined
-          ? last.undoGroupId === this.activeUndoGroupId
-          : !last.explicitGroup);
-      if (canTryCoalesce) {
-        const candidateGroupId = last.undoGroupId!;
-        const matchedTargets = new Set<string>();
-        let candidateStart = this.history.length;
-        let validBatch = true;
-        while (
-          candidateStart > 0 &&
-          this.history[candidateStart - 1]!.undoGroupId === candidateGroupId
-        ) {
-          const prev = this.history[candidateStart - 1]!.op;
-          const targetKey = `${prev.track}:${'key' in prev ? prev.key : -1}`;
-          if (
-            prev.op === 'set_key_time' &&
-            prev.animation === animation &&
-            targetTimes.has(targetKey) &&
-            !matchedTargets.has(targetKey)
-          ) {
-            matchedTargets.add(targetKey);
-            candidateStart--;
-          } else {
-            validBatch = false;
-            break;
-          }
-        }
-        if (validBatch && matchedTargets.size === targetTimes.size) {
-          suffixStart = candidateStart;
-          existingGroupId = candidateGroupId;
-        }
-      }
-      if (suffixStart < this.history.length) {
-        this.currentText = this.history[suffixStart]!.textBefore;
-        this.history.length = suffixStart;
+      const targetTimes = selectionMoveTargets(this.currentText, animation, sortedTracks, byTrack, deltaTime);
+      const previousMove = matchingSelectionMove(this.history, animation, targetTimes, this.activeUndoGroupId);
+      if (previousMove) {
+        this.currentText = this.history[previousMove.start]!.textBefore;
+        this.history.length = previousMove.start;
       }
       if (this.history.length + totalSelected > MAX_ANIMATION_OPS) {
         throw new Error(
@@ -386,7 +337,7 @@ export class AnimationOpBuilder {
         );
       }
 
-      const groupId = this.activeUndoGroupId ?? existingGroupId ?? this.beginUndoGroup();
+      const groupId = this.activeUndoGroupId ?? previousMove?.groupId ?? this.beginUndoGroup();
       this.withInternalUndoGroup(groupId, () => {
         for (const track of sortedTracks) {
           const { keys } = resolveEditableTrack(this.currentText, animation, track);
@@ -425,16 +376,7 @@ export class AnimationOpBuilder {
     if (selections.length === 0) {
       return { text: this.currentText, changedSpans: [] };
     }
-    const byTrack = groupSelectionsByTrack(selections);
-    const sortedTracks = [...byTrack.keys()].sort((a, b) => a - b);
-    let totalSelected = 0;
-    for (const track of sortedTracks) {
-      const { classification, keys } = resolveEditableTrack(this.currentText, animation, track);
-      const trackLabel = `animation "${animation}" track ${track} ("${classification.target}.${classification.property}")`;
-      const keyIndices = orderedDeleteKeys(byTrack.get(track)!, keys.length, trackLabel);
-      byTrack.set(track, keyIndices);
-      totalSelected += keyIndices.length;
-    }
+    const { keysByTrack, totalSelected } = planSelectionDeletion(this.currentText, animation, groupSelectionsByTrack(selections));
     if (this.history.length + totalSelected > MAX_ANIMATION_OPS) {
       throw new Error(
         `ANIMATION_OPS_TOO_MANY: animation "${animation}" selection delete of ${totalSelected} keys with ${this.history.length} pending op(s) exceeds MAX_ANIMATION_OPS (${MAX_ANIMATION_OPS})`,
@@ -447,8 +389,7 @@ export class AnimationOpBuilder {
     try {
       const groupId = this.activeUndoGroupId ?? this.beginUndoGroup();
       this.withInternalUndoGroup(groupId, () => {
-        for (const track of sortedTracks) {
-          const keyIndices = byTrack.get(track)!;
+        for (const [track, keyIndices] of keysByTrack) {
           for (const key of keyIndices) {
             const res = this.apply({
               op: 'delete_key',

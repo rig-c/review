@@ -3,10 +3,9 @@ import type {CompareResponse,CompareSide} from '../src/compare.ts';
 import type {CompareSession} from '../src/compare-session.ts';
 import {bindPairTransport,type PairSide} from './pair-transport.ts';
 import {bindPairReview} from './pair-review.ts';
-import {compareSeekStep,type CompareTrace} from '../src/compare-playhead.ts';
+import type {CompareTrace} from '../src/compare-playhead.ts';
 import {bindStageComments,pairCommentRows,stageCommentElements} from './stage-comments.ts';
-import {sharedTurnDials} from '../src/turn-pad.ts';
-import {bindTurnPad} from './turn-pad.ts';
+import {bindPairScreenPlayback} from './pair-screen-playback.ts';
 import {PartExplorer,loadPartModel} from './part-selection.ts';
 import {bindPairScreenJobs} from './pair-screen-jobs.ts';
 import {PartThumbnails,pageRegionTable} from './part-thumbnails.ts';
@@ -35,8 +34,8 @@ export function bindPairScreen(live:PairContext){
  const {assetUrl,stageLoadInputs,createInspectionPlayer,pairThumbnails,readSetupChest,boneSetup,
   populateChestBones,updateChestMapping,renderChest,refreshPhysics,refreshAnimationInspection}=live;
  const {applyEnvironment,setAdjust,environmentApplied,
-  renderEnvironment,stepEnvironment,restoreEnvironment,environmentInputs,syncEnvironmentInputs,
-  canRepeatIdle,renderIdle,playPreview,clipMoved,mayRender}=live;
+  renderEnvironment,restoreEnvironment,environmentInputs,syncEnvironmentInputs,
+  canRepeatIdle,renderIdle,playPreview,mayRender}=live;
  const {applyControlLayers,dispatchSharedControl,bindScreenControl,pairToolBusy,commentPreviewRefusal,
   commentCaptureRefusal,openReview,persistenceOptions,sendComments,download,updateStripControls,
   setScreenTitle,bind,bindAnimationInspection,markScreenReady}=live;
@@ -235,41 +234,9 @@ function presentOrderedPose():void {
  live.animationPanel?.capture(live.player??null,live.parts?.frame(toolSide()));
 }
 let pairStepped=false;
-function stepOrderedRig(side:PairSide,rig:RigPlayer,mode:'present'|'settle'|'seek',to:number):void {
- const active=pairMode()!=='compare'&&side===live.editSide;
- if(!active){rig.adjust=pairTurnAdjust[side]??null;rig.environment(null);rig.seek(to);return;}
- const steps=Math.floor(to/compareSeekStep);
- let end=0;
- for(let i=0;i<steps;i++)end+=compareSeekStep;
- const remainder=to-end;
- if(remainder>0)end+=remainder;
- if((mode==='settle'||mode==='present'&&(environmentApplied()||live.joltQueue.length>0||pairStepped))&&end>=rig.time-1e-9){
-  if(mode==='present')pairStepped=true;
-  rig.resume();
-  const advance=(step:number)=>{stepEnvironment(step);rig.advance(step);};
-  try{
-   for(let i=0;i<=steps&&rig.time+compareSeekStep<end;i++)advance(compareSeekStep);
-   for(let i=0;i<=steps&&rig.time>0&&rig.time<end/2;i++)advance(Math.min(compareSeekStep,end/2));
-   if(end>rig.time)advance(end-rig.time);
-  }finally{rig.pause();}
- }else{pairStepped=false;applyEnvironment();rig.seek(to);}
-}
-function configurePairTurn():void {
- const a=live.pairData!.a.feedbackCatalog.turnDials??[],b=live.pairData!.b.feedbackCatalog.turnDials??[],dials=sharedTurnDials(a,b);
- if(!dials.length)return;
- const host=panelMake('div',{id:'turn-pad-host'});el('stage-layout').before(host);
- live.turnPad=bindTurnPad({active:isActive,host,stages:[el('a-viewport'),el('b-viewport')],dials,blocked:()=>!live.pairTransport?.ready||live.pairTransport.seeking||!!live.persistence?.restoring(),
-  draw:state=>{
-   try{for(const [side,source] of [['a',a],['b',b]] as const){
-    const rig=pairPlayers[side];if(!rig)continue;
-    pairTurnAdjust[side]=state.adjust(source.filter(dial=>dials.some(shared=>shared.axis===dial.axis)));
-    rig.adjust=side===live.editSide?composeStageAdjust(live.idleAdjust,live.dialAdjust,pairTurnAdjust[side]??null,live.animAdjust):pairTurnAdjust[side]??null;
-    if(side===live.editSide)live.turnAdjust=pairTurnAdjust[side]??null;
-    rig.draw();live.parts?.present(side);
-   }redrawOverlay(true);}catch(error){live.pairTransport?.fail(error);throw error;}
-  },save:()=>live.persistence?.save(),error:value=>message(value,true)});
- host.append(panelMake('p',{className:'hint'},'Both panes share the same values over the intersection of their declared ranges. Axes absent on either side are not offered.'));
-}
+const {stepOrderedRig,seekMode:orderedSeekMode,configurePairTurn}=bindPairScreenPlayback(live,pairMode,pairTurnAdjust,{
+ get:()=>pairStepped,set:value=>{pairStepped=value;},
+});
 function pairBookmark():InspectionBookmark {
  const source=live.pairData!,turn=live.turnPad?.snapshot();
  return {schema:'rig-review-inspection/1',binding:pairBinding(),animation:source.animation,time:live.pairTransport?.time??null,
@@ -420,7 +387,7 @@ async function connectPairPersistence():Promise<boolean> {
 async function startOrderedPair():Promise<void> {
  const [source,initial,writes]=await Promise.all([api<CompareResponse>('/api/compare'),api<CompareSession>('/api/compare/session'),api<{capabilityRequired:boolean;control?:boolean}>('/api/access')]);
  await waitForActive();
- if(source.id!==initial.id||source.sourceHash!==initial.sourceHash||JSON.stringify(source.binding)!==JSON.stringify(initial.binding))
+ if(source.id!==initial.id||source.revision!==initial.revision||source.sourceHash!==initial.sourceHash||JSON.stringify(source.binding)!==JSON.stringify(initial.binding))
   throw new Error('Comparison and submission session refer to different source identities. Reopen the review.');
  live.pairData=source;live.setData(pairSideData(source.a));live.animation=source.animation;
  live.readOnly=readOnlyReason(live.access,writes.capabilityRequired);live.actReadOnly=live.readOnly;
@@ -454,11 +421,7 @@ async function startOrderedPair():Promise<void> {
    return {get time(){return rig.time;},pause:()=>rig.pause(),seek:to=>stepOrderedRig(side,rig,mode,to),
     draw:()=>{rig.draw();live.parts?.present(side);}};
   },
-  seekMode:(to,continuing)=>{
-   if(pairMode()==='compare'){pairStepped=false;return 'seek';}
-   if(!continuing&&pairStepped&&live.player&&to>=live.player.time-1e-9&&to-live.player.time<=.25){pairStepped=false;return 'settle';}
-   pairStepped=false;clipMoved(continuing?{kind:'replay'}:{kind:'seek',to});return 'seek';
-  },
+  seekMode:orderedSeekMode,
   repeat:canRepeatIdle,presented:presentOrderedPose,redraw:redrawOverlay,labels:pairPaneLabels,
   clear:()=>{for(const overlay of Object.values(pairOverlays))overlay.clear();},
  });

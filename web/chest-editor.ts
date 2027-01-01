@@ -4,12 +4,12 @@
  * draft, export and binding are the detail block's. Review builds no mesh itself: Apply · Rebuild hands the rows to the
  * host, which sends them to the installed producer (#99); this module never reaches a process or the server.
  */
-import {chestRegionsBinding,CHEST_CIRCLE_LIMITS,type ChestCircle,type CropWorldMapping} from '../src/chest-regions.ts';
-import {BUST_DEFAULTS,deriveBust,parseBustSpec,type BustDerivation,type BustLandmarks,type RigPoint} from '../src/chest-landmarks.ts';
+import {chestRegionsBinding,CHEST_CIRCLE_LIMITS,ChestRegionError,type ChestCircle,type CropWorldMapping} from '../src/chest-regions.ts';
+import type {BustLandmarks,RigPoint} from '../src/chest-landmarks.ts';
 import type {JobChestLandmarkValue,JobPublishedChestLandmark} from '../src/job-contract.ts';
-import {canonicalJson} from '../src/canonical-json.ts';
+import {bindJobChestDraft} from './chest-editor-job-draft.ts';
 import {
- LANDMARK_SLIDERS,landmarkReadout,nextLandmark,readLandmarkPoints,readLandmarks,type LandmarkRead,
+ landmarkReadout,nextLandmark,readLandmarks,type LandmarkRead,
 } from './chest-editor-landmarks.ts';
 export {LANDMARK_SLIDERS,landmarkReadout,nextLandmark,readLandmarks,type LandmarkRead} from './chest-editor-landmarks.ts';
 import {chestInputIds,chestRegionRows,chestRowId,type ChestEvaluation,type ChestFieldReader,type ChestFieldValue} from './chest-regions-tool.ts';
@@ -18,7 +18,7 @@ import {projectCircle,type OverlayCircle,type OverlayMarker,type OverlayPoint,ty
 import {textEntryFocused,type panelNode} from './view-controls.ts';
 import {chestPartFields,chestSeed,chestStatusForPart,designatedRegions,pickBustPart,pickPart,type RebuildStatusView} from './rebuild-client.ts';
 import {onLanguageChange,setSourceAttribute,setSourceText,t} from './i18n.ts';
-import {LANDMARKS, type LandmarkKey, landmarkInputId, landmarkNumbers, landmarkBones, bustLandmarkFields} from './rebuild-client-landmarks.ts';
+import {LANDMARKS, type LandmarkKey, landmarkInputId, bustLandmarkFields} from './rebuild-client-landmarks.ts';
 export {LANDMARKS, type LandmarkKey, landmarkInputId, bustLandmarkFields};
 
 import {
@@ -166,99 +166,10 @@ const CHEST_EDIT_TITLE='Place the two chest regions on the rig: drag a centre, t
 const CHEST_MARKERS_TITLE='Draw the chest regions on the rig and edit them there; the same toggle as Chest regions in the view bar';
 const BUST_APPLY_TITLE='Run the installed producer (rig-parts remesh) on these regions or landmarks into a scratch build and load it here; the package is unchanged';
 
-const landmarkFieldIds=[...LANDMARKS.flatMap(({key})=>[landmarkInputId(key,'x'),landmarkInputId(key,'y')]),
- ...[...landmarkNumbers,...landmarkBones].map(key=>`lm-${key}`)];
-
-type JobLandmarkRead={spec:BustLandmarks;derived:BustDerivation|null}|{missing:LandmarkKey[]}|{error:string};
-function readJobLandmarks(fields:Record<string,string>,seed:JobChestLandmarkValue):JobLandmarkRead {
- const value=(id:string)=>(fields[id]??'').trim();
- const result=readLandmarkPoints(value,true);if('error' in result)return result;
- const {points,missing}=result;
- if(missing.length)return {missing};
- const {width,height}=seed.source.frame;
- if(Object.values(points).some(([x,y])=>x<0||x>width||y<0||y>height))return {error:'JOB_ACT_INVALID'};
- const candidate:Record<string,unknown>={...points,...(seed.bust.spacing===undefined?{}:{spacing:seed.bust.spacing})};
- for(const key of landmarkNumbers){
-  const n=Number(value(`lm-${key}`));
-  if(!Number.isFinite(n)||(key==='alpha'&&n<=0))return {error:'JOB_ACT_INVALID'};
-  if(n!==BUST_DEFAULTS[key]||seed.bust[key]!==undefined)candidate[key]=n;
- }
- for(const key of landmarkBones){
-  const bone=value(`lm-${key}`);if(bone)candidate[key]=bone;
-  if(bone.length>128)return {error:'JOB_ACT_INVALID'};
- }
- const spec=parseBustSpec(candidate,'bust',true);
- return {spec,derived:spec.cleavage?deriveBust({...spec,cleavage:spec.cleavage}):null};
-}
-
-type JobChestFields=Record<string,string>;
 const jobChestKey=(seed:JobChestLandmarkValue)=>JSON.stringify([seed.skin,seed.slot,seed.attachment,seed.source.hash]);
 function jobChestEdit(seed:JobPublishedChestLandmark,bust:BustLandmarks):JobChestLandmarkValue {
  const {slot,skin,attachment,basis,source:{hash,frame}}=seed;
  return {slot,skin,attachment,basis,source:{hash,frame},bust};
-}
-
-/** Keep all edited attachments in the source-scoped inspection draft's UI state. */
-function bindJobChestDraft(field:(id:string)=>HTMLInputElement|null,job:JobChestHost){
- const snapshot=()=>Object.fromEntries(landmarkFieldIds.map(id=>[id,field(id)?.value??'']));
- const restore=(values:JobChestFields)=>{
-  for(const key of landmarkNumbers){
-   const node=field(`lm-${key}`),seed=target?.bust[key];
-   if(!node)continue;
-   const {min,max,step}=LANDMARK_SLIDERS[key];
-   node.min=String(Math.min(min,seed??min));node.max=String(Math.max(max,seed??max));
-   node.step=seed===undefined||Math.abs((seed-Number(node.min))/step-Math.round((seed-Number(node.min))/step))<1e-9?String(step):'any';
-  }
-  for(const id of landmarkFieldIds){const node=field(id);if(node)node.value=values[id]??node.defaultValue;}
- };
- let target:JobPublishedChestLandmark|undefined,drafts=new Map<string,JobChestFields>();
- const reset=()=>{
-  if(!target)return;
-  drafts.delete(jobChestKey(target));
-  restore(bustLandmarkFields(target.bust));
- };
- const bindTarget=(force=false)=>{
-  const selection=job.selection();
-  const next=selection?job.seeds().find(seed=>seed?.slot===selection.slot&&seed.skin===selection.skin&&seed.attachment===selection.attachment):undefined;
-  if(!force&&target===next)return false;
-  target=next;
-  restore(next?drafts.get(jobChestKey(next))??bustLandmarkFields(next.bust):{});
-  return true;
- };
- const restoreDraft=(text:string|null|undefined)=>{
-  drafts.clear();
-  try{
-   const stored:unknown=JSON.parse(text??'[]');
-   if(Array.isArray(stored))job.seeds().forEach(seed=>{
-    const key=jobChestKey(seed);
-    const entry=stored.find(row=>Array.isArray(row)&&row[0]===key)?.[1];
-    if(entry&&landmarkFieldIds.every(id=>typeof entry[id]==='string'))drafts.set(key,entry);
-   });
-  }catch{/* An unreadable local form never supplies a submitted edit. */}
-  bindTarget(true);
- };
- const changed=()=>{
-  if(!target)return;
-  drafts.set(jobChestKey(target),snapshot());
- };
- const read=()=>target?readJobLandmarks(snapshot(),target):null;
- const pendingFor=(seed:JobPublishedChestLandmark)=>{
-  const key=jobChestKey(seed),values=drafts.get(key);if(!values)return null;
-  const result=readJobLandmarks(values,seed);
-  if(!('spec' in result)||result.derived?.refusal||canonicalJson(result.spec)===canonicalJson(seed.bust))return null;
-  return {key,values,edit:jobChestEdit(seed,result.spec)};
- };
- // The live readout needs only the selected attachment. Submission still snapshots every pending edit.
- const pendingTarget=()=>target?pendingFor(target)?.edit:undefined;
- const edits=():JobChestDraftSubmission=>{
-  const pending=job.seeds().flatMap(seed=>pendingFor(seed)??[]);
-  return {edits:pending.map(row=>row.edit),clear:accepted=>{
-   const acknowledged=new Set(accepted.map(jobChestKey));
-   for(const {key,values} of pending)if(acknowledged.has(key)&&drafts.get(key)===values)drafts.delete(key);
-   bindTarget(true);
-  }};
- };
- return {bindTarget,restoreDraft,reset,changed,read,edits,pendingTarget,target:()=>target,text:()=>drafts.size?JSON.stringify([...drafts]):null};
 }
 
 export function bindChestEditor(host:ChestEditorHost):ChestEditor {
@@ -270,7 +181,15 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
  const log=node<HTMLElement>('chest-editor-log'),apply=node<HTMLButtonElement>('bust-apply'),reset=node<HTMLButtonElement>('bust-reset');
  // #345: optional, so a page without the detail block still binds.
  const markers=root.getElementById('chest-markers') as HTMLButtonElement|null,unavailableLine=root.getElementById('chest-unavailable');
- const job=typeof host.job==='object'?host.job:null,jobDraft=job?bindJobChestDraft(field,job):null;
+ const job=typeof host.job==='object'?host.job:null;
+ const jobDraft=job?bindJobChestDraft<JobChestLandmarkValue,JobPublishedChestLandmark>(field,{
+  seeds:()=>job.seeds(),
+  selected:()=>{
+   const selection=job.selection();
+   return selection?job.seeds().find(seed=>seed?.slot===selection.slot&&seed.skin===selection.skin&&seed.attachment===selection.attachment):undefined;
+  },
+  keyFor:jobChestKey,createEdit:jobChestEdit,
+ }):null;
  const circlesButton=node<HTMLButtonElement>('bust-mode-circles'),downloadButton=node<HTMLButtonElement>('bust-download');
  if(job){
   circlesButton.disabled=true;
@@ -304,13 +223,18 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
  let active=false,space=false,drag:(BustDrag&{pointer:number;other:ChestCircle|null})|null=null;
  const flash=new Set<BustSide>();
  const write=(row:number,circle:Partial<BustShape>)=>{
+  if(!Object.values(circle).every(Number.isFinite)){
+   host.message(new ChestRegionError('CHEST_REGION_VALUE_INVALID','non-finite number').message,true);
+   return false;
+  }
   for(const [id,value] of Object.entries(circleFields(row,circle))){const f=field(id);if(f)f.value=value;}
   const nameField=field(chestRowId(row,'name'));if(nameField&&!nameField.value.trim())nameField.value=row===0?'bust_r':'bust_l';
   const boneField=field(chestRowId(row,'bone'));if(boneField&&!boneField.value.trim())boneField.value=(field(row===0?'lm-bone_r':'lm-bone_l')?.value??'').trim()||(row===0?'boob_r':'boob_l');
   const spacingField=field(chestRowId(row,'spacing'));if(spacingField&&!spacingField.value.trim())spacingField.value='14';
+  return true;
  };
  /** Writes a changed side directly as Family does (without clamping overlapping outer bands across sides). */
- const commit=(side:BustSide,next:BustShape)=>{write(sideRow(side),next);};
+ const commit=(side:BustSide,next:BustShape)=>write(sideRow(side),next);
  const projected=():ProjectedBust[]=>{
   const project=host.project(),mapping=host.mapping();if(!project||!mapping.available)return [];
   return bustSides.flatMap(({side,row})=>{const c=rowShape(read,row);if(!c)return [];const at=projectCircle(project,{center:mapping.toWorld(c.cx,c.cy),r:c.r,...(c.ry===undefined?{}:{ry:c.ry}),band:c.band});return at?[{side,...at}]:[];});
@@ -380,12 +304,12 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
   const side=match[1] as BustSide,key=({x:'cx',y:'cy',r:'r',band:'band'} as const)[match[2] as typeof bustFields[number]];
   // #315: r on an ellipse row follows the handles' rule (ay and the clip offset scale with it).
   const shape=key==='r'?rowShape(read,sideRow(side)):null;
-  write(sideRow(side),shape?resizeBust(shape,value):{[key]:value});host.changed();
+  if(write(sideRow(side),shape?resizeBust(shape,value):{[key]:value}))host.changed();
  },options);
  bar.addEventListener('change',event=>{
   const target=event.target as HTMLInputElement,match=/^bust-([rl])-/.exec(target.id);if(!match)return;
   const side=match[1] as BustSide,mine=rowShape(read,sideRow(side));
-  if(mine){const r=limit(Math.round(mine.r),CHEST_CIRCLE_LIMITS.r);commit(side,{...(r===mine.r?mine:resizeBust(mine,r)),band:limit(Math.round(mine.band),CHEST_CIRCLE_LIMITS.band)});}
+  if(mine){const r=limit(Math.round(mine.r),CHEST_CIRCLE_LIMITS.r);if(!commit(side,{...(r===mine.r?mine:resizeBust(mine,r)),band:limit(Math.round(mine.band),CHEST_CIRCLE_LIMITS.band)}))return;}
   sync();host.changed();
  },options);
  for(const button of bar.querySelectorAll<HTMLButtonElement>('[data-bust-mode]'))button.addEventListener('click',()=>{
@@ -439,7 +363,7 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
  const move=(event:PointerEvent)=>{
   if(landmarkDrag&&event.pointerId===landmarkDrag.pointer){event.stopPropagation();const at=cropAt(local(event));if(at){writePoint(landmarkDrag.key,at);landmarkChanged();}return;}
   if(active&&!space&&mode()==='landmarks'){if(hitLandmark(landmarkMarkers(),local(event)))host.pane.dataset.chestHover='move';else delete host.pane.dataset.chestHover;return;}
-  if(drag&&event.pointerId===drag.pointer){event.stopPropagation();commit(drag.side,dragBust(drag,local(event),scale()));sync();host.changed();return;}
+  if(drag&&event.pointerId===drag.pointer){event.stopPropagation();if(commit(drag.side,dragBust(drag,local(event),scale()))){sync();host.changed();}return;}
   if(active&&!space&&!drag){const hit=hitBustHandle(projected(),local(event));if(hit)host.pane.dataset.chestHover=hit.mode;else delete host.pane.dataset.chestHover;}
  };
  const end=(event:PointerEvent)=>{
