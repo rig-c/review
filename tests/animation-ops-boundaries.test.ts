@@ -65,3 +65,42 @@ test('selection replay deduplicates pairs and retains the exact gesture on refus
   expect(builder.ops).toEqual([]);
   expect(builder.text).toBe(text);
 });
+
+test('an automatic selection group does not join a pending explicit group with the same candidate id', () => {
+  const builder = new AnimationOpBuilder(source());
+  builder.withUndoGroup(1, () => builder.apply(set(7)));
+  const beforeSelection = builder.text;
+
+  builder.moveSelection('turn', [middle], 0.125);
+  expect(builder.undo()).toBe(true);
+  expect(builder.text).toBe(beforeSelection);
+  expect(builder.ops).toEqual([set(7)]);
+  expect(builder.undo()).toBe(true);
+  expect(builder.text).toBe(builder.baseText);
+});
+
+test('selection batches refuse a hole even when its index is inherited', () => {
+  const builder = new AnimationOpBuilder(source());
+  builder.apply(set(7));
+  const selection = [{ track: 0, key: 0 }];
+  selection.length = 2;
+  const prototype = Object.setPrototypeOf({ 1: { track: 0, key: 2 } }, Array.prototype);
+  for (const arrayPrototype of [prototype, Array.prototype]) {
+    Object.setPrototypeOf(selection, arrayPrototype);
+    refuses(builder, () => builder.moveSelection('turn', selection, 0.125), 'ANIMATION_KEY_OUT_OF_RANGE');
+    refuses(builder, () => builder.deleteSelection('turn', selection), 'ANIMATION_KEY_OUT_OF_RANGE');
+  }
+});
+
+test('selection batches refuse an inherited key or track index', () => {
+  const builder = new AnimationOpBuilder(source());
+  const inheritedKey = Object.setPrototypeOf({ track: 0 }, { key: 1 }) as Pick<typeof middle, 'track' | 'key'>;
+  const inheritedTrack = Object.setPrototypeOf({ key: 1 }, { track: 0 }) as Pick<typeof middle, 'track' | 'key'>;
+  for (const [entry, reason] of [
+    [inheritedKey, 'ANIMATION_KEY_OUT_OF_RANGE'],
+    [inheritedTrack, 'ANIMATION_TRACK_OUT_OF_RANGE'],
+  ] as const) {
+    refuses(builder, () => builder.moveSelection('turn', [middle, entry], 0.125), reason);
+    refuses(builder, () => builder.deleteSelection('turn', [middle, entry]), reason);
+  }
+});

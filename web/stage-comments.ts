@@ -33,7 +33,13 @@ export {
  rigStageCommentRefusal
 } from './stage-comment-details.ts';
 
-const markOf=(f:Feedback):StageComment|null=>{try{const c=f.context as Record<string,unknown>|undefined;return c?.comment?parseStageComment(c.comment):null;}catch{return null;}};
+const markOf=(f:Feedback):StageComment|null=>{
+ try{
+  if(!Object.hasOwn(f,'context'))return null;
+  const c=f.context as Record<string,unknown>|undefined;
+  return c&&Object.hasOwn(c,'comment')?parseStageComment(c.comment):null;
+ }catch{return null;}
+};
 function commentItem():HTMLDivElement {
  const row=document.createElement('div');
  row.className='stage-comment-item';
@@ -125,37 +131,34 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
  let suppressPinClick=false;
  let pinPress:{id:number;view:StageComment['viewport'];start:MarkPoint;pin:HTMLButtonElement}|null=null;
  const setCapture=(value:boolean)=>{value=value&&host.hasPicture?.()!==false;enabled=value;toggle.setAttribute('aria-pressed',String(value||!inline&&!list.hidden));for(const pane of Object.values(host.viewports))pane!.classList.toggle('stage-comment-mode',value);};
- const cancel=()=>{++interaction;const hadComposer=!!composer,previous=pending??(geometryDrag&&geometryEdit?{view:geometryEdit.view,id:geometryDrag.id}:pinPress);geometryEdit=null;geometryDrag=null;pinPress=null;pending=null;if(previous){const pane=host.viewports[previous.view];if(pane?.hasPointerCapture(previous.id))pane.releasePointerCapture(previous.id);}composer?.remove();composer=null;composerField=null;composerSubmit=null;composerReadOnly=false;composerGeneral=false;syncComposerLang=null;rangeComposer=null;draftMark=null;last='';if(hadComposer)host.draftChanged?.();};
- const assertCapture=()=>{const reason=updateRefusal();if(reason){cancel();setCapture(false);host.error(reason);throw new Error(reason);}if(host.blocked())throw new Error(t('COMMENT_BUSY: wait for inspection'));};
- const generalRefusal=()=>host.general?.refusal?.()??null;
- const assertWritable=(reason:string|null)=>{if(reason){setCapture(false);host.error(reason);throw new Error(reason);}if(host.blocked())throw new Error(t('COMMENT_BUSY: wait for inspection'));};
- const assertEdit=(general=false)=>assertWritable(general?generalRefusal():updateRefusal());
- let jumpGeneration = 0;
  let hiddenPanes: {pane: HTMLElement; visibility: string}[] | null = null;
  const restorePaneVisibility=()=>{
   for(const {pane,visibility} of hiddenPanes??[])pane.style.visibility=visibility;
   hiddenPanes=null;
  };
- const jump = async (row: Row): Promise<boolean> => {
-  const mark = readMark(row);if (!mark) return false;
-  cancel();const generation = interaction, request = ++jumpGeneration;
+ const cancel=()=>{++interaction;restorePaneVisibility();const hadComposer=!!composer,previous=pending??(geometryDrag&&geometryEdit?{view:geometryEdit.view,id:geometryDrag.id}:pinPress);geometryEdit=null;geometryDrag=null;pinPress=null;pending=null;if(previous){const pane=host.viewports[previous.view];if(pane?.hasPointerCapture(previous.id))pane.releasePointerCapture(previous.id);}composer?.remove();composer=null;composerField=null;composerSubmit=null;composerReadOnly=false;composerGeneral=false;syncComposerLang=null;rangeComposer=null;draftMark=null;last='';if(hadComposer)host.draftChanged?.();};
+ const assertCapture=()=>{const reason=updateRefusal();if(reason){cancel();setCapture(false);host.error(reason);throw new Error(reason);}if(host.blocked())throw new Error(t('COMMENT_BUSY: wait for inspection'));};
+ const generalRefusal=()=>host.general?.refusal?.()??null;
+ const assertWritable=(reason:string|null)=>{if(reason){setCapture(false);host.error(reason);throw new Error(reason);}if(host.blocked())throw new Error(t('COMMENT_BUSY: wait for inspection'));};
+ const assertEdit=(general=false)=>assertWritable(general?generalRefusal():updateRefusal());
+ const jump = async (row: Row,mark:CommentUiMark): Promise<number|null> => {
+  cancel();const generation = interaction;
   // Editing a mark already visible in this parts view must not replay its navigation bookmark.
   const pose=poseFor(mark.viewport);
-  if(host.codec?.geometry&&pose&&host.codec.matches(mark,pose,row)){last='';return true;}
+  if(host.codec?.geometry&&pose&&host.codec.matches(mark,pose,row))return generation;
 
-  hiddenPanes ??= Object.values(host.viewports).map(pane => ({pane: pane!, visibility: pane!.style.visibility}));
+  hiddenPanes = Object.values(host.viewports).map(pane => ({pane: pane!, visibility: pane!.style.visibility}));
   try {
    // The destination controls whether capture can resume after the saved mark is restored.
    setCapture(false);
    for (const {pane} of hiddenPanes) pane.style.visibility = 'hidden';
    await host.restore(mark.bookmark, mark.frame === null, row);
-   if (disposed || request !== jumpGeneration || generation !== interaction) return false;
-   last = '';return true;
+   return generation;
   } catch (error) {
-   if (!disposed && request === jumpGeneration) host.error(String(error));
-   return false;
+   if (generation === interaction) host.error(String(error));
+   return null;
   } finally {
-   if (request === jumpGeneration) restorePaneVisibility();
+   if (generation === interaction) restorePaneVisibility();
   }
  };
  const revealLatest=()=>{
@@ -174,7 +177,19 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
   if(reason){setCapture(false);host.error(reason);return;}
   setCapture(layers.size>0);for(const view of layers.keys())poseFor(view);
  };
- const openComment=async(f:Row)=>{const mark=readMark(f);if(!mark){if(host.general?.matches(f))openComposer(null,{x:0,y:0,width:0,height:0},f);return;}if(list.hidden)setOpen(true);if(list.hidden)return;if(await jump(f)){const reason=updateRefusal();setCapture(!reason&&!host.blocked());const pose=poseFor(mark.viewport),picture=host.codec?null:host.picture?.(mark as StageComment),screen=pose&&(pose.projection||host.codec?.geometry||picture&&typeof picture==='object')?markOnPane(mark,pose):mark.screen;openComposer(mark.viewport,screen,f,pose?.mode??mark.mode);}};
+ const openComment=async(f:Row)=>{
+  if(disposed)return;
+  const mark=readMark(f);
+  if(!mark){if(host.general?.matches(f))openComposer(null,{x:0,y:0,width:0,height:0},f);return;}
+  if(list.hidden)setOpen(true);
+  if(list.hidden||await jump(f,mark)!==interaction)return;
+  last='';
+  const reason=updateRefusal();
+  setCapture(!reason&&!host.blocked());
+  const pose=poseFor(mark.viewport),picture=host.codec?null:host.picture?.(mark as StageComment);
+  const screen=pose&&(pose.projection||host.codec?.geometry||picture&&typeof picture==='object')?markOnPane(mark,pose):mark.screen;
+  openComposer(mark.viewport,screen,f,pose?.mode??mark.mode);
+ };
  const renderList=()=>{
   placeList();
   list.setAttribute('aria-label',t('Comments'));
@@ -246,9 +261,9 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
    host.renderRow?.(f,row);
   }
  };
- const refresh=()=>{last='';renderList();renderPins();};
+ const refresh=()=>{if(disposed)return;last='';renderList();renderPins();};
  const openComposer=(view:StageComment['viewport']|null,screen:MarkRegion,existing?:Row,placementMode=view?poseFor(view)?.mode:undefined)=>{
-  if(view&&!available(view))return;
+  if(disposed||view&&!available(view))return;
   const general=view===null;
   if(general&&!host.general)return;
   if(!existing){try{general?assertEdit(true):assertCapture();}catch{return;}}
@@ -256,6 +271,9 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
   if(!general&&(!placementMode||currentMode&&currentMode!==placementMode)){cancel();return;}
   const locked=!!existing&&host.locked(existing.id),initialRefusal=existing?(general?generalRefusal():updateRefusal()):null;
   if(existing&&!initialRefusal&&host.blocked()){host.error(t('COMMENT_BUSY: wait for inspection'));return;}
+  // General comments skip both jump and pointerdown, so invalidate the prior interaction here.
+  if(general)cancel();
+  const backingRows=()=>(general?host.general?.rows:undefined)??host.feedback();
   geometryEdit=null;composer?.remove();composerReadOnly=locked||!!initialRefusal;composerGeneral=general;draftMark=view?{view,mode:placementMode!,screen}:null;const generation=interaction;const pane=view?host.viewports[view]!:list,form=composer=document.createElement('form');form.className='stage-comment-composer stage-comment-ui';form.setAttribute('aria-label',t('Comment composer'));if(general)form.style.position='relative';
   const field=composerField=document.createElement('input');field.type='text';field.maxLength=1000;field.setAttribute('aria-label',t('Comment text'));field.placeholder=t('Describe this spot…');field.value=existing?.summary??'';field.oninput=()=>host.draftChanged?.();
   if(composerReadOnly){field.readOnly=true;field.setAttribute('aria-readonly','true');}
@@ -328,11 +346,13 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
   if(existing&&!locked){
    const remove=removeBtn=document.createElement('button');remove.type='button';remove.className='stage-comment-delete';remove.textContent=t('Delete');
    remove.onclick=()=>{
-    if(busy)return;
+    if(busy||composer!==form)return;
     try{
      if(general)assertWritable(generalRefusal());else assertEdit();
      if(host.locked(existing.id))throw new Error(t('COMMENT_SUBMITTED: submitted evidence is immutable'));
-     const all=(general?host.general?.rows:undefined)??host.feedback(),index=all.findIndex(x=>x?.id===existing.id);if(index>=0)all.splice(index,1);
+     const all=backingRows(),index=all.indexOf(existing);
+     if(index<0)return;
+     all.splice(index,1);
      cancel();host.changed();refresh();
     }catch(e){errorSource=toEn(e instanceof Error?e.message:String(e));error.textContent=t(errorSource);place();}
    };
@@ -393,11 +413,12 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
     prepared=crop(pose,screen);prepared.catch(()=>{});last='';place();
    }};
   }
-  const submitComposer=composerSubmit=async():Promise<boolean>=>{if(busy)return false;if(generation!==interaction||view&&(!available(view)||poseFor(view)&&poseFor(view)?.mode!==placementMode)){cancel();return false;}const summary=field.value.trim();if(!summary){field.focus();return false;}try{
+  const submitComposer=composerSubmit=async():Promise<boolean>=>{if(busy||composer!==form||generation!==interaction)return false;if(view&&(!available(view)||poseFor(view)&&poseFor(view)?.mode!==placementMode)){cancel();return false;}const summary=field.value.trim();if(!summary){field.focus();return false;}try{
    if(selectedParts && !selectedParts.length)throw new Error(t('Select at least one part.'));
    const editedAnchor=anchorFields?.read();
    if(existing){
     assertEdit(general);if(host.locked(existing.id))throw new Error(t('COMMENT_SUBMITTED: submitted evidence is immutable'));
+    if(!backingRows().includes(existing))return false;
     busy=true;field.disabled=true;anchorFields?.setBusy(true);syncChips();
     if(!general&&host.codec?.update){
      const geometry=geometryEdit?.changed&&pose?{pose,screen:{...screen},crop:(await prepared)!}:undefined;
@@ -425,8 +446,8 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
     else {const rigPose=pose as unknown as CommentPose;
     const {world,slots,target}=rigGeometry??rigCommentGeometry(rigPose,screen);
     const comment:StageComment={schema:'rig-review-comment/1',mode:placementMode as StageComment['mode'],viewport:view!,frame:rigPose.frame,...(rigPose.timeBasis?{timeBasis:rigPose.timeBasis}:{}),time:rigPose.time,animation:rigPose.animation,sourceHash:rigPose.sourceHash,modelHash:rigPose.modelHash,referenceHash:rigPose.referenceHash,referenceId:rigPose.referenceId,camera:copy(rigPose.camera),screen,world,slots,crop:(await prepared)!,bookmark};
-    assertCapture();
     if(disposed||generation!==interaction||poseFor(view!)?.mode!==placementMode)return false;
+    assertCapture();
     const n=rigPose.frame?.index??null;
     const anchor={frameStart:n,frameEnd:n,target,category:'defect' as const,...editedAnchor};
     host.add({id:crypto.randomUUID(),...anchor,summary,context:{animation:rigPose.animation,time:rigPose.time,frame:rigPose.frame?.basis==='producer'?n:null,...(turn?{turn}:{}),interval:editedAnchor?intervalOf(editedAnchor):n===null?null:{frameStart:n,frameEnd:n,inclusive:true},comment} } as unknown as Row,rigPose.side);
@@ -519,7 +540,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
  const poses=new Map(all.length||draftMark||pending?[...layers.keys()].map(view=>[view,poseFor(view)]):[]);
  if(draftMark&&poses.get(draftMark.view)?.mode!==draftMark.mode||pending&&poses.get(pending.view)?.mode!==pending.mode)cancel();
  if(geometryEdit&&(geometryEdit.id&&host.locked(geometryEdit.id)||JSON.stringify(poses.get(geometryEdit.view)?.camera)!==geometryEdit.camera))cancel();
- const signature=JSON.stringify([geometryEdit?.screen,curLang(),refusal,all.map(({f,mark})=>[f.id,f.summary,mark!.mode,mark!.world]),[...poses].map(([view,p])=>[view,host.codec&&p?host.codec.signature(p):[p?.mode,p?.animation,p?.frame,p?.timeBasis,p?.time,p?.turn,p?.camera,p?.referenceId,p?.referenceHash,p?.projection?.clip]]),draftMark]);
+ const signature=JSON.stringify([geometryEdit?.screen,curLang(),refusal,all.map(({f,mark})=>[f.id,f.summary,mark!.mode,mark!.world]),[...poses].map(([view,p])=>[view,host.codec&&p?host.codec.signature(p):[p?.mode,p?.sourceHash,p?.modelHash,p?.animation,p?.frame,p?.timeBasis,p?.time,p?.turn,p?.camera,p?.referenceId,p?.referenceHash,p?.projection?.clip]]),draftMark]);
  if(signature!==last){last=signature;for(const [view,layer] of layers){
   layer.replaceChildren();
   const clip=poses.get(view)?.projection?.clip;
@@ -552,7 +573,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
  const offLang=onLang(()=>{if(disposed||host.shortcutActive?.()===false)return;updateRefusal();renderList();syncComposerLang?.();last='';renderPins();});
  start();return {active:()=>enabled,draft:()=>!!pending||!!composer&&!composerReadOnly,hasPendingComment:()=>!!composer&&!composerReadOnly&&!composerGeneral&&!!composerField?.value.trim(),commitDraft:async()=>composer&&!composerReadOnly&&composerSubmit?await composerSubmit():true,refresh,suspend,resume,dispose:()=>{
   if(disposed)return;
-  disposed=true;++jumpGeneration;restorePaneVisibility();ro?.disconnect();offLang();suspend();cancel();
+  disposed=true;ro?.disconnect();offLang();suspend();cancel();
   window.removeEventListener('blur',cancelOnBlur);window.removeEventListener('resize',placeList);document.removeEventListener('keydown',key);
   for(const dispose of disposers)dispose();
   for(const layer of layers.values())layer.remove();

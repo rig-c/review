@@ -44,12 +44,12 @@ export function parseFileClosure(
   return { inputs, files, byPath };
 }
 
-export function parsePlanIdentity(value: unknown, code: JobErrorCode): {
+export function parsePlanIdentity(value: unknown, code: JobErrorCode, maxSteps = maxRecordFiles): {
   readonly plan: JobPlanIdentity;
   readonly stepIds: Set<string>;
 } {
   const item = exactObject(value, ['steps'], code);
-  if (!Array.isArray(item.steps) || item.steps.length > maxRecordFiles) {
+  if (!Array.isArray(item.steps) || item.steps.length > maxSteps) {
     throw new JobError(code);
   }
   const stepIds = new Set<string>();

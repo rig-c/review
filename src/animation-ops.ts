@@ -39,6 +39,18 @@ function checkUndoGroup(groupId: number): void {
   }
 }
 
+function checkSelectionIndices(selections: ReadonlyArray<{ track: number; key: number }>): void {
+  for (let i = 0; i < selections.length; i++) {
+    const entry = Object.hasOwn(selections, i) ? selections[i] : undefined;
+    if (!entry || !Object.hasOwn(entry, 'key') || !Number.isInteger(entry.key) || entry.key < 0) {
+      throw new Error(`ANIMATION_KEY_OUT_OF_RANGE: selection entry ${i} requires a non-negative integer key index`);
+    }
+    if (!Object.hasOwn(entry, 'track')) {
+      throw new Error(`ANIMATION_TRACK_OUT_OF_RANGE: selection entry ${i} requires an own track index`);
+    }
+  }
+}
+
 function coalesceSetKeyValueOp(
   textBefore: string,
   prevOp: Extract<AnimationSourceOp, { op: 'set_key_value' }>,
@@ -117,6 +129,12 @@ export class AnimationOpBuilder {
   }
 
   beginUndoGroup(): number {
+    // Explicit groups may supply their own IDs. Skip any group still in use.
+    while (this.nextUndoGroupId === this.activeUndoGroupId ||
+           this.history.some(entry => entry.undoGroupId === this.nextUndoGroupId)) {
+      this.nextUndoGroupId++;
+    }
+    checkUndoGroup(this.nextUndoGroupId);
     return this.nextUndoGroupId++;
   }
 
@@ -313,6 +331,7 @@ export class AnimationOpBuilder {
     if (selections.length === 0 || deltaTime === 0) {
       return { text: this.currentText, changedSpans: [] };
     }
+    checkSelectionIndices(selections);
     const byTrack = groupSelectionsByTrack(selections);
     const totalSelected = [...byTrack.values()].reduce((acc, a) => acc + a.length, 0);
     if (totalSelected > MAX_ANIMATION_OPS) {
@@ -376,6 +395,7 @@ export class AnimationOpBuilder {
     if (selections.length === 0) {
       return { text: this.currentText, changedSpans: [] };
     }
+    checkSelectionIndices(selections);
     const { keysByTrack, totalSelected } = planSelectionDeletion(this.currentText, animation, groupSelectionsByTrack(selections));
     if (this.history.length + totalSelected > MAX_ANIMATION_OPS) {
       throw new Error(

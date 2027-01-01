@@ -1,7 +1,7 @@
 import {Database} from 'bun:sqlite';
 import {expect, test} from 'bun:test';
 import {createHash} from 'node:crypto';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {PNG} from 'pngjs';
@@ -90,4 +90,113 @@ test('a second connection rejects stale writes and returns a durable replay with
   expect(peer.update(id,revision,unexpected,current=>current.data.step===1)).toEqual(committed);
   expect(store.get(id)).toEqual(committed);
  } finally {peer.close();}
+}));
+
+test('a refused first write keeps read-only adoption retryable',()=>withStore((store,id)=>{
+ const reader=new JobStore<Record<string,unknown>>(store.root,{readonly:true});
+ let checks=0;
+ try {
+  reader.allowExistingWrites(()=>{
+   expect(reader.get(id)).toEqual(store.get(id));
+   if (++checks===1) throw new JobError('JOB_STORAGE_FAILED');
+  });
+  const write=()=>reader.update(id,0,()=>({data:{step:1}}));
+  expect(errorCode(write)).toBe('JOB_STORAGE_FAILED');
+  expect(reader.isReadonly).toBe(true);
+  expect(reader.get(id)).toEqual(store.get(id));
+  expect(()=>reader.update(id,0,()=>{throw new Error('cancel first mutation');})).toThrow('cancel first mutation');
+  expect(reader.isReadonly).toBe(true);
+  expect(reader.get(id).revision).toBe(0);
+  expect(write()).toEqual(store.get(id));
+  expect(reader.isReadonly).toBe(false);
+  expect(checks).toBe(3);
+ } finally {reader.close();}
+}));
+
+test('missing and aliased database paths refuse before a write callback',()=>withStore((store,id)=>{
+ const path=join(store.root,'jobs.sqlite'), parked=path+'.parked';
+ const probe=()=>store.update(id,0,()=>{throw new Error('operation executed on displaced storage');});
+ renameSync(path,parked);
+ try {
+  expect(errorCode(()=>store.assertStorage())).toBe('JOB_STORAGE_FAILED');
+  expect(errorCode(probe)).toBe('JOB_STORAGE_FAILED');
+  symlinkSync(parked,path);
+  try {
+   expect(errorCode(()=>store.assertStorage())).toBe('JOB_STORAGE_FAILED');
+   expect(errorCode(probe)).toBe('JOB_STORAGE_FAILED');
+  } finally {unlinkSync(path);}
+ } finally {renameSync(parked,path);}
+ store.assertStorage();
+ // SQLite can refuse further writes on a connection that saw its file move.
+ const reopened=new JobStore<Record<string,unknown>>(store.root);
+ try {expect(reopened.update(id,0,()=>({data:{step:1}})).revision).toBe(1);}
+ finally {reopened.close();}
+}));
+
+test('an ignored insert refuses as storage failure and permits a fresh open',()=>withStore(store=>{
+ const db=new Database(join(store.root,'jobs.sqlite'));
+ try {
+  const open=()=>store.open('other',()=>({step:0}));
+  db.exec('CREATE TRIGGER skip_open BEFORE INSERT ON jobs BEGIN SELECT RAISE(IGNORE); END');
+  expect(errorCode(open)).toBe('JOB_STORAGE_FAILED');
+  expect(store.activeByRootKey('other')).toBeNull();
+  db.exec('DROP TRIGGER skip_open');
+  expect(open().active).toBe(true);
+ } finally {db.close();}
+}));
+
+test('inherited update fields cannot close, pin, or supply job data',()=>withStore((store,id)=>{
+ const initial=store.get(id);
+ const snapshot={publicationId:'p',snapshotHash:'hash',snapshotRoot:'root',dev:1,ino:2};
+ const next={data:{step:1}};
+ Object.setPrototypeOf(next,{active:false,snapshot});
+ const updated=store.update(id,0,()=>next);
+ expect(updated).toEqual({...initial,revision:1,data:{step:1}});
+ expect(store.snapshotOwner(id,'p')).toBeNull();
+ const ownsData={data:{step:2}};
+ const inherited=Object.create(ownsData) as typeof ownsData;
+ expect(errorCode(()=>store.update(id,1,()=>inherited))).toBe('JOB_STORAGE_FAILED');
+ expect(store.get(id)).toEqual(updated);
+}));
+
+test('reclamation requires a tombstone that survived the transaction writes',()=>withStore((store,id)=>{
+ const snapshot={publicationId:'p',snapshotHash:'hash',snapshotRoot:'root',dev:1,ino:2};
+ store.update(id,0,({data})=>({data,active:false,snapshot}));
+ const db=new Database(join(store.root,'jobs.sqlite'));
+ try {
+  const reclaim=()=>store.markSnapshotReclaimed(id,'p',snapshot.snapshotHash,()=>false);
+  db.exec(`CREATE TRIGGER remove_mark AFTER INSERT ON job_snapshot_tombstones
+    BEGIN DELETE FROM job_snapshot_tombstones WHERE job_id=NEW.job_id AND publication_id=NEW.publication_id; END`);
+  expect(errorCode(reclaim)).toBe('JOB_STORAGE_FAILED');
+  expect(store.snapshotTombstone(id,'p')).toBeNull();
+  db.exec('DROP TRIGGER remove_mark');
+  expect(reclaim()).toEqual(snapshot);
+  expect(store.snapshotTombstone(id,'p')?.snapshotHash).toBe(snapshot.snapshotHash);
+ } finally {db.close();}
+}));
+
+test('non-BLOB crop storage refuses with the named storage error',()=>withStore(store=>{
+ const db=new Database(join(store.root,'jobs.sqlite'));
+ try {
+  const body='text stored in a BLOB column';
+  const sha256=createHash('sha256').update(body).digest('hex');
+  db.query('INSERT INTO job_comment_crops(sha256,png) VALUES(?,?)').run(sha256,body);
+  expect(errorCode(()=>store.readCrop(sha256))).toBe('JOB_STORAGE_FAILED');
+  db.query('UPDATE job_comment_crops SET png=42 WHERE sha256=?').run(sha256);
+  expect(errorCode(()=>store.readCrop(sha256))).toBe('JOB_STORAGE_FAILED');
+ } finally {db.close();}
+}));
+
+test('the stored closure obeys the same byte bound as new closures',()=>withStore((store,id)=>{
+ const db=new Database(join(store.root,'jobs.sqlite'));
+ try {
+  const closed=store.sealClose(id,0,()=>null,()=>({
+   generation:1,event:{type:'closed',jobId:id,generation:1,cursor:'end',reason:'done'},
+   replayKey:'close',replay:{digest:'digest',value:{status:'closed',cursor:'end'}},
+  }));
+  expect(store.get(id).closure?.replay).toEqual(closed.replay);
+  db.query("UPDATE job_closures SET document=json_set(document,'$.replay.value.padding',?) WHERE job_id=?")
+   .run('a'.repeat(16*1024*1024),id);
+  expect(errorCode(()=>store.get(id))).toBe('JOB_STORAGE_FAILED');
+ } finally {db.close();}
 }));

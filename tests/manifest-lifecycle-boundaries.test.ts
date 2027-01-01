@@ -60,6 +60,36 @@ test('loadReview hashes the declared reference and refuses an escaping symlink t
   await expect(loadReview(pkg)).rejects.toThrow('symlinks may not escape');
 });
 
+test('folder loading refuses a directory named review.json instead of opening its contents', async () => {
+  const root = await makeTempRoot(), nested = join(root, 'review.json');
+  await mkdir(nested);
+  await writeFile(join(nested, 'review.json'), JSON.stringify(manifest));
+  await expect(loadReview(root, {handoff: false})).rejects.toThrow('review.json: expected regular file');
+});
+
+test('folder loading requires an existing review.json link to resolve inside the package', async () => {
+  const root = await makeTempRoot(), pkg = join(root, 'pkg');
+  await mkdir(pkg);
+  const sibling = join(root, 'manifest.json'), local = join(pkg, 'manifest.json');
+  await writeFile(local, JSON.stringify(manifest));
+  const entry = join(pkg, 'review.json');
+  await symlink(local, entry);
+  expect((await loadReview(pkg, {handoff: false})).manifest.id).toBe(manifest.id);
+  await mkdir(join(root, 'other'));
+  await writeFile(sibling, JSON.stringify(manifest));
+  const other = join(root, 'other');
+  await symlink(sibling, join(other, 'review.json'));
+  await expect(loadReview(other, {handoff: false})).rejects.toThrow('symlinks may not escape');
+});
+
+test('folder loading refuses a dangling review.json instead of adapting other files', async () => {
+  const root = await makeTempRoot();
+  await writeFile(join(root, 'motion.json'), '{}');
+  expect((await loadReview(root, {handoff: false})).manifest.revision).toBe('folder-adapter/1');
+  await symlink('missing-manifest.json', join(root, 'review.json'));
+  await expect(loadReview(root, {handoff: false})).rejects.toThrow('review.json: expected regular file');
+});
+
 test('previous files retain declaration order and reject duplicate page paths', () => {
   expect(previousBuildFiles(parsePreviousBuild(previous))).toEqual([previous.model, previous.atlas, asset]);
   expect(() => parsePreviousBuild({...previous, pages:[asset, asset]})).toThrow('duplicate asset');
