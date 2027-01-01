@@ -5,10 +5,8 @@ import {fileURLToPath} from 'node:url';
 import { createHash } from 'node:crypto';
 import { toolVersions } from './versions.ts';
 import type { FeedbackCatalog } from './feedback-validation.ts';
-import { validatePoseSequence } from './pose.ts';
 import { fail, parseReport, type ReportSeeds } from './report.ts';
 import { readFile, realpath, stat, lstat, readdir } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
 import { basename, dirname, relative, resolve, posix } from 'node:path';
 import { isBuildRoot, resolveHandoff, type Handoff, type HandoffFlags } from './handoff.ts';
 import type { JobErrorCode, JobFileIdentity, JobPreviousBuild, JobSelector } from './job-contract.ts';
@@ -20,13 +18,16 @@ import { checkedPath } from './interview-project.ts';
 import { object } from './value-checks.ts';
 
 import {packagePath} from './manifest-path.ts';
+import {assetChangedWhileHashing, hashManifestAsset} from './manifest-asset-hash.ts';
+import {planManifestAssets, uniqueAuthoringPath} from './manifest-asset-plan.ts';
 import { parseManifestFields } from './manifest-parse.ts';
+import {validateManifestReferences, validatePoseReference} from './manifest-reference-validation.ts';
 import {
   previousBuildByteLimit, modelPagePaths, parsePreviousBuild, previousBuildFileError, previousBuildFiles,
   previousBuildInvalid, previousBuildLimit, previousModelPages,
 } from './manifest-previous-build.ts';
 import {
-  id, list, modelAnimations, modelNames, numberField as number, optionalString,
+  modelAnimations, modelNames,
   type PreviousOpenSource, type ReviewedSource, type ReviewManifest,
 } from './manifest-fields.ts';
 import {
@@ -203,10 +204,7 @@ function parseReviewManifest(input: unknown, parsePath: typeof packagePath): Rev
   if(manifest.sets&&!manifest.model)fail('sets','compiled model declaration');
   if(manifest.scene&&!manifest.direction)throw new Error('SCENE_REQUIRED: scene requires direction');
   if(manifest.direction&&!manifest.model)fail('direction','compiled model declaration');
-  for (const c of manifest.checkpoints) { if(c.reference && !manifest.references.some(r=>r.id===c.reference)) fail(`checkpoint ${c.id}.reference`,'declared reference id'); if(c.animation && !manifest.animations.some(a=>a.id===c.animation)) fail(`checkpoint ${c.id}.animation`,'declared animation id'); }
-  for (const c of manifest.audio.cues) { if(!manifest.audio.clips.some(a=>a.id===c.clip)) fail(`cue ${c.id}.clip`,'declared audio clip id'); if(c.animation && !manifest.animations.some(a=>a.id===c.animation)) fail(`cue ${c.id}.animation`,'declared animation id'); }
-  for (const a of manifest.axes) { if(a.min >= a.max) fail(`axis ${a.id}`,'min < max'); if(!manifest.animations.some(v=>v.id===a.animation)) fail(`axis ${a.id}.animation`,'declared animation id'); }
-  for(const c of manifest.checkpoints) if(c.axis){const a=manifest.axes.find(a=>a.id===c.axis!.id);if(!a)fail(`checkpoint ${c.id}.axis`,'declared axis id');if(c.axis.value<a.min||c.axis.value>a.max)fail(`checkpoint ${c.id}.axis.value`,`number in [${a.min}, ${a.max}]`);}
+  validateManifestReferences(manifest);
   return manifest;
 }
 
@@ -302,16 +300,8 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
     if(literal!==undefined&&full!==literal)fail(path,'file without symlinks');
     return full;
   };
-  const files = new Set([...(directory?[]:[relative(root,manifestPath)]),...manifest.references.map(v=>v.path),...manifest.authoring.map(v=>v.path),...manifest.audio.clips.map(v=>v.path)]);
-  if (candidate) for (const path of candidate.bytes.keys()) files.add(path);
-  if(manifest.frames)files.add(manifest.frames);
-  if(manifest.direction)files.add(manifest.direction);
-  if(manifest.sets)files.add(manifest.sets);
-  const rootFile=async(name:string):Promise<string|undefined>=>{try{await safeFile(root,name);return name;}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return undefined;throw e;}};
-  const authoringPath=(name:string):string|undefined=>{const paths=manifest.authoring.filter(v=>posix.basename(v.path)===name);return paths.length===1?paths[0].path:undefined;};
-  const rigPath=manifest.model??await rootFile('skeleton.json')??authoringPath('skeleton.json')??await rootFile('skeleton.skel')??authoringPath('skeleton.skel');
-  const motionPath=sealedPlayback||candidate?undefined:manifest.motion??await rootFile('motion.json')??authoringPath('motion.json');
-  if(rigPath)files.add(rigPath);if(motionPath)files.add(motionPath);
+  const {files, rigPath, motionPath} = await planManifestAssets(root, manifest,
+    directory ? undefined : relative(root, manifestPath), candidate?.bytes.keys() ?? [], !!(sealedPlayback || candidate));
   let modelBytesHash:string|null=null;
   let playback:PreviousOpenSource['playback']|undefined;
   if(manifest.model) {
@@ -345,15 +335,13 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
       playback={model:{path:manifest.model,sha256:modelBytesHash},atlas:seal(atlasPath),pages:pages.map(seal)};
     }
   }
+  const poseHashes: [path: string, sha256: string][] = [];
   for(const r of manifest.references.filter(r=>r.type==='pose')) {
-    const pose=object(JSON.parse(await readFile(await (previousOpen||candidate?assetFile(r.path):safeFile(root,r.path)),'utf8')),`pose ${r.id}`);
-    if(pose.spec==='rig-pose-sequence/1'){validatePoseSequence(pose,`pose ${r.id}`);continue;}
-    if(pose.schema!=='rig-review-pose/1'||pose.coordinateSystem!=='image-pixels-y-down') fail(`pose ${r.id}`,'rig-review-pose/1 with image-pixels-y-down coordinates');
-    number(pose.width,`pose ${r.id}.width`,Number.EPSILON); number(pose.height,`pose ${r.id}.height`,Number.EPSILON);
-    const joints=list(pose.joints,`pose ${r.id}.joints`,(v,f)=>({id:id(v.id,f+'.id'),x:number(v.x,f+'.x',-Number.MAX_VALUE),y:number(v.y,f+'.y',-Number.MAX_VALUE),parent:optionalString(v.parent,f+'.parent')}));
-    for(const j of joints) if(j.parent&&!joints.some(v=>v.id===j.parent&&v.id!==j.id)) fail(`pose ${r.id} joint ${j.id}.parent`,'another declared joint id');
+    const bytes = await readFile(await (previousOpen || candidate ? assetFile(r.path) : safeFile(root, r.path)));
+    validatePoseReference(bytes, r.id);
+    poseHashes.push([r.path, jobHash(bytes)]);
   }
-  const reportPath=files.has('report.json')?'report.json':authoringPath('report.json');let report:ReportSeeds|null=null;let frames:ReviewFrames|null=null;let modelMetadata:Record<string,unknown>|null=null;let directionInput:unknown;
+  const reportPath=files.has('report.json')?'report.json':uniqueAuthoringPath(manifest,'report.json');let report:ReportSeeds|null=null;let frames:ReviewFrames|null=null;let modelMetadata:Record<string,unknown>|null=null;let directionInput:unknown;
   let sceneReportBytes: Buffer | undefined;
   let sceneModelBytes: Buffer | undefined;
   if (manifest.sceneReport) files.add(manifest.sceneReport.path);
@@ -391,39 +379,25 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
       continue;
     }
     const sceneReport = manifest.sceneReport?.path === p ? manifest.sceneReport : undefined;
-    const fileHash = createHash('sha256');
-    const metadataChunks: Buffer[] = [];
     const isDirection = p === manifest.direction;
-    const requireReportSize = (size: number) => {
+    const requireSize = (size: number) => {
       if (sceneReport && size > SCENE_CAMERA_REPORT_MAX_BYTES)
         throw new JobError('SCENE_CAMERA_REPORT_TOO_LARGE',
           `SCENE_CAMERA_REPORT_TOO_LARGE: ${p}: observed ${size} raw report bytes with a cap of ${SCENE_CAMERA_REPORT_MAX_BYTES} bytes`);
+      if (isDirection && size > DIRECTION_MAX_BYTES) throw new Error('DIRECTION_SIZE: direction exceeds 256 KiB');
     };
-    let bytesRead = 0;
+    let asset: Awaited<ReturnType<typeof hashManifestAsset>>;
     try {
-      const full = await assetFile(p);
-      const before = await stat(full);
-      requireReportSize(before.size);
-      hash.update(p).update('\0').update(String(before.size)).update('\0');
-      if (isDirection && before.size > DIRECTION_MAX_BYTES) throw new Error('DIRECTION_SIZE: direction exceeds 256 KiB');
-      for await (const chunk of createReadStream(full)) {
-        bytesRead += chunk.length;
-        requireReportSize(bytesRead);
-        if (isDirection && bytesRead > DIRECTION_MAX_BYTES) throw new Error('DIRECTION_SIZE: direction exceeds 256 KiB');
-        hash.update(chunk);
-        fileHash.update(chunk);
-        if (p === reportPath || p === manifest.model || isDirection || p === manifest.frames || sceneReport) metadataChunks.push(chunk);
-      }
-      const after = await stat(full);
-      if (before.size !== after.size || before.mtimeMs !== after.mtimeMs)
-        throw new Error(`Asset ${p} changed while hashing; retry with stable package inputs`);
+      asset = await hashManifestAsset(hash, p, await assetFile(p),
+        p === reportPath || p === manifest.model || isDirection || p === manifest.frames || sceneReport !== undefined, requireSize);
     } catch (error) {
       if (!sceneReport || (error instanceof JobError && error.code === 'SCENE_CAMERA_REPORT_TOO_LARGE')) throw error;
       const missing = ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '');
       const code = missing ? 'SCENE_REQUIRED' : 'SCENE_SOURCE_MISMATCH';
       throw new JobError(code, `${code}: ${p}`);
     }
-    fileHashes.set(p, fileHash.digest('hex'));
+    const {sha256, metadataChunks} = asset;
+    fileHashes.set(p, sha256);
     if (sceneBytes.has(p) && createHash('sha256').update(sceneBytes.get(p)!).digest('hex') !== fileHashes.get(p))
       throw new Error('SCENE_SOURCE_MISMATCH: ' + p);
     if (sceneReport && fileHashes.get(p) !== sceneReport.sha256)
@@ -443,6 +417,10 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
   }
   if (candidate && fileHashes.get('review.json') !== jobHash(manifestBytes!))
     throw new JobError('JOB_SOURCE_MISMATCH');
+  if (!candidate && !previousOpen && manifestBytes) {
+    const path = relative(root, manifestPath);
+    if (fileHashes.get(path) !== jobHash(manifestBytes)) throw assetChangedWhileHashing(path);
+  }
   if(painting){hash.update(SOURCE_PAINTING_ID);hash.update('\0');hash.update(painting.sha256);hash.update('\0');}
   // #192: the root is `check/` whether the folder or its review.json was opened, so the build root is kept either way.
   const buildRoot=!sealedPlayback&&!candidate&&basename(root)==='check'&&await isBuildRoot(dirname(root))?dirname(root):undefined;
@@ -453,6 +431,11 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
   const animations=modelAnimations(modelMetadata);
   if (candidate && !sceneCamera && animations?.find(clip => clip.name === candidate.direction.candidateClip)?.duration !== candidate.direction.take.duration)
     throw new JobError('DIRECTION_TAKE_MISMATCH');
+  const requireUnchangedPoses = () => {
+    for (const [path, sha256] of poseHashes) {
+      if (fileHashes.get(path) !== sha256) throw assetChangedWhileHashing(path);
+    }
+  };
   if(previousOpen&&playback){
     if(manifestBytes&&fileHashes.get(relative(root,manifestPath))!==jobHash(manifestBytes))
       throw previousBuildFileError(manifestPath,'manifest changed during load');
@@ -463,8 +446,9 @@ export async function loadReview(input: string, options: ReviewLoadOptions = {})
     };
     for(const file of [playback.model,playback.atlas,...playback.pages,...(manifest.previousBuild?previousBuildFiles(manifest.previousBuild):[])])add(file);
     if(handoff?.root===root)for(const file of handoff.record.files)add(file);
+    requireUnchangedPoses();
     previousOpen.capture({rawManifest:adapterManifest??rawManifest,files:fileHashes,playback});
-  }
+  } else requireUnchangedPoses();
   const feedbackCatalog:FeedbackCatalog={rig:manifest.id,bones:modelNames(modelMetadata,'bones'),slots:modelNames(modelMetadata,'slots'),animations,clock:report?.clock??null,clockAnimation:report?.animation??null,...(frames&&animations?{frameClocks:declaredFrameClocks(frames,animations,report)}:{}),...(discoverTurnDials(modelMetadata).length?{turnDials:discoverTurnDials(modelMetadata)}:{})};
   return {...(scene?{scene}:{}),...(sceneCamera?{sceneCamera}:{}),...(direction?{direction}:{}),...(manifest.sets?{setsHash:fileHashes.get(manifest.sets)!}:{}),referenceHashes:Object.fromEntries(manifest.references.map(r=>[r.id,r.id===painting?.id?painting.sha256:fileHashes.get(r.path)!])),root,manifestPath,manifest,sourceHash:hash.digest('hex'),reviewedSource,files,report,frames,feedbackCatalog,handoff,handoffReason,...(handoff?.flags?{handoffInputs:handoff.flags}:{}),...(buildRoot?{buildRoot}:{}),...(painting?{sourcePainting:painting}:{}),...(options.cwd?{cwd:options.cwd}:{}),...(options.handoffStarts?{handoffStarts:options.handoffStarts}:{}),...(options.originalProducerRoot?{originalProducerRoot:options.originalProducerRoot}:{}),...(options.selector!==undefined?{selector:options.selector}:{})};
 }

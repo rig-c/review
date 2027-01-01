@@ -1,26 +1,15 @@
 /** Browser workspace presentation. Source selection, player clocks and review decisions stay with the page. */
-import {WorkspacePreferenceStore,panelBounds,defaultWorkspacePanels,type WorkspaceLanguage,type WorkspacePreferences,type WorkspaceTheme} from './workspace-preferences.ts';
-import {allocateWorkspaceLayout,bindWorkspaceSeparator,bindWorkspaceDrawer,defaultWorkspaceColumns,InspectorScrollMemory,inspectorTabs,settleAnimationFrames,workspaceMinimums,workspaceStageStackMinimum,type InspectorTab,type WorkspaceColumns,type WorkspacePanel,type SeparatorRange,type DesiredWorkspacePanels,type WorkspaceLayoutSpace} from './workspace-layout.ts';
-import {bindDomI18n,getLanguage,getLinkLanguage,resolveLanguage,setLanguagePreference,setLinkLanguage,setSourceAttribute,tr,onLanguageChange} from './i18n.ts';
-import {panelMake,labelledControl} from './view-controls.ts';
-import type {InterviewSet} from '../src/interview-project.ts';
+import {WorkspacePreferenceStore,panelBounds,type WorkspaceLanguage,type WorkspacePreferences,type WorkspaceTheme} from './workspace-preferences.ts';
+import {allocateWorkspaceLayout,bindWorkspaceSeparator,bindWorkspaceDrawer,defaultWorkspaceColumns,inspectorTabs,settleAnimationFrames,workspaceMinimums,workspaceStageStackMinimum,type InspectorTab,type WorkspaceColumns,type WorkspacePanel,type WorkspaceLayoutSpace} from './workspace-layout.ts';
+import {bindDomI18n,getLanguage,getLinkLanguage,resolveLanguage,setLanguagePreference,setLinkLanguage,tr,onLanguageChange} from './i18n.ts';
+import {labelledControl} from './view-controls.ts';
+import {workspaceResizeRange,workspaceResizeTarget} from './workspace-ui-resize.ts';
+import {workspaceInspectorScroll} from './workspace-ui-scroll.ts';
 import {workspaceLanguagePicker} from './workspace-shell.ts';
+export {mountCommunicationDock} from './workspace-ui-communication.ts';
+export {workspaceResizeRange,workspaceResizeTarget} from './workspace-ui-resize.ts';
 export {bindHeaderModeAvailability,mountStatusBar,mountWorkspaceShell,type WorkspaceHeader,type WorkspaceHeaderOptions,type WorkspaceStatusBarOptions} from './workspace-shell.ts';
 
-/** Reachable effective bounds, accounting for the other panel's saved desired size. */
-export function workspaceResizeRange(available:WorkspaceLayoutSpace,desired:DesiredWorkspacePanels,panel:WorkspacePanel,columns:WorkspaceColumns=defaultWorkspaceColumns):SeparatorRange {
- const base=allocateWorkspaceLayout(available,desired,columns),range=base.separators[panel];if(!range.enabled)return range;
- const low=allocateWorkspaceLayout(available,{...desired,[panel]:panelBounds[panel].min},columns)[panel],high=allocateWorkspaceLayout(available,{...desired,[panel]:panelBounds[panel].max},columns)[panel];
- return {min:low,max:high,value:base[panel],enabled:high>low};
-}
-/** Invert the allocator instead of storing an already-clamped pixel value as a desktop desire. */
-export function workspaceResizeTarget(available:WorkspaceLayoutSpace,desired:DesiredWorkspacePanels,panel:WorkspacePanel,target:number,columns:WorkspaceColumns=defaultWorkspaceColumns):number {
- const range=workspaceResizeRange(available,desired,panel,columns);if(!range.enabled)return desired[panel]??defaultWorkspacePanels[panel];
- if(target<=range.min)return panelBounds[panel].min;if(target>=range.max)return panelBounds[panel].max;
- let low:number=panelBounds[panel].min,high:number=panelBounds[panel].max;
- for(let i=0;i<48;i++){const mid=(low+high)/2,value=allocateWorkspaceLayout(available,{...desired,[panel]:mid},columns)[panel];if(value<target)low=mid;else high=mid;}
- return (low+high)/2;
-}
 /** The selected Inspector section name, from either a selected tab or a pressed header selector. */
 export function selectedInspector(root:Pick<Document,'querySelector'>=document):string|undefined {
  return root.querySelector<HTMLElement>('[data-inspector][aria-selected=true],[data-inspector][aria-pressed=true]')?.dataset.inspector;
@@ -48,55 +37,6 @@ export interface WorkspaceRegions {
  bottomHasControls?:()=>boolean;
 }
 
-/** Published question text is source content. Only the card labels follow the interface language. */
-function questionCard(set:InterviewSet,index:number):HTMLDetailsElement {
- const [first,...rest]=set.asks;
- const prompt=(value:string)=>panelMake('span',{className:'question-prompt',textContent:value,title:value,translate:false});
- const options=(ask:InterviewSet['asks'][number])=>panelMake('ul',{className:'question-options'},...ask.options.map(option=>
-  panelMake('li',{className:'question-option'},
-   panelMake('strong',{textContent:option.label,translate:false}),
-   ...(option.recommended?[panelMake('span',{className:'question-recommended'},'Recommended')]:[]),
-   panelMake('small',{className:'question-effect',textContent:option.effect,translate:false}))));
- return panelMake('details',{className:'question-card',open:index===0},
-  panelMake('summary',{},'Question',...(first?[prompt(first.prompt)]:[])),
-  ...(first?[options(first)]:[]),...rest.flatMap(ask=>[prompt(ask.prompt),options(ask)]));
-}
-
-/** The right region follows comment activity through the existing workspace dock. */
-export function mountCommunicationDock(record:()=>boolean,toggle:()=>HTMLElement|null) {
- const panel=panelMake('aside',{id:'workspace-communication',className:'workspace-communication',hidden:true});
- setSourceAttribute(panel,'aria-label','Communication');
- let questionSets:readonly InterviewSet[]|undefined;
- let cards:HTMLElement|undefined;
- const showQuestions=(sets?:readonly InterviewSet[])=>{
-  if(sets===questionSets)return;
-  cards?.remove();
-  cards=sets?.length?panelMake('div',{className:'workspace-question-cards'},...sets.map(questionCard)):undefined;
-  if(cards)panel.prepend(cards);
-  questionSets=sets;
- };
- // #1242: a saved comment or a pressed Comment button keeps the region open.
- const commenting=()=>!!panel.querySelector('.stage-comment-item[data-comment-id]')||toggle()?.getAttribute('aria-pressed')==='true';
- // #1228: a displayed record keeps its Comments and source reachable even without an ask.
- const pending=()=>record()||commenting()||!!panel.querySelector('form[data-job-ask], .stage-comment-item[data-comment-id]');
- const attach=(layout:HTMLElement,observedToggle:HTMLElement,isActive:()=>boolean,workspace:()=>Pick<WorkspaceUI,'refresh'|'concealCommunication'>|null)=>{
-  layout.append(panel);
-  // #1242: only a transition in commenting changes the explicit reveal.
-  let wasCommenting=false;
-  const watch=new MutationObserver(()=>{
-   if(!isActive())return;
-   const now=commenting();
-   if(now===wasCommenting)return;
-   wasCommenting=now;
-   if(now)workspace()?.refresh();
-   else workspace()?.concealCommunication();
-  });
-  watch.observe(panel,{childList:true,subtree:true});
-  watch.observe(observedToggle,{attributes:true,attributeFilter:['aria-pressed']});
-  return ()=>watch.disconnect();
- };
- return {panel,attach,pending,showQuestions};
-}
 const pixels=(value:string)=>parseFloat(value)||0;
 const blockBorders=(style:CSSStyleDeclaration)=>pixels(style.borderTopWidth)+pixels(style.borderBottomWidth);
 const boxHeight=(node:Element)=>node.getBoundingClientRect().height;
@@ -225,7 +165,6 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
  const bottomCollapseKey=bottom?`rig-review-bottom-collapsed/${bottom.kind}`:'';
  let collapsed=false;
  if(bottom){try{collapsed=localStorage.getItem(bottomCollapseKey)==='true';}catch{}}
- const memory=new InspectorScrollMemory();const active=():InspectorTab=>{const tab=selectedInspector(scope) as InspectorTab|undefined;return tab&&tabs.includes(tab)?tab:tabs[0]!;};
  let disposed=false,frame=0,applying=false,available:WorkspaceLayoutSpace={width:0,height:0},shownColumns:WorkspaceColumns=columns,effective=allocateWorkspaceLayout(available,desired,columns);
  let lastHeight=0,lastDesired=desired;
  let zoomFit:{before:number;after:number;controlsWidth:number;floor?:number}|undefined;
@@ -234,10 +173,9 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
   return Math.max(measurement.width,zoomFit?.floor??0);
  };
  const panelFor=(tab:InspectorTab)=>require('inspector-'+tab);
- const userByTab=new Map<InspectorTab,boolean>(),extentByTab=new Map<InspectorTab,string>(),extentOf=(panel:HTMLElement)=>`${panel.scrollWidth}:${panel.scrollHeight}:${panel.clientWidth}:${panel.clientHeight}`;
  const attached=()=>!ownerRoot||ownerRoot.isConnected;
- const capture=()=>{if(!tabs.length||!attached())return;const tab=active(),section=require('inspector-'+tab),panel=panelFor(tab),saved=memory.snapshot()[tab];if(!section.hidden&&(!saved||saved.x<=Math.max(0,panel.scrollWidth-panel.clientWidth)&&saved.y<=Math.max(0,panel.scrollHeight-panel.clientHeight)))memory.capture(tab,panel,false);};
- const restore=()=>{if(disposed||!tabs.length||!attached())return;const tab=active(),panel=panelFor(tab);if(panel.clientWidth>0||panel.clientHeight>0)extentByTab.set(tab,extentOf(panel));memory.restore(tab,panel);};
+ const scroll=workspaceInspectorScroll(tabs,panelFor,()=>selectedInspector(scope),()=>!disposed&&attached());
+ const {capture,restore}=scroll;
  const schedule=()=>{if(!disposed&&!frame&&attached())frame=requestAnimationFrame(()=>{frame=0;apply();});};
  const dock=(panel:WorkspacePanel,drawer:boolean)=>{
   const element=node(panel),dialog=dialogs[panel],trigger=buttons[panel];trigger.hidden=!drawer;handles[panel].hidden=drawer;
@@ -410,19 +348,7 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
   }
  }
  bindDomI18n(document);const unsubscribe=store.subscribe(value=>{desired={...value.panels};renderSettings();schedule();});renderSettings();
- for(const tab of tabs){
-  const panel=panelFor(tab);let timer:ReturnType<typeof setTimeout>|undefined;
-  const intent=()=>{userByTab.set(tab,true);if(timer)clearTimeout(timer);timer=setTimeout(()=>{userByTab.set(tab,false);},600);};const scrolled=()=>{
-   if(!userByTab.get(tab))return;const saved=memory.snapshot()[tab]??{x:0,y:0};
-   const expected={x:Math.min(saved.x,Math.max(0,panel.scrollWidth-panel.clientWidth)),y:Math.min(saved.y,Math.max(0,panel.scrollHeight-panel.clientHeight))};
-   // Scroll steps precede animation frames. An actual new user offset may cancel
-   // a queued restore; the restore's own expected clamp must retain its desire.
-   if(panel.scrollLeft!==expected.x||panel.scrollTop!==expected.y)memory.capture(tab,panel,true);
-  };
-  for(const type of ['wheel','pointerdown','touchstart','keydown','click'])panel.addEventListener(type,intent,{passive:true,capture:true});panel.addEventListener('scroll',scrolled,{passive:true});
-  const content=new MutationObserver(()=>{if(panel.clientWidth<=0&&panel.clientHeight<=0)return;const next=extentOf(panel);if(next!==extentByTab.get(tab)){extentByTab.set(tab,next);if(tab===active())restore();}});content.observe(panel,{childList:true,subtree:true});
-  disposers.push(()=>{if(timer)clearTimeout(timer);for(const type of ['wheel','pointerdown','touchstart','keydown','click'])panel.removeEventListener(type,intent,{capture:true});panel.removeEventListener('scroll',scrolled);content.disconnect();});
- }
+ disposers.push(scroll.watch());
  const observer=new ResizeObserver(schedule);observer.observe(layout);
  if(toolbar){
   const toolbarWatch=new MutationObserver(()=>{
@@ -471,8 +397,8 @@ export function bindWorkspaceUI(options:{root?:HTMLElement;regions?:WorkspaceReg
  }
  for(const tab of tabs)observer.observe(panelFor(tab));
  const resumed=()=>{if(!document.hidden)store.refresh();};document.addEventListener('visibilitychange',resumed);schedule();
- return {defaults:()=>store.get(),beforeTab:capture,afterTab:restore,scroll:()=>{capture();return JSON.stringify(memory.snapshot());},restoreScroll(value){if(typeof value!=='string')return;memory.replace(JSON.parse(value));restore();},revealInspector,revealCommunication,concealCommunication,layoutNow,refresh:schedule,element:id=>require(id,true)??null,
+ return {defaults:()=>store.get(),beforeTab:capture,afterTab:restore,scroll:scroll.serialize,restoreScroll:scroll.replace,revealInspector,revealCommunication,concealCommunication,layoutNow,refresh:schedule,element:id=>require(id,true)??null,
   async settle(){layoutNow();await settleAnimationFrames();if(!disposed)apply();},
-  dispose(){if(disposed)return;capture();disposed=true;if(frame)cancelAnimationFrame(frame);observer.disconnect();chromeWatch.disconnect();document.removeEventListener('visibilitychange',resumed);unsubscribe();for(const binding of bindings)binding.dispose();for(const dispose of disposers)dispose();for(const dialog of Object.values(dialogs)){if(dialog.open)dialog.close();dialog.remove();}memory.dispose();store.dispose();}
+  dispose(){if(disposed)return;capture();disposed=true;if(frame)cancelAnimationFrame(frame);observer.disconnect();chromeWatch.disconnect();document.removeEventListener('visibilitychange',resumed);unsubscribe();for(const binding of bindings)binding.dispose();for(const dispose of disposers)dispose();for(const dialog of Object.values(dialogs)){if(dialog.open)dialog.close();dialog.remove();}scroll.dispose();store.dispose();}
  };
 }
