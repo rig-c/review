@@ -44,6 +44,8 @@ export class AnimationStage {
  private readonly boneButtons=new Map<string,HTMLButtonElement>();
  private bonePoints=false;
  private suppressNextBoneClick=false;
+ private suppressClickTimer:ReturnType<typeof setTimeout>|null=null;
+ private disposed=false;
  private draggingStageBone:(PoseGesture&{
   pointerId:number;
   boneName:string;
@@ -81,9 +83,14 @@ export class AnimationStage {
   this.picks.replaceChildren();
  }
 
+ private clearSuppressClickTimer(){
+  if(this.suppressClickTimer!==null){clearTimeout(this.suppressClickTimer);this.suppressClickTimer=null;}
+ }
+
  cancelDrag(){
   const drag=this.draggingStageBone;
   this.draggingStageBone=null;
+  this.clearSuppressClickTimer();
   this.suppressNextBoneClick=false;
   if(drag?.button.hasPointerCapture?.(drag.pointerId))drag.button.releasePointerCapture(drag.pointerId);
  }
@@ -176,6 +183,7 @@ export class AnimationStage {
   btn.addEventListener('pointerdown',e=>{
    if(!e.isPrimary||e.button!==0||this.view.isBusy||this.held())return;
    e.stopPropagation();
+   this.clearSuppressClickTimer();
    this.suppressNextBoneClick=false;
    const poseMode=this.panel.stagePoseMode();
    const mode:'rotate'|'translate'=e.altKey?(poseMode==='rotate'?'translate':'rotate'):poseMode;
@@ -220,7 +228,13 @@ export class AnimationStage {
    if(btn.hasPointerCapture?.(e.pointerId))btn.releasePointerCapture(e.pointerId);
    if(drag.moved){
     e.preventDefault();
-    setTimeout(()=>{this.suppressNextBoneClick=false;},0);
+    this.clearSuppressClickTimer();
+    if(!this.disposed){
+     this.suppressClickTimer=setTimeout(()=>{
+      this.suppressClickTimer=null;
+      this.suppressNextBoneClick=false;
+     },0);
+    }
    }
   };
   btn.addEventListener('pointerup',endBoneDrag);
@@ -310,6 +324,8 @@ export class AnimationStage {
  }
 
  dispose(){
+  this.disposed=true;
+  this.cancelDrag();
   this.stagePick.dispose();
   this.picks.remove();
  }

@@ -78,6 +78,7 @@ test('disposing a rig invalidates queued reference callbacks and releases its vi
       managed, video, viewDisposers:[] as (()=>void)[], disposed:false, paired:false,
       checkpointPair:null, releaseInterview:null, suspendScreen:noop, lifecycle:new AbortController(),
       releaseResume:undefined, persistence:null, disconnectLive:undefined, comments:null, partsSubject:null,
+      parts:{dispose:()=>events.push('parts')},
       turnPad:null, inspectorBlocks:null, inspectorTabs:null, workspace:null, controlDispose:null, appearance:null,
       rigInspector:{actBar:{dispose:noop}}, shell:{dispose:noop}, handoffRefresh:{cancel:noop},
       overlays:null, player:null, assets:null,
@@ -89,7 +90,7 @@ test('disposing a rig invalidates queued reference callbacks and releases its vi
     mount.disposeScreen();
     mount.disposeScreen();
     pending();
-    expect(events).toEqual(['pause','src','load']);
+    expect(events).toEqual(['parts','pause','src','load']);
     expect(video.onloadedmetadata).toBeNull();
     expect(video.onerror).toBeNull();
   }

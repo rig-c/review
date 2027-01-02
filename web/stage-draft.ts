@@ -163,7 +163,7 @@ async function prepareStageDraftBuild(
   live.chestMapping=nextMapping;
   live.rigInput={state:'loaded'};
 
-  live.parts?.register(toolSide(),verifiedEntries,nextPlayer,new PartThumbnails(verifiedRegions!,nextAssets.pageImages));
+  if(live.parts)live.parts.register(toolSide(),verifiedEntries,nextPlayer,new PartThumbnails(verifiedRegions!,nextAssets.pageImages));
   drawRig(()=>nextPlayer!.draw());
   live.parts?.select({side:'single',slot:mapping.slot,mode:prevPartValue?.slot===mapping.slot?prevPartValue.mode:'context'});
   if(live.parts){
@@ -214,7 +214,7 @@ async function prepareStageDraftBuild(
   // nextPlayer.dispose() has returned the caller's clip. Redraw before restoring
   // the saved styles so the previous renderer borrows that baseline again.
   if(prevPlayer&&prevAssets&&prevPartModel&&prevCommittedEntries){
-   live.parts?.register(toolSide(),prevCommittedEntries,prevPlayer,new PartThumbnails(pageRegionTable(prevPartModel),prevAssets.pageImages));
+   if(live.parts)live.parts.register(toolSide(),prevCommittedEntries,prevPlayer,new PartThumbnails(pageRegionTable(prevPartModel),prevAssets.pageImages));
    try{drawRig(()=>drawPlayer(prevPlayer));}catch{/* ignore */}
    try{live.parts?.select(prevPartValue?{side:prevPartValue.side,slot:prevPartValue.slot,mode:prevPartValue.mode}:null);}catch{/* ignore */}
   }else{

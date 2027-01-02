@@ -95,9 +95,23 @@ function renderEnvironmentCheckRows(out:HTMLElement,rows:readonly EnvironmentRow
 type EnvironmentCheckResult=EnvironmentCheckView|{status:'refused';error:string}|null;
 const checkErrorText=(error:unknown)=>error instanceof Error?error.message:String(error);
 
+function waitEnvironmentPoll(ms:number,signal?:AbortSignal):Promise<boolean> {
+ if(signal?.aborted)return Promise.resolve(false);
+ return new Promise(resolve=>{
+  const done=(ok:boolean)=>{
+   clearTimeout(timer);
+   signal?.removeEventListener('abort',onAbort);
+   resolve(ok);
+  };
+  const onAbort=()=>done(false);
+  const timer=setTimeout(()=>done(true),ms);
+  signal?.addEventListener('abort',onAbort,{once:true});
+ });
+}
+
 export function bindEnvironmentCheck({
  api,path,ui,out,paintBusy,busy,setBusy,animation,worldFor,applied,before,baseline,inspected,follow,scratchLabel,missingDefault,
- initial,progress,guardRevisions,
+ initial,progress,guardRevisions,signal,
 }:{
  api:<T>(path:string,init?:RequestInit)=>Promise<T>;path:string;ui:ScopedJobUiSink;
  out:()=>HTMLElement;paintBusy:(value:boolean)=>void;busy:()=>boolean;setBusy:(value:boolean)=>void;
@@ -108,19 +122,20 @@ export function bindEnvironmentCheck({
  initial:(name:string,build:EnvironmentCheckView['build'],world:WorldExport)=>string;
  progress?:(build:EnvironmentCheckView['build'],job:EnvironmentCheckView,started:number)=>string;
  guardRevisions?:boolean;
+ signal?:AbortSignal;
 }):()=>Promise<EnvironmentCheckResult> {
  let latest=0;
  const key='environment-check';
  const updateBusy=(value:boolean)=>{setBusy(value);ui.projectBusy(key,value,paintBusy);};
  return async()=>{
-  if(busy())return null;
+  if(busy()||signal?.aborted)return null;
   const revision=++latest,node=out();
   const clear=()=>node.replaceChildren();
   const show=(rows:EnvironmentRow[])=>renderEnvironmentCheckRows(node,rows);
   const outcome=(rows:EnvironmentRow[])=>{
-   if(!guardRevisions||revision===latest)ui.outcome(key,()=>show(rows),clear);
+   if(!signal?.aborted&&(!guardRevisions||revision===latest))ui.outcome(key,()=>show(rows),clear);
   };
-  const label=(text:string)=>ui.transient(key,()=>show([{kind:'label',text}]),clear);
+  const label=(text:string)=>{if(!signal?.aborted)ui.transient(key,()=>show([{kind:'label',text}]),clear);};
   ui.clearOutcome(key);
   const name=animation(),world=worldFor(name),build=applied()?'scratch':'inspected',original=before();
   if('error' in world){outcome([{kind:'error',text:world.error}]);return {status:'refused',error:world.error};}
@@ -128,6 +143,7 @@ export function bindEnvironmentCheck({
   try{
    let job=await api<EnvironmentCheckView|{status:'refused';error:string}>(path,jsonPost({build,schedule:world.schedule}))
     .catch(error=>({status:'refused' as const,error:checkErrorText(error).replace(/^\d+: /,'')}));
+   if(signal?.aborted)return null;
    if(!('id' in job)){
     const text=refusalBodyText(job.error);
     outcome([{kind:'error',text}]);
@@ -136,8 +152,10 @@ export function bindEnvironmentCheck({
    const started=performance.now();
    while(job.status==='running'){
     if(progress)label(progress(build,job,started));
-    await new Promise(resolve=>setTimeout(resolve,1500));
+    if(!await waitEnvironmentPoll(1500,signal))return null;
+    if(signal?.aborted)return null;
     job=await api<EnvironmentCheckView>(`${path}/${job.id}`);
+    if(signal?.aborted)return null;
    }
    const checked=job,currentBaseline=baseline();
    const readoutLabel=build==='inspected'?'default world (the inspected build\'s own check)':scratchLabel();
@@ -149,7 +167,7 @@ export function bindEnvironmentCheck({
    // The follow-up may finish offside. The sink retains its terminal outcome for the origin.
    if(build==='inspected'&&inspected()?.status!=='checked')void follow(draw);
    return job;
-  }catch(error){outcome([{kind:'error',text:`ENVIRONMENT_CHECK_FAILED: ${checkErrorText(error)}`}]);return null;}
+  }catch(error){if(signal?.aborted)return null;outcome([{kind:'error',text:`ENVIRONMENT_CHECK_FAILED: ${checkErrorText(error)}`}]);return null;}
   finally{updateBusy(false);}
  };
 }
