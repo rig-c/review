@@ -2,6 +2,7 @@ import {previewDom} from './stage1-corrections-dom.ts';
 import {previewModels} from './stage1-corrections-models.ts';
 import {createRigViewControls} from './rig-view-controls.ts';
 import {rigStagePorts} from './4b-source-probe.ts';
+import {createManagedControlBinder} from '../../web/main-dom-lifecycle.ts';
 import {expect} from 'bun:test';
 import {readFile} from 'node:fs/promises';
 import {chestPartFields,seedFields,seedLandmarks} from '../../web/rebuild-client.ts';
@@ -260,6 +261,9 @@ export async function createStage1PreviewHarness(
 
   inspectorBinding=bindInspectorTabs(()=>{},()=>{}, {tabs:inspectorTabs.map(button=>({id:button.dataset.inspector!,button:button as unknown as HTMLButtonElement,panels:[],attribute:'aria-selected' as const})),panels:[],initialize:true,reveal:()=>mainScope.workspace.revealInspector()});
   const mainScope:any={
+   createManagedControlBinder,
+   screenRoot:{inert:false},
+   isActive:()=>true,
    paired:false,editSide:'a',pairTransport:null,toolSide:()=> 'single',
    host:null,
    managed:false,
