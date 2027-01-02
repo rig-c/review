@@ -8,10 +8,13 @@ type Controller = 'player-screen' | 'playback-screen' | 'feedback-screen'
  * mount's actual forwarding getter, leaving literals, local names and keys intact. */
 export function controllerSource(...controllers:Controller[]):string {
  const main=readFileSync(new URL('../../web/main.ts',import.meta.url),'utf8');
- const startPorts=main.indexOf('const ports:RigScreenPorts={');
- const endPorts=main.indexOf('\n};',startPorts);
+ const mainPorts=readFileSync(new URL('../../web/main-ports.ts',import.meta.url),'utf8');
+ const startPorts=mainPorts.indexOf('const ports: RigScreenPorts = {');
+ const endPorts=mainPorts.indexOf('\n  };',startPorts);
  if(startPorts<0||endPorts<startPorts)throw Error('Missing rig screen ports');
- const ports=main.slice(startPorts,endPorts);
+ const ports=mainPorts.slice(startPorts,endPorts)+'\n'+main.slice(main.indexOf('const ports:RigScreenPorts='),main.indexOf(',()=>controllers,()=>pairScreen);'));
+ const getterPattern=(key:string)=>new RegExp(`\\bget ${key}\\(\\)\\{return [\\w.()]+;\\}`);
+ const setterPattern=(key:string)=>new RegExp(`\\bset ${key}\\((?:value|v)\\)\\{[\\w.]+=\\s*(?:value|v);\\}`);
  return controllers.map(name=>{
   let source=readFileSync(new URL('../../web/'+name+'.ts',import.meta.url),'utf8');
   if(name==='record-screen'){
@@ -29,7 +32,7 @@ export function controllerSource(...controllers:Controller[]):string {
   }
   const file=ts.createSourceFile(name+'.ts',source,ts.ScriptTarget.Latest,true);
   const factory=file.statements.find(ts.isFunctionDeclaration);
-  if(!factory?.body||!factory.name||!main.includes('='+factory.name.text+'(ports)'))throw Error('Unbound controller '+name);
+  if(!factory?.body||!factory.name||!(mainPorts+main).includes('= '+factory.name.text+'(ports)')&&!(mainPorts+main).includes('='+factory.name.text+'(ports)'))throw Error('Unbound controller '+name);
   const statements=factory.body.statements;
   const result=statements.at(-1);
   if(!result||!ts.isReturnStatement(result))throw Error('Missing controller result '+name);
@@ -38,12 +41,12 @@ export function controllerSource(...controllers:Controller[]):string {
   function visit(node:ts.Node){
    if(ts.isPropertyAccessExpression(node)&&ts.isIdentifier(node.expression)&&node.expression.text==='live'){
     const key=node.name.text;
-    if(!ports.includes('get '+key+'(){return '+key+';}'))throw Error('Unexpected port binding '+key);
+    if(!getterPattern(key).test(ports))throw Error('Unexpected port binding '+key);
     const parent=node.parent;
     const writes=ts.isBinaryExpression(parent)&&parent.left===node&&parent.operatorToken.kind===ts.SyntaxKind.EqualsToken
      ||ts.isPostfixUnaryExpression(parent)
      ||ts.isPrefixUnaryExpression(parent)&&(parent.operator===ts.SyntaxKind.PlusPlusToken||parent.operator===ts.SyntaxKind.MinusMinusToken);
-    if(writes&&!ports.includes('set '+key+'(value){'+key+'=value;}'))throw Error('Unexpected port write '+key);
+    if(writes&&!setterPattern(key).test(ports))throw Error('Unexpected port write '+key);
     text+=source.slice(start,node.getStart(file))+key;
     start=node.end;
    }else ts.forEachChild(node,visit);

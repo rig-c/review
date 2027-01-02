@@ -53,7 +53,7 @@ test('#496 one framing box encloses declared stage and initial drawn bounds in r
 async function singleControlReadbackHarness(h:ReturnType<typeof rigFramingHarness>) {
  const source=await readFile(new URL('../web/main.ts',import.meta.url),'utf8')+controllerSource('inspection-screen');
  const start=source.indexOf('function controlState()'),end=source.indexOf('async function inspectControlTime(',start);
- const sharedStart=source.indexOf('function applyControlLayers('),sharedEnd=source.indexOf('const pairScreen=bindPairScreen(',sharedStart);
+ const sharedStart=source.indexOf('function applyControlLayers('),sharedEnd=source.indexOf('pairScreen=bindMainPairScreen(',sharedStart);
  expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start);
  expect(sharedStart).toBeGreaterThan(0);expect(sharedEnd).toBeGreaterThan(sharedStart);
  const script=`function open(viewport,source){

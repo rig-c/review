@@ -63,7 +63,7 @@ test('a disposed rig cannot attach or acknowledge its hosted publication after n
 });
 
 test('disposing a rig invalidates queued reference callbacks and releases its video', () => {
-  const generation = between('let referenceGeneration = 0;', 'let axisInspection = false;');
+  const generation = between('let referenceGeneration = 0;', 'const audioPlaying = new Set<HTMLAudioElement>();');
   const disposeBody = between('function disposeScreen()', "window.addEventListener('pagehide',disposeScreen");
   const body = transpiler.transformSync(generation + disposeBody);
   for (const managed of [false,true]) {

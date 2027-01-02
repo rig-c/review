@@ -1,5 +1,5 @@
 import {jobBytes, jobDigest, jobJson, loadJobVideo, referenceHash, seekJobVideo} from './job-session-resources.ts';
-import {checkpointEvidencePair} from '../src/checkpoint-evidence-packet.ts';
+import {checkpointEvidencePair, isRecord} from '../src/checkpoint-evidence-packet.ts';
 import type {DisplayPublicationV3, JobCheckpointEvidence, JobCheckpointTable, JobInterviewDiagnostics, JobPlanTextProjection, RecordSource} from '../src/job-contract.ts';
 import {isRecordSource, jobPlanTextForSource, sourceSnapshot} from './job-session-source.ts';
 import {jobPublicationRoutes} from './job-session-transport.ts';
@@ -99,17 +99,22 @@ export interface JobPreparedInspection {
 export async function prepareJobInspection(display: DisplayPublicationV3, signal: AbortSignal, formsOnly=false, preloadVisuals=true): Promise<JobPreparedInspection> {
     const routes = jobPublicationRoutes(display, location.origin);
     const metadata = await jobJson<JobInspectionMetadataV3>(routes.api('review'), signal);
+    if (signal.aborted)
+        throw new Error('JOB_PRELOAD_CANCELLED');
+    if (!isRecord(metadata) || !isRecord(metadata.capabilities))
+        throw new Error('JOB_DISPLAY_MISMATCH');
     const publishedSource = display.publication.source;
     const record = isRecordSource(publishedSource);
-    const recordRig = record && (metadata.manifest !== undefined || metadata.reviewedSource !== undefined);
+    const hasOwnDefined = (key: string) => Object.hasOwn(metadata, key) && metadata[key] !== undefined;
+    const recordRig = record && (hasOwnDefined('manifest') || hasOwnDefined('reviewedSource'));
     if (record) {
-        if (!metadata.recordSource || !metadata.capabilities || (!recordRig && metadata.capabilities.playback) ||
+        if (!metadata.recordSource || (!recordRig && metadata.capabilities.playback) ||
             metadata.sourceHash !== publishedSource.sourceHash ||
             sourceSnapshot(metadata.recordSource) !== sourceSnapshot(publishedSource)) {
             throw new Error('JOB_DISPLAY_MISMATCH');
         }
     }
-    else if (!metadata.manifest || !metadata.reviewedSource ||
+    else if (!isRecord(metadata.manifest) || !isRecord(metadata.reviewedSource) ||
         metadata.manifest.id !== publishedSource.package.id ||
         metadata.manifest.revision !== publishedSource.package.revision ||
         (metadata.reviewedSource.rig?.sha256 ?? null) !== (publishedSource.model?.sha256 ?? null)) {
@@ -129,20 +134,37 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
         if (disposed)
             return;
         disposed = true;
-        for (const video of media) {
-            video.pause();
-            video.removeAttribute('src');
-            video.load();
+        const errors: unknown[] = [];
+        const attempt = (fn: () => void) => {
+            try { fn(); } catch (error) { errors.push(error); }
+        };
+        const currentMedia = media.splice(0);
+        const currentUrls = objectUrls.splice(0);
+        const currentPlayer = player;
+        const currentAssets = assets;
+        player = null;
+        assets = null;
+        inspection = null;
+        for (const video of currentMedia) {
+            attempt(() => {
+                video.pause();
+                video.removeAttribute('src');
+                video.load();
+            });
         }
-        player?.dispose();
-        assets?.dispose();
-        for (const url of objectUrls)
-            URL.revokeObjectURL(url);
+        attempt(() => currentPlayer?.dispose());
+        attempt(() => currentAssets?.dispose());
+        for (const url of currentUrls)
+            attempt(() => URL.revokeObjectURL(url));
+        if (errors.length === 1)
+            throw errors[0];
+        if (errors.length > 1)
+            throw new AggregateError(errors, 'JOB_DISPOSE_FAILED');
     };
     async function visualBytes(url: string, hash?: string, maximum = 128 * 1024 * 1024,
         hashRefusal = 'JOB_SOURCE_MISMATCH') {
         const bytes = await jobBytes(url, signal, maximum);
-        if (hash && await jobDigest(bytes) !== hash)
+        if (hash !== undefined && await jobDigest(bytes) !== hash)
             throw new Error(hashRefusal);
         if (disposed || signal.aborted) throw new Error('JOB_PRELOAD_CANCELLED');
         return bytes;
@@ -200,6 +222,8 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
             // The retained viewer uses the first published set's rig. Every question must bind to that same version.
             let rigVersion: number | undefined;
             for (const binding of bindings) {
+                if (!isRecord(binding))
+                    throw new Error('JOB_DISPLAY_MISMATCH');
                 const question = interview.questions.find(row =>
                     row?.set?.question === binding.questionId && row.set?.id === binding.setId);
                 const context = question?.set?.context;
@@ -229,17 +253,29 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
         const preload: Promise<void>[] = [];
         const source = display.publication.source;
         const checkpointEvidence: NonNullable<JobPreparedInspection['checkpointEvidence']>[number][] = [];
+        const rawSourceEvidence: unknown = source.checkpointEvidence;
+        const rawMetadataEvidence: unknown = metadata.checkpointEvidence;
         if (Object.hasOwn(metadata, 'checkpointEvidence') !== Object.hasOwn(source, 'checkpointEvidence') ||
-            source.checkpointEvidence !== undefined && (!Array.isArray(metadata.checkpointEvidence) ||
-                metadata.checkpointEvidence.length !== source.checkpointEvidence.length)) {
+            rawSourceEvidence !== undefined && (!Array.isArray(rawSourceEvidence) ||
+                !Array.isArray(rawMetadataEvidence) ||
+                rawMetadataEvidence.length !== rawSourceEvidence.length)) {
             throw new Error('CHECKPOINT_EVIDENCE_INVALID');
         }
         for (const [index, packet] of (source.checkpointEvidence ?? []).entries()) {
             checkpointEvidencePair(packet);
+            const rawPacket: unknown = packet;
+            if (!isRecord(rawPacket) || !Array.isArray(rawPacket.tiles))
+                throw new Error('CHECKPOINT_EVIDENCE_INVALID');
+            for (let tileIndex = 0; tileIndex < rawPacket.tiles.length; tileIndex++) {
+                if (!Object.hasOwn(rawPacket.tiles, tileIndex) || !isRecord(rawPacket.tiles[tileIndex]))
+                    throw new Error('CHECKPOINT_EVIDENCE_INVALID');
+            }
             const projection = metadata.checkpointEvidence?.[index];
+            const rawProjection: unknown = projection;
             const tableUrl = `/api/checkpoint-evidence/${packet.checkpointId}/table`;
             // #1229: the pair is an ordinary comparison; a record packet names its plan step as its checkpoint.
-            if (!projection?.table || !source.plan?.steps.some(step => step.id === packet.planStepId) ||
+            if (!isRecord(rawProjection) || !isRecord(rawProjection.table) || !projection?.table ||
+                !Array.isArray(source.plan?.steps) || !source.plan.steps.some(step => step.id === packet.planStepId) ||
                 source.subject === 'plan' && packet.planStepId !== packet.checkpointId ||
                 sourceSnapshot(projection) !== sourceSnapshot({...packet,
                     tiles: packet.tiles.map((tile, tileIndex) => ({...tile,
@@ -272,6 +308,8 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
             })());
         }
         for (const reference of preloadVisuals ? metadata.manifest?.references ?? [] : []) {
+            if (!isRecord(reference))
+                throw new Error('JOB_VISUAL_UNAVAILABLE');
             if (reference.id === metadata.sourcePainting?.id) continue;
             preload.push((async () => {
                 const hash = referenceHash(metadata.referenceHashes, reference.id);
@@ -300,59 +338,83 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
                 else {
                     // Pose references retain their own declared points. No inferred rig mapping.
                     const bytes = await visualBytes(routes.asset(reference.path), hash);
-                    const pose = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-                    const element = document.createElement('canvas');
-                    if (!Number.isSafeInteger(pose.width) || !Number.isSafeInteger(pose.height) || pose.width <= 0 || pose.height <= 0) {
+                    let pose: unknown;
+                    try {
+                        pose = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+                    } catch {
                         throw new Error('JOB_VISUAL_UNAVAILABLE');
                     }
-                    element.width = pose.width;
-                    element.height = pose.height;
+                    const element = document.createElement('canvas');
+                    if (!isRecord(pose) || !Number.isSafeInteger(pose.width) || !Number.isSafeInteger(pose.height) || (pose.width as number) <= 0 || (pose.height as number) <= 0) {
+                        throw new Error('JOB_VISUAL_UNAVAILABLE');
+                    }
+                    element.width = pose.width as number;
+                    element.height = pose.height as number;
                     const context = element.getContext('2d');
                     if (!context)
                         throw new Error('JOB_VISUAL_UNAVAILABLE');
-                    const draw = async (time: number) => {
-                        context.clearRect(0, 0, element.width, element.height);
-                        context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--fg-strong');
+                    const draw = async (time: number, abort?: AbortSignal) => {
+                        if (disposed || abort?.aborted)
+                            throw new Error('JOB_PRELOAD_CANCELLED');
+                        if (!Number.isFinite(time))
+                            throw new Error('REFERENCE_OUT_OF_DOMAIN');
+                        const points: {name: string; x: number; y: number}[] = [];
                         if (pose.spec === 'rig-pose-sequence/1') {
-                            const frames = pose.frames as {
-                                t: number;
-                                people: {
-                                    joints: Record<string, {
-                                        at?: [
-                                            number,
-                                            number
-                                        ];
-                                    }>;
-                                }[];
-                            }[];
-                            const first = frames[0]?.t;
-                            const frame = frames.filter(frame => frame.t - first <= time).at(-1);
-                            if (!frame || time > frames.at(-1)!.t - first)
+                            if (!Array.isArray(pose.frames))
+                                throw new Error('JOB_VISUAL_UNAVAILABLE');
+                            if (pose.frames.length === 0)
                                 throw new Error('REFERENCE_OUT_OF_DOMAIN');
-                            for (const person of frame.people)
+                            const frames: {t: number; people: unknown[]}[] = [];
+                            for (let frameIndex = 0; frameIndex < pose.frames.length; frameIndex++) {
+                                const rawFrame: unknown = Object.hasOwn(pose.frames, frameIndex) ? pose.frames[frameIndex] : undefined;
+                                if (!isRecord(rawFrame) || typeof rawFrame.t !== 'number' || !Number.isFinite(rawFrame.t) || !Array.isArray(rawFrame.people))
+                                    throw new Error('JOB_VISUAL_UNAVAILABLE');
+                                frames.push({t: rawFrame.t, people: rawFrame.people});
+                            }
+                            const first = frames[0]!.t;
+                            const last = frames.at(-1)!.t;
+                            const frame = frames.filter(item => item.t - first <= time).at(-1);
+                            if (!frame || time > last - first)
+                                throw new Error('REFERENCE_OUT_OF_DOMAIN');
+                            for (let personIndex = 0; personIndex < frame.people.length; personIndex++) {
+                                const person: unknown = Object.hasOwn(frame.people, personIndex) ? frame.people[personIndex] : undefined;
+                                if (!isRecord(person) || !isRecord(person.joints))
+                                    throw new Error('JOB_VISUAL_UNAVAILABLE');
                                 for (const [name, joint] of Object.entries(person.joints)) {
-                                    if (!joint.at)
+                                    if (!isRecord(joint))
+                                        throw new Error('JOB_VISUAL_UNAVAILABLE');
+                                    if (joint.at === undefined)
                                         continue;
-                                    context.beginPath();
-                                    context.arc(joint.at[0], joint.at[1], 3, 0, Math.PI * 2);
-                                    context.fill();
-                                    context.fillText(name, joint.at[0] + 4, joint.at[1]);
+                                    if (!Array.isArray(joint.at) || joint.at.length !== 2 ||
+                                        typeof joint.at[0] !== 'number' || typeof joint.at[1] !== 'number' ||
+                                        !Number.isFinite(joint.at[0]) || !Number.isFinite(joint.at[1]))
+                                        throw new Error('JOB_VISUAL_UNAVAILABLE');
+                                    points.push({name, x: joint.at[0], y: joint.at[1]});
                                 }
+                            }
                         }
                         else if (pose.schema === 'rig-review-pose/1') {
-                            for (const joint of pose.joints as {
-                                id: string;
-                                x: number;
-                                y: number;
-                            }[]) {
-                                context.beginPath();
-                                context.arc(joint.x, joint.y, 3, 0, Math.PI * 2);
-                                context.fill();
-                                context.fillText(joint.id, joint.x + 4, joint.y);
+                            if (!Array.isArray(pose.joints))
+                                throw new Error('JOB_VISUAL_UNAVAILABLE');
+                            for (let jointIndex = 0; jointIndex < pose.joints.length; jointIndex++) {
+                                const joint: unknown = Object.hasOwn(pose.joints, jointIndex) ? pose.joints[jointIndex] : undefined;
+                                if (!isRecord(joint) || typeof joint.id !== 'string' ||
+                                    typeof joint.x !== 'number' || typeof joint.y !== 'number' ||
+                                    !Number.isFinite(joint.x) || !Number.isFinite(joint.y))
+                                    throw new Error('JOB_VISUAL_UNAVAILABLE');
+                                points.push({name: joint.id, x: joint.x, y: joint.y});
                             }
                         }
                         else
                             throw new Error('JOB_VISUAL_UNAVAILABLE');
+                        context.clearRect(0, 0, element.width, element.height);
+                        context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--fg-strong');
+                        for (const point of points) {
+                            context.beginPath();
+                            context.arc(point.x, point.y, 3, 0, Math.PI * 2);
+                            context.fill();
+                            context.fillText(point.name, point.x + 4, point.y);
+                        }
                     };
                     await draw(0);
                     references.push({ id: reference.id, label: reference.label, element,
@@ -369,10 +431,14 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
             }));
         }
         for (const part of preloadVisuals ? parts?.items ?? [] : []) {
+            if (!isRecord(part))
+                throw new Error('JOB_VISUAL_UNAVAILABLE');
             preload.push(image(routes.api('stage-parts/image/' + part.index), part.imageHash)
                 .then(element => { element.alt = part.name; partImages.set(part.name, element); }));
         }
         for (const page of preloadVisuals ? parts?.pages ?? [] : []) {
+            if (!isRecord(page))
+                throw new Error('JOB_VISUAL_UNAVAILABLE');
             preload.push(image(routes.api('stage-parts/page/' + page.index))
                 .then(element => { partPages.set(page.index, element); }));
         }
@@ -390,9 +456,11 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
             throw failed.reason;
         // A record's bound rig is drawn by the shared workspace. This inspection prepares its forms.
         if (!formsOnly && !recordRig && metadata.manifest?.model) {
+            const modelHash = metadata.reviewedSource?.rig?.sha256;
+            if (!modelHash || !isRecord(metadata.feedbackCatalog))
+                throw new Error('JOB_DISPLAY_MISMATCH');
             const runtime = await import('@rig-c/play');
             const modelUrl = routes.asset(metadata.manifest.model);
-            const modelHash = metadata.reviewedSource!.rig!.sha256;
             const setsUrl = metadata.manifest.sets ? routes.asset(metadata.manifest.sets) : null;
             const checkedFetch = new Proxy(fetch, { apply: async (_target, _receiver, args: Parameters<typeof fetch>) => {
                     const url = String(args[0]);
@@ -408,14 +476,20 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
             const parts = await import('./part-selection.ts');
             const catalog = await parts.loadPartModel(modelUrl, modelHash, metadata.feedbackCatalog.slots ?? [], checkedFetch);
             resetToSetup = (setup = true) => {
+                if (disposed)
+                    return;
                 player?.dispose();
-                player = new runtime.RigPlayer(rigRoot, loadedAssets);
-                inspection = new parts.PartInspection();
-                inspection.register('single', catalog.entries, player);
+                player = null;
+                inspection = null;
+                const nextPlayer = new runtime.RigPlayer(rigRoot, loadedAssets);
+                const nextInspection = new parts.PartInspection();
+                player = nextPlayer;
+                inspection = nextInspection;
+                nextInspection.register('single', catalog.entries, nextPlayer);
                 if (setup) {
-                    player.clear(0, {mix: 0});
-                    player.draw();
-                    inspection.present('single');
+                    nextPlayer.clear(0, {mix: 0});
+                    nextPlayer.draw();
+                    nextInspection.present('single');
                 }
             };
             resetToSetup();
@@ -425,7 +499,7 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
         if (signal.aborted)
             throw new Error('JOB_PRELOAD_CANCELLED');
         // Preloads can finish out of order. Restore the producer's declared display order.
-        const order = [metadata.sourcePainting?.id, ...(metadata.manifest?.references.map(reference => reference.id) ?? [])];
+        const order = [metadata.sourcePainting?.id, ...(metadata.manifest?.references?.map(reference => reference.id) ?? [])];
         references.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
         return {
             display, metadata, interview, parts, partImages, partPages, checkpointEvidence, references, assets, rigRoot,
@@ -437,7 +511,11 @@ export async function prepareJobInspection(display: DisplayPublicationV3, signal
         };
     }
     catch (error) {
-        dispose();
+        try {
+            dispose();
+        } catch {
+            // Preserve the preload failure that triggered cleanup.
+        }
         throw error;
     }
 }
