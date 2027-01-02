@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
-const targets = ['files', 'parts', 'package', 'record'].map(name =>
+const targets = ['files', 'parts', 'package-snapshot', 'record'].map(name =>
   fileURLToPath(new URL('../../src/job-source-' + name + '.ts', import.meta.url)));
 const readTargets = () => targets.map(path => readFileSync(path, 'utf8'));
 const digest = (texts: string[]) => createHash('sha256').update(JSON.stringify(texts)).digest('hex');
@@ -35,7 +35,7 @@ export function installAggregateProbe(mode: 'record' | 'referenced' | 'retained'
   });
   const loaded = new Set<string>();
   Bun.plugin({name: 'aggregate-limit-child-only', setup(builder) {
-    builder.onLoad({filter: /\/src\/job-source-(files|parts|package|record)\.ts$/}, ({path}) => {
+    builder.onLoad({filter: /\/src\/job-source-(files|parts|package-snapshot|record)\.ts$/}, ({path}) => {
       assert.ok(targets.includes(path) && !loaded.has(path), path);
       loaded.add(path);
       return {contents: patched[targets.indexOf(path)]!, loader: 'ts'};
