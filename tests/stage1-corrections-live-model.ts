@@ -156,7 +156,7 @@ test('#562(ii) handoffText renders joined draft provenance vs installed tools wi
    sliceBetween('function showInspector(','function bindInspector('),
    sliceBetween('function chestEvaluation(','const environmentInputs='),
    sliceBetween('function boneSetup(','async function exportMesh('),
-   sliceBetween('async function undoApply(','publicEditor={'),
+   sliceBetween('async function undoApply(','publicEditor=createStagePublicEditor('),
    sliceBetween('const rigStageJobState=','function renderAppliedBlocks('),
    sliceBetween('async function applyRetarget(','/** The handoff line (#101):'),
    sliceBetween('async function resetRebuild(','async function swapRig('),
