@@ -1,41 +1,29 @@
 import { randomUUID } from 'node:crypto';
-import { constants, lstatSync } from 'node:fs';
-import { mkdir, open, type copyFile } from 'node:fs/promises';
+import { lstatSync } from 'node:fs';
+import { mkdir, type copyFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { HandoffError } from './handoff.ts';
-import { checkedPath, readProject, readRegular } from './interview-project.ts';
-import { jobHash, requestDigest } from './job-api-common.ts';
-import { parsePublishedChestLandmarks } from './job-api-edits.ts';
-import { parseJobInterviewDiagnostics } from './job-api-interview.ts';
-import { commitFields, parsePlanIdentity } from './job-api-record-context.ts';
+import { checkedPath } from './interview-project.ts';
+import { jobHash } from './job-api-common.ts';
 import { assertJobApiSchema, parseRecordFreeze, stripPackageResultKind } from './job-api-requests.ts';
-import { checkpointEvidenceFields, checkpointEvidenceMetadata } from './job-checkpoint-evidence.ts';
+import { checkpointEvidenceMetadata } from './job-checkpoint-evidence.ts';
 import {
-  JOB_API_V3_SCHEMA, maxSourceFiles, type JobFileIdentity,
-  type JobModelSourceBinding, type JobPartsEnumerator, type JobPublishRequest, type JobSourceBinding,
+  JOB_API_V3_SCHEMA, maxSourceFiles,
+  type JobFileIdentity, type JobPartsEnumerator, type JobPublishRequest,
   type PackageResultV3, type PublishRequestV3, type RecordPublicationReader, type RecordResult,
 } from './job-contract.ts';
-import { previousDraftFields } from './job-previous-draft.ts';
-import { JobError, jobPath, jobSha } from './job-validation.ts';
-import {
-  admitPreviousBuild, loadJobReview, parsePreviousBuild, previousBuildFileError,
-  readCandidateSealedBytes, readPreviousBuildFile,
-} from './manifest.ts';
-import { openKey } from './open.ts';
+import { JobError } from './job-validation.ts';
+import { loadJobReview } from './manifest.ts';
 import { assertReviewUnchanged } from './reference.ts';
-import { assertPublishedChestLandmarks, supportsPublishedChestLandmarks } from './job-source-edits.ts';
+import { assertPublishedChestLandmarks } from './job-source-edits.ts';
+import { assertJobRoot, assertJobSourceCurrent, rootRelative } from './job-source-files.ts';
+import { assertSnapshotReloadUnchanged, buildRetainedPackageSource, writePackageSnapshotFiles } from './job-source-package-snapshot.ts';
 import {
-  jobPreviousBuildFiles, packageSourceDigest, parseAnsweredDirectionFeedbackReferences,
-  publishedIdentities,
-} from './job-source-evidence.ts';
-import {
-  assertJobRoot, assertJobSourceCurrent, candidateSealFiles, maxFileBytes, maxSourceBytes, rootRelative,
-  sourceBytes,
-} from './job-source-files.ts';
-import { collectQuestionFiles } from './job-source-package-files.ts';
+  collectWantedPackageFiles, readFrozenPackageRecord, validatePackageReviewAlignment, validatePublishedPackageContext,
+} from './job-source-package-validate.ts';
 import { admitPreviousDraftAssets, prepareParts } from './job-source-parts.ts';
 import { prepareJobRecordSource } from './job-source-record.ts';
-import { assertRetainedSnapshotIntact, cloneRetainedFile, removeOwnedJobSnapshot } from './job-source-snapshot.ts';
+import { assertRetainedSnapshotIntact, removeOwnedJobSnapshot } from './job-source-snapshot.ts';
 import type {
   JobPublicationReader, JobPublishedContext, JobRetainedRecordSource, JobRetainedSource,
   JobRetainedSourceV3, JobRootIdentity,
@@ -146,69 +134,13 @@ export async function prepareJobSource(options: {
     if (record?.path !== 'project.json') throw new JobError('JOB_CURRENT_RECORD_MISSING');
     if (request.result.selector.record !== record.sha256) throw new JobError('JOB_CURRENT_RECORD_MISMATCH');
   }
-  let project: ReturnType<typeof readProject> | null = null;
-  try {
-    let hasProject = false;
-    try { lstatSync(join(root.path, 'project.json')); hasProject = true; }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    if (hasProject && record?.path !== 'project.json')
-      throw new JobError(candidate ? 'JOB_SOURCE_MISMATCH' : 'JOB_FREEZE_REQUIRED');
-    if (record) {
-      const bytes = sourceBytes(root.path, record.path);
-      if (jobHash(bytes) !== record.sha256) throw new JobError('JOB_RECORD_MOVED');
-      try { JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
-      catch { throw new JobError('JOB_RECORD_INCOMPLETE'); }
-      if (record.path === 'project.json') {
-        project = readProject(root.path, options.projectNow, 'package');
-      }
-    } else {
-      try { lstatSync(join(root.path, 'project.json')); throw new JobError('JOB_FREEZE_REQUIRED'); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    }
-  } catch (error) {
-    if (error instanceof JobError) throw error;
-    throw new JobError('JOB_RECORD_INCOMPLETE');
-  }
+  const project = readFrozenPackageRecord(root, record, candidate, options.projectNow);
   const context: JobPublishedContext = options.readPublished && record ? await options.readPublished({
     root: root.path, record, result: request.result,
   }) : { selector: request.result.selector, plan: null, parts: null, subjects: [], partIds: [], files: [] };
-  if (Object.hasOwn(context, 'directionReview')) throw new JobError('JOB_SOURCE_INVALID');
-  if (project && !options.readPublished) {
-    throw new JobError('JOB_SOURCE_UNRETAINABLE', 'CREATE_PUBLICATION_CONTRACT_UNAVAILABLE');
-  }
-  if (requestDigest(context.selector) !== requestDigest(request.result.selector)) throw new JobError('JOB_SOURCE_MISMATCH');
-  if (context.selector?.kind === 'current' && (context.plan !== null ||
-      Object.hasOwn(context, 'previousDraft') || Object.hasOwn(context, 'previousBuild') ||
-      Object.hasOwn(context, 'answeredDirectionFeedback') ||
-      (context.selector.output !== 'rig' && Object.hasOwn(context, 'chestLandmarks')) ||
-      Object.hasOwn(context, 'checkpointEvidence'))) {
-    throw new JobError('JOB_SOURCE_MISMATCH');
-  }
-  const answeredDirectionFeedback = Object.hasOwn(context, 'answeredDirectionFeedback')
-    ? parseAnsweredDirectionFeedbackReferences(context.answeredDirectionFeedback) : undefined;
-  if (answeredDirectionFeedback && context.selector?.kind !== 'post') {
-    throw new JobError('JOB_ANSWERED_DIRECTION_FEEDBACK_INVALID');
-  }
-  const previousBuild = Object.hasOwn(context, 'previousBuild') ? parsePreviousBuild(context.previousBuild) : undefined;
-  if (previousBuild && context.selector?.kind !== 'rig' && context.selector?.kind !== 'post')
-    throw new JobError('JOB_PREVIOUS_BUILD_INVALID');
-  const build = previousBuild ? {previousBuild} : {};
-  if (context.plan !== null) {
-    parsePlanIdentity(context.plan, 'JOB_SOURCE_MISMATCH', Number.POSITIVE_INFINITY);
-    const {steps} = context.plan;
-    for (let index = 0; index < steps.length; index++) {
-      if (!Object.hasOwn(steps, index)) throw new JobError('JOB_SOURCE_MISMATCH');
-    }
-  }
-  const declared = publishedIdentities(context);
-  const previous = previousDraftFields(context, context.selector, declared);
-  const evidence = checkpointEvidenceFields(context, context.plan, context.subjects, declared);
-  const hasChestLandmarks = Object.hasOwn(context, 'chestLandmarks');
-  if (hasChestLandmarks && !supportsPublishedChestLandmarks(context.selector)) throw new JobError('JOB_SOURCE_MISMATCH');
-  const chestLandmarks = hasChestLandmarks ? parsePublishedChestLandmarks(context.chestLandmarks) : undefined;
-  const chest = chestLandmarks ? {chestLandmarks} : {};
-  const commit = commitFields(context);
-  checkpointEvidenceMetadata(root.path, evidence.checkpointEvidence);
+  const {
+    answeredDirectionFeedback, previousBuild, build, declared, previous, evidence, chestLandmarks, chest, commit,
+  } = validatePublishedPackageContext(root.path, request, context, project, Boolean(options.readPublished));
   let review: Awaited<ReturnType<typeof loadJobReview>>;
   try {
     const target = checkedPath(root.path, request.result.path, lstatSync(join(root.path, request.result.path)).isDirectory());
@@ -220,62 +152,13 @@ export async function prepareJobSource(options: {
         error.code === 'JOB_CANDIDATE_RECEIPT_MISMATCH' || error.code === 'JOB_CANDIDATE_TAKE_SEAL_MISMATCH')) throw error;
     throw new JobError('JOB_SOURCE_MISMATCH', error instanceof HandoffError ? error.message : undefined);
   }
-  const candidateFiles = candidateSealFiles(candidate, review.direction?.file);
-  if (review.manifest.previousBuild && context.selector?.kind === 'current') throw new JobError('JOB_SOURCE_MISMATCH');
-  if (review.manifest.previousBuild && requestDigest(review.manifest.previousBuild) !== requestDigest(previousBuild ?? null))
-    throw new JobError('JOB_PREVIOUS_BUILD_INVALID');
-  if (context.selector?.kind === 'current') {
-    const {output} = context.selector;
-    if (output === 'parts'
-      ? !context.parts || !Array.isArray(context.partIds) || !context.partIds.length || !!review.manifest.model || !!review.reviewedSource.rig || !!review.direction
-      : !review.manifest.model || !review.reviewedSource.rig || context.parts !== null || (output === 'direction' ? !review.direction : !!review.direction)) {
-      throw new JobError('JOB_CURRENT_OUTPUT_MISMATCH');
-    }
-  }
-  const previousBuildSeals = previousBuild && jobPreviousBuildFiles(previousBuild, root.path, review.root, declared);
-  if (previousBuild) {
-    if (!review.manifest.model || (context.selector?.kind === 'post' && !review.direction))
-      throw new JobError('JOB_PREVIOUS_BUILD_INVALID');
-    if (!review.manifest.previousBuild) admitPreviousBuild(review.root, previousBuild);
-  }
-  if (answeredDirectionFeedback && !review.direction) throw new JobError('JOB_ANSWERED_DIRECTION_FEEDBACK_INVALID');
-  const wanted = new Map<string, string | null>();
-  function add(path: string, sha256: string | null = null): void {
-    jobPath(path);
-    const existing = wanted.get(path);
-    if (existing && sha256 && existing !== sha256) {
-      const previousFile = previousBuildSeals?.get(path);
-      if (previousFile) throw previousBuildFileError(previousFile.path, 'conflicting publication seals');
-      throw new JobError('JOB_SOURCE_MISMATCH');
-    }
-    wanted.set(path, sha256 ?? existing ?? null);
-  }
-  for (const path of review.files) {
-    const expected = path === review.manifest.sceneReport?.path ? review.manifest.sceneReport.sha256 : undefined;
-    add(rootRelative(root.path, resolve(review.root, path)), expected);
-  }
-  for (const {file} of candidateFiles) add(file.path, file.sha256);
-  if (candidate && review.reviewedSource.rig) add(review.reviewedSource.rig.path, review.reviewedSource.rig.sha256);
-  for (const file of review.handoff?.record.files ?? []) add(rootRelative(root.path, resolve(review.root, file.path)), file.sha256);
-  if (review.handoff?.source && review.handoff.record.source) {
-    add(rootRelative(root.path, review.handoff.source), review.handoff.record.source.sha256);
-  }
-  if (record) add(record.path, record.sha256);
-  const questionFiles = collectQuestionFiles(
-    { jobPath, jobSha, jobHash, sourceBytes },
-    root.path,
-    project?.questions ?? [],
-    project?.interview.records ?? [],
+  const {candidateFiles, previousBuildSeals} = validatePackageReviewAlignment(
+    root.path, review, context, candidate, previousBuild, declared, answeredDirectionFeedback,
   );
-  for (const file of [...declared, ...questionFiles.required]) add(file.path, file.sha256);
-  for (const file of questionFiles.optional) {
-    if (!wanted.has(file.path)) add(file.path, file.sha256);
-  }
-  if (wanted.size > maxSourceFiles) {
-    throw new JobError('JOB_SOURCE_UNRETAINABLE', `retained source files ${wanted.size} exceed the ${maxSourceFiles}-file limit`);
-  }
+  const {wanted, add} = collectWantedPackageFiles(
+    root.path, review, record, candidate, candidateFiles, previousBuildSeals, declared, project,
+  );
   const snapshotRoot = join(options.stateRoot, 'snapshots', randomUUID());
-  const seals: JobFileIdentity[] = [];
   let snapshotIdentity: {dev: number; ino: number} | null = null;
   try {
     await mkdir(dirname(snapshotRoot), {recursive: true, mode: 0o700});
@@ -287,140 +170,35 @@ export async function prepareJobSource(options: {
       parts.identity ? parts.bytes.get(parts.identity.manifest.path) : undefined);
     for (const [path, bytes] of parts.bytes) add(path, jobHash(bytes));
     if (wanted.size > maxSourceFiles) throw new JobError('JOB_SOURCE_UNRETAINABLE', 'PARTS_REFERENCE_LIMIT');
-    let size = 0;
-    const directories = new Set([snapshotRoot, dirname(snapshotRoot), options.stateRoot]);
-    for (const [path, expected] of [...wanted].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
-      const destination = join(snapshotRoot, path);
-      const previousFile = previousBuildSeals?.get(path);
-      const candidateFile = candidateFiles.find(({file}) => file.path === path);
-      const memoryBytes = previousFile ? readPreviousBuildFile(review.root, previousFile) :
-        candidateFile ? readCandidateSealedBytes(root.path, candidateFile.file, candidateFile.code) :
-        previousAssets?.get(path) ?? parts.bytes.get(path);
-      let bytes: Buffer;
-      let sha256: string;
-      if (memoryBytes !== undefined) {
-        bytes = memoryBytes;
-        sha256 = previousFile?.sha256 ?? jobHash(bytes);
-      } else {
-        const source = checkedPath(root.path, jobPath(path));
-        const before = lstatSync(source);
-        if (!before.isFile() || before.size > maxFileBytes) throw new Error('File type or size exceeds interview limits');
-        await cloneRetainedFile(source, destination, options.copySnapshotFile);
-        const after = lstatSync(source);
-        if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size ||
-            before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw new JobError('JOB_SOURCE_MISMATCH');
-        const sourceHash = jobHash(readRegular(checkedPath(root.path, jobPath(path)), maxFileBytes));
-        bytes = readRegular(destination, maxFileBytes);
-        sha256 = jobHash(bytes);
-        if (sourceHash !== sha256) throw new JobError('JOB_SOURCE_MISMATCH');
-      }
-      size += bytes.length;
-      if (size > maxSourceBytes) {
-        throw new JobError('JOB_SOURCE_UNRETAINABLE', `retained source bytes ${size} exceed the ${maxSourceBytes}-byte limit`);
-      }
-      if (expected && sha256 !== expected) throw new JobError(path === record?.path ? 'JOB_RECORD_MOVED' : 'JOB_SOURCE_MISMATCH');
-      if (memoryBytes !== undefined) {
-        await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
-        const file = await open(destination, 'wx', 0o600);
-        try { await file.writeFile(bytes); await file.sync(); }
-        finally { await file.close(); }
-      } else {
-        const file = await open(destination, constants.O_RDONLY | constants.O_NOFOLLOW);
-        try { await file.chmod(0o600); await file.sync(); }
-        finally { await file.close(); }
-      }
-      let directory = dirname(destination);
-      while (directory !== snapshotRoot) {
-        directories.add(directory);
-        directory = dirname(directory);
-      }
-      seals.push({ path, sha256 });
-    }
-    for (const directory of [...directories].sort((a, b) => b.length - a.length)) {
-      const handle = await open(directory, 'r');
-      try { await handle.sync(); }
-      finally { await handle.close(); }
-      options.afterDirectorySync?.(directory);
-    }
+    const seals = await writePackageSnapshotFiles({
+      rootPath: root.path, reviewRoot: review.root, stateRoot: options.stateRoot, snapshotRoot,
+      record, wanted, previousBuildSeals, candidateFiles, previousAssets, partsBytes: parts.bytes,
+      copySnapshotFile: options.copySnapshotFile, afterDirectorySync: options.afterDirectorySync,
+    });
     if (candidate) {
       // Preserve the named seal refusals when a source moves after the copy.
       const live = await loadJobReview(review.manifestPath, root.path, context.selector);
-      if (live.sourceHash !== review.sourceHash || requestDigest(live.reviewedSource) !== requestDigest(review.reviewedSource))
-        throw new JobError('JOB_SOURCE_MISMATCH');
+      assertSnapshotReloadUnchanged(review, live, 'JOB_SOURCE_MISMATCH');
     } else await assertReviewUnchanged(review);
     const retained = await loadJobReview(join(snapshotRoot, request.result.path), root.path, context.selector);
-    if (retained.sourceHash !== review.sourceHash || requestDigest(retained.reviewedSource) !== requestDigest(review.reviewedSource)) {
-      throw new JobError('JOB_SOURCE_UNRETAINABLE',
-        `snapshot reload sourceHash ${retained.sourceHash} requires live ${review.sourceHash}; ` +
-        `reviewedSource digest ${requestDigest(retained.reviewedSource)} requires ${requestDigest(review.reviewedSource)} ` +
-        `(handoff snapshot ${retained.handoff?.record.config.path ?? 'none'}, live ${review.handoff?.record.config.path ?? 'none'})`);
-    }
-    const originalIdentity = (file: { path: string; sha256: string } | null): JobFileIdentity | null => file && ({
-      path: rootRelative(root.path, resolve(review.root, file.path)), sha256: file.sha256,
-    });
+    assertSnapshotReloadUnchanged(review, retained, 'JOB_SOURCE_UNRETAINABLE');
     checkpointEvidenceMetadata(snapshotRoot, evidence.checkpointEvidence);
-    const model = originalIdentity(review.reviewedSource.rig);
     if (chestLandmarks) {
+      const originalIdentity = (file: { path: string; sha256: string } | null): JobFileIdentity | null => file && ({
+        path: rootRelative(root.path, resolve(review.root, file.path)), sha256: file.sha256,
+      });
+      const model = originalIdentity(review.reviewedSource.rig);
       const handoffConfig = originalIdentity(review.handoff?.record.config ?? null);
       assertPublishedChestLandmarks(snapshotRoot, model, handoffConfig ? [handoffConfig] : declared, chestLandmarks);
     }
-    const modelSource: JobModelSourceBinding = {
-      sourceHash: project || context.plan || context.parts || chestLandmarks || previousBuild || commit.commit ? packageSourceDigest(review.sourceHash, record,
-        {selector: context.selector, plan: context.plan, parts: parts.identity}, seals, {...evidence, ...previous, ...chest, ...build, ...commit}) : review.sourceHash,
-      projectHash: project?.hash ?? null,
-      package: { id: review.manifest.id, revision: review.manifest.revision },
-      selector: context.selector,
-      model,
-      direction: originalIdentity(review.direction?.file ?? null),
-      optionSet: null, appliedResult: null, plan: context.plan, parts: parts.identity,
-    };
-    // #1226: last, and only when declared, so a publication without it keeps its bytes.
-    const source: JobSourceBinding = {...modelSource, ...evidence, ...previous, ...commit};
-    const boundReview = { ...review, sourceHash: source.sourceHash };
-    const sealedByPath = new Map(seals.map(seal => [seal.path, seal.sha256]));
-    const retainedInterview = project
-      ? parseJobInterviewDiagnostics(
-          {
-            ...project.interview,
-            records: project.interview.records.map(row => ({
-              ...row,
-              observedSet:
-                row.observedSet && sealedByPath.get(row.observedSet.path) === row.observedSet.sha256
-                  ? row.observedSet
-                  : null,
-            })),
-          },
-          'JOB_RECORD_INCOMPLETE',
-        ) ?? null
-      : null;
-    const prepared: JobRetainedSource = {
-      root, record, seals, snapshotRoot, snapshotIdentity,
-      ...(source.checkpointEvidence || source.previousDraft || chestLandmarks || previousBuild ? {checkpointEvidencePackageHash: review.sourceHash} : {}),
-      ...chest,
-      ...build,
-      ...(answeredDirectionFeedback ? {answeredDirectionFeedback} : {}),
-      manifestPath: retained.manifestPath,
-      source,
-      instanceKey: openKey({ mode: 'single', p: boundReview, inputs: { input: review.manifestPath },
-        contentHash: source.sourceHash, selection: null }, options.fingerprint),
-      label: review.manifest.title,
-      visual: review.manifest.model || review.manifest.references.length ? { status: 'available' } :
-        { status: 'unavailable', code: 'MODEL_UNAVAILABLE' },
-      subjects: context.subjects,
-      questions: (project?.questions ?? []).map(question => {
-        const { answer, partsUnavailable, ...fields } = question;
-        return {
-          ...fields,
-          ...(partsUnavailable === undefined ? {} : { partsUnavailable }),
-          ...(answer === undefined ? {} : { answer: JSON.parse(JSON.stringify(answer)) as Record<string, unknown> }),
-        };
-      }),
-      interview: retainedInterview,
-      partIds: context.partIds,
-    };
+    const prepared = buildRetainedPackageSource({
+      root, record, seals, snapshotRoot, snapshotIdentity, review, retainedManifestPath: retained.manifestPath,
+      context, project, partsIdentity: parts.identity, fingerprint: options.fingerprint,
+      evidence, previous, chest, build, commit, answeredDirectionFeedback,
+    });
     await options.afterSnapshot?.();
     assertJobSourceCurrent(prepared, {publishing: true});
-    if (candidate || source.checkpointEvidence || source.previousDraft || chestLandmarks || previousBuild)
+    if (candidate || prepared.source.checkpointEvidence || prepared.source.previousDraft || chestLandmarks || previousBuild)
       assertRetainedSnapshotIntact(snapshotRoot, seals, snapshotIdentity);
     return prepared;
   } catch (error) {

@@ -1,5 +1,13 @@
 import { applyAnimationOp, type AppliedAnimationOpsResult } from './animation-ops-apply.ts';
-import { cleanMotionNumber, isMotionArray, isMotionNumber, type EasingTuple } from './animation-ops-curves.ts';
+import {
+  checkSelectionIndices,
+  checkUndoGroup,
+  coalesceSetKeyValueOp,
+  nextAvailableUndoGroupId,
+  tryCoalesceInsertValueOp,
+  type AnimationHistoryEntry,
+} from './animation-ops-builder-coalesce.ts';
+import type { EasingTuple } from './animation-ops-curves.ts';
 import { resolveEditableTrack } from './animation-ops-gate.ts';
 import { groupSelectionsByTrack, orderedMoveKeys } from './animation-ops-selection.ts';
 import { matchingSelectionMove, planSelectionDeletion, selectionMoveTargets } from './animation-ops-selection-plan.ts';
@@ -33,64 +41,6 @@ export { jsonValueSpan, type JsonSpan } from './animation-ops-spans.ts';
 
 export const MAX_ANIMATION_OPS = 200;
 
-function checkUndoGroup(groupId: number): void {
-  if (!Number.isSafeInteger(groupId) || groupId <= 0) {
-    throw new Error('ANIMATION_UNDO_GROUP_INVALID: expected a positive safe integer');
-  }
-}
-
-function checkSelectionIndices(selections: ReadonlyArray<{ track: number; key: number }>): void {
-  for (let i = 0; i < selections.length; i++) {
-    const entry = Object.hasOwn(selections, i) ? selections[i] : undefined;
-    if (!entry || !Object.hasOwn(entry, 'key') || !Number.isInteger(entry.key) || entry.key < 0) {
-      throw new Error(`ANIMATION_KEY_OUT_OF_RANGE: selection entry ${i} requires a non-negative integer key index`);
-    }
-    if (!Object.hasOwn(entry, 'track')) {
-      throw new Error(`ANIMATION_TRACK_OUT_OF_RANGE: selection entry ${i} requires an own track index`);
-    }
-  }
-}
-
-function coalesceSetKeyValueOp(
-  textBefore: string,
-  prevOp: Extract<AnimationSourceOp, { op: 'set_key_value' }>,
-  nextOp: Extract<AnimationSourceOp, { op: 'set_key_value' }>,
-): Extract<AnimationSourceOp, { op: 'set_key_value' }> {
-  if (nextOp.channel === undefined || prevOp.channel === nextOp.channel) {
-    return nextOp;
-  }
-  const { classification, keys } = resolveEditableTrack(
-    textBefore,
-    nextOp.animation,
-    nextOp.track,
-  );
-  const channels = classification.channels;
-  const baseKey = keys[nextOp.key];
-  if (!baseKey) return nextOp;
-  if (
-    !Number.isInteger(nextOp.channel) ||
-    nextOp.channel < 0 ||
-    nextOp.channel >= channels ||
-    !isMotionNumber(nextOp.value)
-  ) {
-    return nextOp;
-  }
-  // The previous edit already passed Apply. Preserve its exact inputs so replay
-  // can distinguish an unchanged authored channel from a computed value.
-  const merged = typeof prevOp.value === 'number' ? [...baseKey.v] : [...prevOp.value];
-  if (prevOp.channel !== undefined && typeof prevOp.value === 'number') {
-    merged[prevOp.channel] = prevOp.value;
-  }
-  merged[nextOp.channel] = nextOp.value;
-  return {
-    op: 'set_key_value',
-    animation: nextOp.animation,
-    track: nextOp.track,
-    key: nextOp.key,
-    value: merged,
-  };
-}
-
 /**
  * Stateful builder over an immutable base `animations_from` text.
  * Supports applying, coalescing, undoing, and reverting edits while guaranteeing
@@ -100,12 +50,7 @@ export class AnimationOpBuilder {
   readonly baseText: string;
   readonly fallbackEasings?: Readonly<Record<string, EasingTuple>>;
   private currentText: string;
-  private readonly history: Array<{
-    op: AnimationSourceOp;
-    textBefore: string;
-    undoGroupId?: number;
-    explicitGroup?: boolean;
-  }> = [];
+  private readonly history: AnimationHistoryEntry[] = [];
   private nextUndoGroupId = 1;
   private activeUndoGroupId: number | undefined = undefined;
   private explicitGroupDepth = 0;
@@ -129,29 +74,35 @@ export class AnimationOpBuilder {
   }
 
   beginUndoGroup(): number {
-    // Explicit groups may supply their own IDs. Skip any group still in use.
-    while (this.nextUndoGroupId === this.activeUndoGroupId ||
-           this.history.some(entry => entry.undoGroupId === this.nextUndoGroupId)) {
-      this.nextUndoGroupId++;
-    }
-    checkUndoGroup(this.nextUndoGroupId);
+    this.nextUndoGroupId = nextAvailableUndoGroupId(
+      this.nextUndoGroupId,
+      this.activeUndoGroupId,
+      this.history,
+    );
     return this.nextUndoGroupId++;
   }
 
   /** Roll back this synchronous batch on refusal, including any replaced history entries. */
   withUndoGroup<T>(groupId: number, fn: () => T): T {
     checkUndoGroup(groupId);
-    const savedText = this.currentText;
-    const savedHistory = this.history.slice();
     this.explicitGroupDepth++;
     try {
-      return this.withInternalUndoGroup(groupId, fn);
-    } catch (err) {
-      this.currentText = savedText;
-      this.history.splice(0, this.history.length, ...savedHistory);
-      throw err;
+      return this.withSnapshot(() => this.withInternalUndoGroup(groupId, fn));
     } finally {
       this.explicitGroupDepth--;
+    }
+  }
+
+  private withSnapshot<T>(fn: () => T): T {
+    const savedText = this.currentText;
+    const savedHistory = this.history.slice();
+    try {
+      return fn();
+    } catch (err) {
+      this.currentText = savedText;
+      this.history.length = 0;
+      this.history.push(...savedHistory);
+      throw err;
     }
   }
 
@@ -163,6 +114,16 @@ export class AnimationOpBuilder {
     } finally {
       this.activeUndoGroupId = prev;
     }
+  }
+
+  private pushHistory(op: AnimationSourceOp, textBefore: string, nextText: string): void {
+    this.history.push({
+      op,
+      textBefore,
+      undoGroupId: this.activeUndoGroupId,
+      explicitGroup: this.explicitGroupDepth > 0,
+    });
+    this.currentText = nextText;
   }
 
   unwindUndoGroup(groupId: number): void {
@@ -196,64 +157,19 @@ export class AnimationOpBuilder {
       last.op.animation === op.animation &&
       last.op.track === op.track
     ) {
-      const { classification, keys } = resolveEditableTrack(
+      const coalesced = tryCoalesceInsertValueOp(
         this.currentText,
-        op.animation,
-        op.track,
+        this.baseText,
+        this.fallbackEasings,
+        last.textBefore,
+        last.op,
+        op,
         hasTurnDial,
       );
-      const targetKey = keys[op.key];
-      // A plain stage insertion captures the final pose as one insert. An
-      // explicitly authored cubic needs a separate value op to translate
-      // its handles and preserve that translation on replay.
-      if (
-        targetKey && targetKey.t === cleanMotionNumber(last.op.time) &&
-        !Array.isArray(targetKey.curve)
-      ) {
-        const channels = classification.channels;
-        const nextValues = [...last.op.value];
-        if (op.channel !== undefined) {
-          if (
-            !Number.isInteger(op.channel) ||
-            op.channel < 0 ||
-            op.channel >= channels ||
-            !isMotionNumber(op.value)
-          ) {
-            throw new Error(
-              `ANIMATION_VALUE_INVALID: expected finite number for channel ${String(op.channel)}`,
-            );
-          }
-          nextValues[op.channel] = op.value;
-        } else if (isMotionArray(op.value) && op.value.length === channels) {
-          for (let c = 0; c < channels; c++) {
-            nextValues[c] = op.value[c]!;
-          }
-        } else {
-          throw new Error(
-            `ANIMATION_VALUE_INVALID: expected array of ${channels} finite number(s)`,
-          );
-        }
-        const replayFrom = last.textBefore;
-        const coalescedInsert: AnimationSourceOp = {
-          ...last.op,
-          value: nextValues,
-        };
-        const res = applyAnimationOp(
-          replayFrom,
-          coalescedInsert,
-          this.baseText,
-          this.fallbackEasings,
-          hasTurnDial,
-        );
+      if (coalesced) {
         this.history.pop();
-        this.history.push({
-          op: coalescedInsert,
-          textBefore: replayFrom,
-          undoGroupId: this.activeUndoGroupId,
-          explicitGroup: this.explicitGroupDepth > 0,
-        });
-        this.currentText = res.text;
-        return res;
+        this.pushHistory(coalesced.op, last.textBefore, coalesced.result.text);
+        return coalesced.result;
       }
     }
 
@@ -276,7 +192,7 @@ export class AnimationOpBuilder {
       const replayFrom = last.textBefore;
       const coalescedOp =
         op.op === 'set_key_value' && last.op.op === 'set_key_value'
-          ? coalesceSetKeyValueOp(replayFrom, last.op, op)
+          ? coalesceSetKeyValueOp(replayFrom, last.op, op, hasTurnDial)
           : op;
       const res = applyAnimationOp(replayFrom, coalescedOp, this.baseText, this.fallbackEasings, hasTurnDial);
       this.history.pop();
@@ -284,13 +200,7 @@ export class AnimationOpBuilder {
         this.currentText = replayFrom;
         return { text: replayFrom, changedSpans: [] };
       }
-      this.history.push({
-        op: coalescedOp,
-        textBefore: replayFrom,
-        undoGroupId: this.activeUndoGroupId,
-        explicitGroup: this.explicitGroupDepth > 0,
-      });
-      this.currentText = res.text;
+      this.pushHistory(coalescedOp, replayFrom, res.text);
       return res;
     }
 
@@ -303,14 +213,19 @@ export class AnimationOpBuilder {
         `ANIMATION_OPS_TOO_MANY: animation "${op.animation}" track ${op.track} operation "${op.op}" exceeds MAX_ANIMATION_OPS (${MAX_ANIMATION_OPS})`,
       );
     }
-    this.history.push({
-      op,
-      textBefore: this.currentText,
-      undoGroupId: this.activeUndoGroupId,
-      explicitGroup: this.explicitGroupDepth > 0,
-    });
-    this.currentText = res.text;
+    this.pushHistory(op, this.currentText, res.text);
     return res;
+  }
+
+  private runSelectionGroup(
+    groupId: number,
+    run: (record: (res: AppliedAnimationOpsResult) => void) => void,
+  ): AppliedAnimationOpsResult {
+    const changedSpans: { start: number; end: number }[] = [];
+    this.withInternalUndoGroup(groupId, () => {
+      run((res) => changedSpans.push(...res.changedSpans));
+    });
+    return { text: this.currentText, changedSpans };
   }
 
   /**
@@ -339,10 +254,7 @@ export class AnimationOpBuilder {
         `ANIMATION_OPS_TOO_MANY: animation "${animation}" selection move of ${totalSelected} keys exceeds MAX_ANIMATION_OPS (${MAX_ANIMATION_OPS})`,
       );
     }
-    const savedText = this.currentText;
-    const savedHistory = this.history.map((h) => ({ ...h }));
-    const changedSpans: { start: number; end: number }[] = [];
-    try {
+    return this.withSnapshot(() => {
       const sortedTracks = [...byTrack.keys()].sort((a, b) => a - b);
       const targetTimes = selectionMoveTargets(this.currentText, animation, sortedTracks, byTrack, deltaTime);
       const previousMove = matchingSelectionMove(this.history, animation, targetTimes, this.activeUndoGroupId);
@@ -357,29 +269,16 @@ export class AnimationOpBuilder {
       }
 
       const groupId = this.activeUndoGroupId ?? previousMove?.groupId ?? this.beginUndoGroup();
-      this.withInternalUndoGroup(groupId, () => {
+      return this.runSelectionGroup(groupId, (record) => {
         for (const track of sortedTracks) {
           const { keys } = resolveEditableTrack(this.currentText, animation, track);
           const keyIndices = orderedMoveKeys(byTrack.get(track)!, track, keys, targetTimes);
           for (const key of keyIndices) {
-            const res = this.apply({
-              op: 'set_key_time',
-              animation,
-              track,
-              key,
-              time: targetTimes.get(`${track}:${key}`)!,
-            });
-            changedSpans.push(...res.changedSpans);
+            record(this.apply({ op: 'set_key_time', animation, track, key, time: targetTimes.get(`${track}:${key}`)! }));
           }
         }
       });
-      return { text: this.currentText, changedSpans };
-    } catch (err) {
-      this.currentText = savedText;
-      this.history.length = 0;
-      this.history.push(...savedHistory);
-      throw err;
-    }
+    });
   }
 
   /**
@@ -403,31 +302,16 @@ export class AnimationOpBuilder {
       );
     }
 
-    const savedText = this.currentText;
-    const savedHistory = this.history.map((h) => ({ ...h }));
-    const changedSpans: { start: number; end: number }[] = [];
-    try {
+    return this.withSnapshot(() => {
       const groupId = this.activeUndoGroupId ?? this.beginUndoGroup();
-      this.withInternalUndoGroup(groupId, () => {
+      return this.runSelectionGroup(groupId, (record) => {
         for (const [track, keyIndices] of keysByTrack) {
           for (const key of keyIndices) {
-            const res = this.apply({
-              op: 'delete_key',
-              animation,
-              track,
-              key,
-            });
-            changedSpans.push(...res.changedSpans);
+            record(this.apply({ op: 'delete_key', animation, track, key }));
           }
         }
       });
-      return { text: this.currentText, changedSpans };
-    } catch (err) {
-      this.currentText = savedText;
-      this.history.length = 0;
-      this.history.push(...savedHistory);
-      throw err;
-    }
+    });
   }
 
   undo(): boolean {
