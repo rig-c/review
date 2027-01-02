@@ -208,15 +208,18 @@ test('PR #257 review findings 1-3 (compare read-only gate, retained key live tra
         .replaceAll('./', new URL('../web/', import.meta.url).href);
       return 'data:text/javascript;base64,' + Buffer.from(resolved).toString('base64');
     };
+    const stateSrc = readFileSync(new URL('../web/animation-inspection-state.ts', import.meta.url), 'utf8');
+    const loadStateMutant = (source: string) =>
+      import(moduleUrl(srcText.replace('./animation-inspection-state.ts', moduleUrl(source))));
     const timeline = readFileSync(new URL('../web/animation-panel-timeline.ts', import.meta.url), 'utf8');
     const loadTimelineMutant = (source: string) =>
       import(moduleUrl(srcText.replace('./animation-panel-timeline.ts', moduleUrl(source))));
 
-    // Control 1 (Finding 1 mutant: omit !this.options.apply||!this.options.preview gate check)
-    expect(srcText).toContain('if(ro||!this.options.apply||!this.options.preview){');
-    const modF1 = await import(moduleUrl(
-      srcText.replace('if(ro||!this.options.apply||!this.options.preview){', 'if(false){'),
-    ));
+    // Control 1 (Finding 1 mutant: omit !input.hasApply||!input.hasPreview gate check)
+    expect(stateSrc).toContain('if(input.readOnlyReason||!input.hasApply||!input.hasPreview){');
+    const modF1 = await loadStateMutant(
+      stateSrc.replace('if(input.readOnlyReason||!input.hasApply||!input.hasPreview){', 'if(false){'),
+    );
     const c1Host = new StubElement('section');
     const c1Panel = new modF1.AnimationInspectionPanel({
       host: c1Host,

@@ -6,8 +6,6 @@ import {
  type InspectionTrack,
 } from '../src/animation-inspection.ts';
 import {
- checkAnimationEditGate,
- overlayDraftOnInspection,
  type AnimationEditGate,
  type AnimationOpBuilder,
  type AnimationSourceOp,
@@ -17,7 +15,6 @@ import type {AppliedAnimation} from '../src/applied-context.ts';
 import {sourceTextContent} from './i18n.ts';
 import type {AnimationSourceView} from './rebuild-client.ts';
 import {InspectionSelection} from './inspection-selection.ts';
-import {animationPreviewAdjust} from './preview.ts';
 import {actionButton as button} from './view-controls.ts';
 import {formatSeconds} from './format-seconds.ts';
 import {isMotionNumber} from '../src/animation-ops-curves.ts';
@@ -31,8 +28,19 @@ import {AnimationTimeline} from './animation-panel-timeline.ts';
 import {AnimationCurves} from './animation-panel-curves.ts';
 import {AnimationStage,type PoseGesture} from './animation-panel-stage.ts';
 import {AnimationKeySelection} from './animation-panel-selection.ts';
+import {
+ buildAnimationSideState,
+ cloneAnimationOps,
+ computeAnimationEditGate,
+ computeEffectiveInspection,
+ opsDifferFromApplied,
+ shouldClearAppliedStatus,
+ type AnimationSideState,
+ type SelectedAnimationKey,
+} from './animation-inspection-state.ts';
 export {buildRulerTicks} from './animation-timeline-math.ts';
 export {formatSeconds} from './format-seconds.ts';
+export type {AnimationSideState,SelectedAnimationKey};
 
 export interface AnimationPanelOptions {
  active?:()=>boolean;
@@ -49,30 +57,6 @@ export interface AnimationPanelOptions {
  readOnlyReason?:string|null|(()=>string|null);
  hideGateBanner?:boolean;
  hasTurnDial?:()=>boolean|undefined;
-}
-
-export interface SelectedAnimationKey {
- animation:string;
- trackIndex:number;
- keyIndex:number;
- pointer:string;
-}
-
-export interface AnimationSideState {
- document?:unknown;
- animation?:string;
- baseInspection?:AnimationInspection|null;
- source:AnimationSourceView|null;
- sourceLoaded:boolean;
- sourceFallbackReason:string|null;
- builder:AnimationOpBuilder|null;
- appliedOps:AnimationSourceOp[];
- selectedKey:SelectedAnimationKey|null;
- selectedKeys:SelectedAnimationKey[];
- editorStatus:{text:string;error:boolean};
- poseMode:'rotate'|'translate';
- poseModeLockedByUser:boolean;
- zoom:number;
 }
 
 export const ANIMATION_APPLY_ISOLATION_NOTE =
@@ -231,7 +215,7 @@ export class AnimationInspectionPanel {
  }
 
  exportSideState():AnimationSideState{
-  return {
+  return buildAnimationSideState({
    document:this.document,
    animation:this.animation,
    baseInspection:this.baseInspection,
@@ -239,17 +223,15 @@ export class AnimationInspectionPanel {
    sourceLoaded:this.sourceLoaded,
    sourceFallbackReason:this.sourceFallbackReason,
    builder:this.builder,
-   appliedOps:this.appliedOps.map(o=>structuredClone(o)),
-   selectedKey:this.selectedKey?{...this.selectedKey}:null,
-   selectedKeys:this.selectedKeys.map(k=>({...k})),
-   editorStatus:{
-    text:this.dock.editorStatus.textContent??'',
-    error:this.dock.editorStatus.classList.contains('error'),
-   },
+   appliedOps:this.appliedOps,
+   selectedKey:this.selectedKey,
+   selectedKeys:this.selectedKeys,
+   editorStatusText:this.dock.editorStatus.textContent??'',
+   editorStatusError:this.dock.editorStatus.classList.contains('error'),
    poseMode:this.poseMode,
    poseModeLockedByUser:this.poseModeLockedByUser,
    zoom:this.zoom,
-  };
+  });
  }
 
  importSideState(state:AnimationSideState|null){
@@ -279,7 +261,7 @@ export class AnimationInspectionPanel {
    this.sourceLoaded=state.sourceLoaded;
    this.sourceFallbackReason=state.sourceFallbackReason;
    this.builder=state.builder;
-   this.appliedOps=state.appliedOps.map(o=>structuredClone(o));
+   this.appliedOps=cloneAnimationOps(state.appliedOps);
    this.selectedKey=state.selectedKey?{...state.selectedKey}:null;
    this.selectedKeys=state.selectedKeys.map(k=>({...k}));
    this.setEditorStatus(state.editorStatus.text,state.editorStatus.error);
@@ -353,53 +335,26 @@ export class AnimationInspectionPanel {
  }
 
  gateInfo():AnimationEditGate{
-  if(!this.animation){
-   return {editable:false,code:'ANIMATION_NOT_IN_SOURCE',reason:'No animation selected.',note:null};
-  }
-  if(this.animation==='idle'){
-   const gate=checkAnimationEditGate('idle',this.source?.path??null,undefined,this.options.hasTurnDial?.());
-   return gate.code==='ANIMATION_IDLE_NOT_KEY_EDITABLE'
-    ?{...gate,reason:"The producer generates the idle clip, so its keys can't be edited here."}
-    :gate;
-  }
-  const ro=typeof this.options.readOnlyReason==='function'?this.options.readOnlyReason():this.options.readOnlyReason;
-  if(ro||!this.options.apply||!this.options.preview){
-   return {
-    editable:false,
-    code:'ANIMATION_COMPARE_READ_ONLY',
-    reason:
-     ro??
-     'keyed animation editing is read-only in comparison sessions until per-side animation rebuild is wired.',
-    note:null,
-   };
-  }
-  if(!this.sourceLoaded){
-   return {
-    editable:false,
-    code:'ANIMATION_SOURCE_LOADING',
-    reason:'Reading the producer handoff…',
-    note:null,
-   };
-  }
-  if(!this.source||!this.source.available||!this.source.text){
-   const r=this.source?.reason??this.sourceFallbackReason??'config.json does not declare an "animations_from" motion spec file.';
-   const clean=r.replace(/^ANIMATION_SOURCE_MISSING:\s*/,'');
-   return {editable:false,code:'ANIMATION_SOURCE_MISSING',reason:clean,note:null};
-  }
-  return this.draft.gate(this.builder,this.animation,this.source.path);
+  const readOnlyReason=typeof this.options.readOnlyReason==='function'?this.options.readOnlyReason():this.options.readOnlyReason;
+  return computeAnimationEditGate({
+   animation:this.animation,
+   source:this.source,
+   sourceLoaded:this.sourceLoaded,
+   sourceFallbackReason:this.sourceFallbackReason,
+   readOnlyReason,
+   hasApply:Boolean(this.options.apply),
+   hasPreview:Boolean(this.options.preview),
+   hasTurnDial:this.options.hasTurnDial?.(),
+   draftGate:()=>this.draft.gate(this.builder,this.animation,this.source!.path),
+  });
  }
 
  tracksInfo():TrackClassification[]{
   return this.draft.tracks(this.builder,this.animation);
  }
 
- private differsFromApplied(ops:readonly AnimationSourceOp[]):boolean{
-  if(ops.length!==this.appliedOps.length)return true;
-  return ops.length>0&&JSON.stringify(ops)!==JSON.stringify(this.appliedOps);
- }
-
  hasUnappliedPreview():boolean{
-  return !!this.builder&&this.differsFromApplied(this.builder.ops);
+  return !!this.builder&&opsDifferFromApplied(this.builder.ops,this.appliedOps);
  }
 
  ops():readonly AnimationSourceOp[]{
@@ -408,7 +363,7 @@ export class AnimationInspectionPanel {
 
  unappliedOps():readonly AnimationSourceOp[]{
   const all=this.ops();
-  return this.differsFromApplied(all)?all:[];
+  return opsDifferFromApplied(all,this.appliedOps)?all:[];
  }
 
  overlaidInspection():AnimationInspection|null{
@@ -425,47 +380,19 @@ export class AnimationInspectionPanel {
  }
 
  private syncEffectiveInspection(notifyPreview=true){
-  if(!this.baseInspection){
-   this.inspection=null;
-   if(notifyPreview)this.options.preview?.(null,false);
-   return;
-  }
-  const ops=this.ops();
-  const hasPreview=!!this.builder&&this.differsFromApplied(ops);
-  if(hasPreview&&this.builder){
-   try{
-    this.inspection=overlayDraftOnInspection(
-     this.baseInspection,
-     this.builder.text,
-     this.source?.easings??undefined,
-    );
-   }catch{
-    this.inspection=this.baseInspection;
-   }
-  }else{
-   this.inspection=this.baseInspection;
-  }
-
-  if(this.track&&this.inspection){
-   this.track=this.inspection.tracks.find(t=>t.pointer===this.track!.pointer)??this.track;
-  }
-
-  if(notifyPreview){
-   if(hasPreview&&this.inspection&&this.builder){
-    const clss=this.tracksInfo();
-    const editedBones=new Set<string>();
-    for(const op of [...ops,...this.appliedOps]){
-     if(op.animation===this.animation){
-      const c=clss[op.track];
-      if(c&&c.targetKind==='bone'&&c.target)editedBones.add(c.target);
-     }
-    }
-    const adjust=animationPreviewAdjust(this.inspection,editedBones,false);
-    this.options.preview?.(adjust,editedBones.size>0);
-   }else{
-    this.options.preview?.(null,false);
-   }
-  }
+  const next=computeEffectiveInspection({
+   baseInspection:this.baseInspection,
+   builder:this.builder,
+   source:this.source,
+   appliedOps:this.appliedOps,
+   currentTrack:this.track,
+   animation:this.animation,
+   tracksInfo:()=>this.tracksInfo(),
+   notifyPreview,
+  });
+  this.inspection=next.inspection;
+  this.track=next.track;
+  if(next.preview)this.options.preview?.(next.preview.adjust,next.preview.active);
  }
 
  setEditorStatus(text:string,error=false){
@@ -484,7 +411,7 @@ export class AnimationInspectionPanel {
  }
 
  markApplied(ops:readonly AnimationSourceOp[],statusText:string,isError=false){
-  this.appliedOps=ops.map(o=>structuredClone(o));
+  this.appliedOps=cloneAnimationOps(ops);
   this.refreshEdit(true);
   this.setEditorStatus(statusText,isError);
  }
@@ -495,7 +422,7 @@ export class AnimationInspectionPanel {
   * and `this.appliedOps` clears to `[]` while `this.builder.ops` stays intact as pending unapplied edits.
   */
  reconcileStageApplied(applied:AppliedAnimation|null,restoredOutcome?:{text:string;error:boolean}|null){
-  const nextApplied=applied?applied.ops.map(o=>structuredClone(o)):[];
+  const nextApplied=applied?cloneAnimationOps(applied.ops):[];
   if(JSON.stringify(this.appliedOps)!==JSON.stringify(nextApplied)){
    this.appliedOps=nextApplied;
    this.refreshEdit(true);
@@ -505,14 +432,14 @@ export class AnimationInspectionPanel {
    if(restoredOutcome){
     this.setEditorStatus(restoredOutcome.text,restoredOutcome.error);
    }
-  }else if(/^Applied [0-9a-f]{6,}…/.test(curStatus)||(curStatus.startsWith('Applied ')&&curStatus.includes(' with ')&&curStatus.includes('Reset returns to the inspected build'))){
+  }else if(shouldClearAppliedStatus(curStatus)){
    this.setEditorStatus('',false);
   }
  }
 
  syncApplied(applied:AppliedAnimation|null){
   this.cancelDrags();
-  this.appliedOps=applied?applied.ops.map(o=>structuredClone(o)):[];
+  this.appliedOps=applied?cloneAnimationOps(applied.ops):[];
   if(this.source?.available&&this.source.text){
    this.builder=AnimationDraftCache.replay(this.source.text,this.source.easings,this.appliedOps);
   }
