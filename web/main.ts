@@ -43,7 +43,7 @@ import {currentAuthoredProjection as presentCurrentAuthoredProjection,rigProject
 import {bindOwnedHandler,createManagedControlBinder,createScreenLanguageRegistry,disposeAudioElements,mountPairedChromeCleanup,scheduleNextFrame} from './main-dom-lifecycle.ts';
 import {createMainAnimationInspectionHandlers} from './main-screen-bindings.ts';
 import {mountMainStatusBar} from './main-screen-dom.ts';
-import {bindMainPairScreen,bindMainScreenControllers,createMainScreenPorts,createMainScreenState,type MainPairScreen,type MainScreenControllers} from './main-ports.ts';
+import {bindMainPairScreen,bindMainScreenControllers,createMainScreenPorts,createMainScreenState,type MainPairScreen,type MainScreenControllers,type MainScreenControllersSlot} from './main-ports.ts';
 import {bindMainScreenControls,createMainStageContext,restoreMainStartupPanels,awaitWaitingRigPublication} from './main-screen-setup.ts';
 import type {RigScreenPorts,ReviewResponse} from './rig-screen-ports.ts';
 
@@ -478,6 +478,7 @@ let stripView:RigScreenPorts['stripView']=null;
 let stageCorrectionPart:string|null=null,stageCorrectionRebinding=0,stageDraftRequestToken=0;
 let stageDraftSelection:RigScreenPorts['stageDraftSelection']=null;
 let refreshStageParts:(()=>void)|null=null;
+const controllersSlot:MainScreenControllersSlot={};
 let controllers:MainScreenControllers,pairScreen:MainPairScreen;
 const ports:RigScreenPorts=createMainScreenPorts(state,{
  screenUrl,managed,inputRoot,paired,pairPlayers,pairSidePrefix,toolSide,lifecycle,isActive,waitForActive,markScreenReady,
@@ -529,10 +530,10 @@ const ports:RigScreenPorts=createMainScreenPorts(state,{
  get stageSource(){return stageSource;},set stageSource(v){stageSource=v;},get stripView(){return stripView;},set stripView(v){stripView=v;},
  get stageCorrectionPart(){return stageCorrectionPart;},set stageCorrectionPart(v){stageCorrectionPart=v;},get stageCorrectionRebinding(){return stageCorrectionRebinding;},set stageCorrectionRebinding(v){stageCorrectionRebinding=v;},
  get stageDraftRequestToken(){return stageDraftRequestToken;},set stageDraftRequestToken(v){stageDraftRequestToken=v;},get stageDraftSelection(){return stageDraftSelection;},set stageDraftSelection(v){stageDraftSelection=v;},
- get refreshStageParts(){return refreshStageParts;},get drawRig(){return drawRig;},
-},()=>controllers,()=>pairScreen);
+ get refreshStageParts(){return refreshStageParts;},
+},()=>controllersSlot as MainScreenControllers,()=>pairScreen);
 // The mount owns the draw and frame callbacks so they can be observed independently.
-controllers=bindMainScreenControllers(ports);
+controllers=bindMainScreenControllers(ports,controllersSlot);
 let {drawRig}=controllers.playerScreen,{tickPlaying}=controllers.playback;
 const {drawPlayer,initPlayer}=controllers.playerScreen;
 const {renderTransport,chooseAnimation,seek,seekFrame,stopAudio,pause,renderCues,seekMarker,tickHeldPhysics,syncPlayerLoop,canRepeatIdle,renderIdle,playPreview}=controllers.playback;

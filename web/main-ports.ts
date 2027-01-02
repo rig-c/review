@@ -126,17 +126,24 @@ export interface MainScreenControllers {
   readonly record: ReturnType<typeof bindRecordScreen>;
 }
 
-/** Instantiate every per-mount single-rig controller in initialization order. */
-export function bindMainScreenControllers(ports: RigScreenPorts): MainScreenControllers {
-  const playerScreen = bindPlayerScreen(ports);
-  const playback = bindPlaybackScreen(ports);
-  const feedback = bindFeedbackScreen(ports);
-  const stageDraft = bindStageDraft(ports);
-  const stripExport = bindStripExport(ports);
-  const jobs = bindStageJobsScreen(ports);
-  const inspection = bindInspectionScreen(ports);
-  const record = bindRecordScreen(ports);
-  return {playerScreen, playback, feedback, stageDraft, stripExport, jobs, inspection, record};
+export type MainScreenControllersSlot = {
+  -readonly [K in keyof MainScreenControllers]?: MainScreenControllers[K];
+};
+
+/** Instantiate every per-mount single-rig controller in initialization order, populating target incrementally. */
+export function bindMainScreenControllers(
+  ports: RigScreenPorts,
+  target: MainScreenControllersSlot = {},
+): MainScreenControllers {
+  target.playerScreen = bindPlayerScreen(ports);
+  target.playback = bindPlaybackScreen(ports);
+  target.feedback = bindFeedbackScreen(ports);
+  target.stageDraft = bindStageDraft(ports);
+  target.stripExport = bindStripExport(ports);
+  target.jobs = bindStageJobsScreen(ports);
+  target.inspection = bindInspectionScreen(ports);
+  target.record = bindRecordScreen(ports);
+  return target as MainScreenControllers;
 }
 
 export type MainPairScreen = ReturnType<typeof bindPairScreen>;
@@ -180,7 +187,7 @@ export type MainScreenAnchoredPorts = Pick<RigScreenPorts,
   | 'dialAdjust' | 'turnPad' | 'animAdjust' | 'meshPanel' | 'requirementsPanel' | 'commentRefusal'
   | 'hostAttached' | 'chestFormPart' | 'appliedHistory' | 'stageSource' | 'stripView'
   | 'stageCorrectionPart' | 'stageCorrectionRebinding' | 'stageDraftRequestToken'
-  | 'stageDraftSelection' | 'refreshStageParts' | 'drawRig'
+  | 'stageDraftSelection' | 'refreshStageParts'
 >;
 
 /** Build the unified RigScreenPorts facade forwarding state, anchored cells and mounted controllers. */
@@ -323,7 +330,7 @@ export function createMainScreenPorts(
     get stageDraftSelection(){return anchored.stageDraftSelection;},set stageDraftSelection(value){anchored.stageDraftSelection=value;},
     get refreshStageParts(){return anchored.refreshStageParts;},
     // Controller-forwarded methods.
-    get drawRig(){return anchored.drawRig;},
+    get drawRig(){return getControllers().playerScreen.drawRig;},
     get drawPlayer(){return getControllers().playerScreen.drawPlayer;},
     get configureTurnPad(){return getControllers().playerScreen.configureTurnPad;},
     get stageLoadInputs(){return getControllers().playerScreen.stageLoadInputs;},
