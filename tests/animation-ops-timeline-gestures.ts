@@ -140,15 +140,18 @@ test('Slice 3b: formatSeconds, buildRulerTicks, horizontal zoom, unselected key 
 
     // Planted mutants for PR #255 Finding 1 & Finding 2
     const srcText = readFileSync(new URL('../web/animation-inspection.ts', import.meta.url), 'utf8');
-    expect(srcText).toContain('if(hasPreview&&this.builder){');
+    const stateText = readFileSync(new URL('../web/animation-inspection-state.ts', import.meta.url), 'utf8');
+    expect(stateText).toContain('if(hasPreview&&input.builder){');
 
-    const mutant1Ts = srcText.replace('if(hasPreview&&this.builder){', 'if(hasPreview&&this.builder&&this.builder.dirty){');
-    const mutant1Js = new Bun.Transpiler({ loader: 'ts' }).transformSync(mutant1Ts);
-    // Rewrite relative imports to absolute file URLs so data: module resolves cleanly
-    const resolvedMutant1Js = mutant1Js
-      .replaceAll('../src/', new URL('../src/', import.meta.url).href)
-      .replaceAll('./', new URL('../web/', import.meta.url).href);
-    const mod1 = await import('data:text/javascript;base64,' + Buffer.from(resolvedMutant1Js).toString('base64'));
+    const toDataUrl = (source: string) => {
+      const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(source);
+      const resolved = js
+        .replaceAll('../src/', new URL('../src/', import.meta.url).href)
+        .replaceAll('./', new URL('../web/', import.meta.url).href);
+      return 'data:text/javascript;base64,' + Buffer.from(resolved).toString('base64');
+    };
+    const mutantStateUrl = toDataUrl(stateText.replace('if(hasPreview&&input.builder){', 'if(hasPreview&&input.builder&&input.builder.dirty){'));
+    const mod1 = await import(toDataUrl(srcText.replace('./animation-inspection-state.ts', mutantStateUrl)));
     const mHost1 = new StubElement('section');
     const mStage1 = new StubElement('div');
     const mPanel1 = new mod1.AnimationInspectionPanel({

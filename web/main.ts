@@ -15,7 +15,6 @@ import {rigWorkspaceMarkup,rigReviewDialogMarkup as rigFeedbackMarkup} from '../
 import {bindDirectionPanel} from './direction-panel.ts';
 import {attachStageCommentList,bindCommentDetailFocus,clearPairCommentDetails,type CommentRow} from './stage-comments.ts';
 import {PartExplorer} from './part-selection.ts';
-import {inspectorBonePoints,inspectorSlotBox} from './main-inspector-geometry.ts';
 import {AnimationInspectionPanel} from './animation-inspection.ts';
 import {PartThumbnails} from './part-thumbnails.ts';
 import {RigPlayer,type BoneAdjust,type ModelAssets,type PoseBounds} from '@rig-c/play';
@@ -25,15 +24,14 @@ import {type createPreviousBuildView,leavePreviousBuild as presentLeavePreviousB
 import {rendererStatus} from './renderer-status.ts';
 import {panelMake,bindAppearance,bindInspectorTabs,automaticIdlePreview,idlePreviewOnOpen,unitScaleMessage as presentUnitScaleMessage,bindRigReferenceControls,bindRigSubjectControls,mountRigViewControls,describeNativeScale} from './view-controls.ts';
 import {RigOverlays,redrawOverlay as presentRedrawOverlay} from './rig-overlays.ts';
-import {bindChestForm,canvasToCrop,chestField as readChestField,chestPoseOffset,posedChestMapping} from './chest-editor.ts';
-import {sha256Hex} from './mesh-editor.ts';
-import {setupPoseMesh} from './weights-view.ts';
-import {stageApplyAnimation,stageLoadStripRow,stageResetAnimation,stageStripBack,createJobUiState} from './rebuild-client.ts';
+import {bindChestForm,chestField as readChestField,chestPoseOffset,posedChestMapping} from './chest-editor.ts';
+import {stageApplyAnimation,stageResetAnimation,createJobUiState} from './rebuild-client.ts';
+import {wireRigInspectorTools} from './rig-inspector-wiring.ts';
 import {type CropWorldMapping} from '../src/chest-regions.ts';
 import {mountWorkspaceShell,mountStatusBar,bindWorkspaceUI,bindHeaderModeAvailability,mountCommunicationDock,selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
 import {applyDomI18n,setSourceAttribute,setSourceText,sourceTextContent,onLanguageChange,t,tr} from './i18n.ts';
 import {holdScrubBox,releaseScrubBox} from './scrub-box.ts';
-import {mountRigInspector,mountRigActControls,mountCompareInspector,bindRigInspectorBlocks,bindRigInspectorTools,rigTransportControls,type RigActState} from './inspector-blocks.ts';
+import {mountRigInspector,mountRigActControls,mountCompareInspector,bindRigInspectorBlocks,rigTransportControls,type RigActState} from './inspector-blocks.ts';
 import {connectControl} from './control.ts';
 import {connectLiveWindow} from './live-connection.ts';
 import {pageInstanceAccess,readOnlyReason,type InstanceAccess} from './instance-access.ts';
@@ -47,7 +45,6 @@ import {bindStripExport} from './strip-export-controls.ts';
 import {createWindModel} from '../src/environment.ts';
 import {bindEnvironmentInputs} from './environment-world.ts';
 import {composeStageAdjust,PhysicsPreview} from './preview.ts';
-import {TURN_BONE} from '../src/rig-fields.ts';
 import {setReferenceInput as presentSetReferenceInput,holdVideoReference as presentHoldVideoReference,renderSequenceFrame as presentRenderSequenceFrame,showReference as presentShowReference,showCheckpointPair as presentShowCheckpointPair,syncCheckpointPair as presentSyncCheckpointPair,mountCheckpointPair as presentMountCheckpointPair,syncQuestionImage as presentSyncQuestionImage,type CheckpointPairMode,type RecordPicture} from './reference-pane.ts';
 import {currentAuthoredProjection as presentCurrentAuthoredProjection,rigProject as presentRigProject} from './rig-viewport-provider.ts';
 import type {RigStageContext} from './rig-stage-context.ts';
@@ -511,51 +508,24 @@ function bind(): void {
   if(paired){
    for(const side of ['a','b'] as const)pairOverlays[side]=new RigOverlays({canvas:el(side+'-overlay'),rigRoot:el(side+'-root')});
   }else overlays=new RigOverlays({canvas:el<HTMLCanvasElement>('rig-overlay'),rigRoot:el('rig-root')});
-  const projectForInspector=()=>player?rigProject():null;
-  bindRigInspectorTools({el,disposeWithScreen:dispose=>viewDisposers.push(dispose),unavailable:sealedRecordRigReadOnly,renderReadingTicks:()=>renderReadingTicks(),
-   chestEditor:bind=>chestEditor=bind({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:projectForInspector,mapping:()=>activeChestMapping(),
-   job:host?(readOnly||host.direction?'read-only':{
-    hasPublishedSpec:()=>!!host?.chestLandmarks?.length,
-    seeds:()=>inspectionSourceState==='ready'&&stageModelHash===data.reviewedSource.rig?.sha256&&chestMapping.available?host?.chestLandmarks??[]:[],
-    selection:()=>{const part=parts?.value();return part?{slot:part.slot,skin:part.identity?.skin??null,attachment:part.identity?.attachment??null}:null;},
-    download:edit=>download('chest-landmarks.json',JSON.stringify(edit,null,2)+'\n','application/json'),
-   }):undefined,
-   changed:()=>{renderChest();if(host)renderEditDraftState();},download:()=>{void exportChest();},apply:()=>{void applyRebuild();},reset:()=>{void resetRebuild();},message,inspector:()=>selectedInspector(screenDom)}),
-   meshEditor:(bind,editRefusal)=>meshEditor=bind({root:screenDom,active:isActive,pane:editPane,canvas:editCanvas,project:projectForInspector,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),readOnly:!!editRefusal,source:meshSource,pause,editContext,
-   job:host?(host.record||host.direction||!host.access.capability?'read-only':{slots:()=>data.feedbackCatalog.slots??[],modelHash:()=>inspectionSourceState==='ready'&&chestMapping.available?stageModelHash:null}):undefined,changed:()=>{if(host)renderEditDraftState();redrawOverlay(false);},download:doc=>{void exportMesh(doc);},
-   apply:(doc,line)=>applyMeshDelta(doc,line),applied:()=>appliedOnStage?.schema==='rig-review-applied/3',resetBuild:()=>resetRebuild(stageWorld()),message,confirm:text=>window.confirm(tr(text)),token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
-   weightsView:bind=>weightsView=bind({root:screenDom,pane:editPane,canvas:editCanvas,project:projectForInspector,inspector:()=>selectedInspector(screenDom),slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,
-   model:()=>hasStageModel()?partModel??undefined:null,setup:slot=>assets?setupPoseMesh(assets,partModel,slot,document.createElement('div')):null,changed:()=>redrawOverlay(false),
-   token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
-   bonesPanel:bind=>bonesPanel=bind({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:projectForInspector,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
-   check:checkBones,editContext,apply:async ops=>{await applyBones(ops);},reset:resetBonesBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
-   cutsPanel:bind=>cutsPanel=bind({el,root:inputRoot,active:isActive,pane:editPane,canvas:editCanvas,project:projectForInspector,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
-   apply:applyCuts,reset:resetCutsBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim(),route:path=>access.route(path)}),
-   clothPanel:bind=>clothPanel=bind({el,root:inputRoot,project:projectForInspector,mapping:()=>chestMapping,inspector:()=>selectedInspector(screenDom),pause,changed:()=>redrawOverlay(false),saved:()=>persistence?.save(),
-   apply:applyCloth,reset:resetClothBuild,token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
-   physicsPanel:bind=>physicsPanel=bind({el,root:inputRoot,preview:edits=>{const before=JSON.stringify(physicsPreview.read()),next=physicsPreview.sync(player,edits);if(player?.current&&!playing&&before!==JSON.stringify(next)){player.repose();drawRig(()=>drawPlayer(player!));}return physicsPreview.read();},previewRead:()=>physicsPreview.read(),apply:async ops=>{await applyPhysics(ops);},reset:resetPhysicsBuild,pane:editPane,saved:()=>persistence?.save(),
-   bonePoints:bones=>{
-    if(!player)return null;
-    const project=rigProject(),pane=el('rig-pane').getBoundingClientRect(),view=el('rig-root').parentElement!.getBoundingClientRect();
-    return inspectorBonePoints(player,bones,project,{pane,view});
-   }}),
-   meshPanel:bind=>meshPanel=bind({el,pane:editPane,project:projectForInspector,mapping:()=>chestMapping,bones:()=>activeSetupBones()??[],
-   apply:async(part,entry)=>{await applyMesh(part,entry);},reset:resetMeshBuild,folds:async()=>{await meshFolds();},changed:()=>{redrawOverlay(false);densityStrip?.changed();},saved:()=>persistence?.save(),
-   token:name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim()}),
-   densityStrip:bind=>densityStrip=bind({part:()=>meshPanel?.part()??null,entry:()=>meshPanel?.entry()??null,build:buildDensityStrip,load:async i=>{await stageLoadStripRow(stageJobs(), i);},back:()=>stageStripBack(stageJobs()),close:closeDensityStrip}),
-   idlePanel:bind=>idlePanel=bind({el,root:inputRoot,apply:async(ops,keys)=>{await applyIdle(ops,keys);},reset:resetIdleBuild,pane:editPane,saved:()=>persistence?.save(),
-   preview:fn=>{idleAdjust=fn;setAdjust();},
-   bonePoints:bones=>player?inspectorBonePoints(player,bones,rigProject()):null}),
-   rigFieldsPanel:bind=>rigFieldsPanel=bind({el,root:inputRoot,active:isActive,apply:async ops=>{await applyRigFields(ops);},reset:resetRigFieldsBuild,reading:async(bone,relative)=>{await runReadings({readings:[{kind:'angle-range',bone,relative}]});},
-   part:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,inspector:()=>selectedInspector(screenDom),pause,saved:()=>persistence?.save(),
-   toPane:(x,y)=>{if(!player||!chestMapping.available)return null;const w=chestMapping.toWorld(x,y);return rigProject()(w.x,w.y);},
-   toRig:(x,y)=>player&&chestMapping.available?canvasToCrop(rigProject(),chestMapping.toWorld,{x,y}):null,
-   slotBox:slot=>inspectorSlotBox(player?.posedFrame(),slot,rigProject),
-   dial:fn=>{dialAdjust=fn as BoneAdjust|null;setAdjust();},
-   hasTurn:()=>{if(!player)return false;try{player.bone(TURN_BONE);return true;}catch{return false;}}}),
-   readingsPanel:bind=>readingsPanel=bind({el,run:()=>{void runReadings();},seek:seekReading}),
-   retargetPanel:bind=>retargetPanel=bind({el,editContext,apply:body=>applyRetarget(body),reset:()=>{void resetRebuild(stageWorld());},seek:seekReading}),
-   requirementsPanel:bind=>requirementsPanel=bind({el,editContext,check:runRequirements,seek:seekReading,animation:()=>animation,slot:()=>parts?.value()?.slot??stageDraftSelection?.slot??null,hash:sha256Hex}),
+  wireRigInspectorTools({
+   el,screenDom,inputRoot,isActive,editPane:()=>editPane,editCanvas:()=>editCanvas,editContext,
+   disposeWithScreen:dispose=>viewDisposers.push(dispose),unavailable:sealedRecordRigReadOnly,
+   renderReadingTicks:()=>renderReadingTicks(),host:()=>host,readOnly:()=>readOnly,
+   accessRoute:path=>access.route(path),data:()=>data,player:()=>player,assets:()=>assets,
+   animation:()=>animation,playing:()=>playing,partModel:()=>partModel,stageModelHash:()=>stageModelHash,
+   inspectionSourceState:()=>inspectionSourceState,appliedOnStage:()=>appliedOnStage,
+   stageDraftSelection:()=>stageDraftSelection,parts:()=>parts,activeSetupBones,hasStageModel,
+   chestMapping:()=>chestMapping,activeChestMapping,rigProject,pause,redrawOverlay,
+   savePersistence:()=>persistence?.save(),renderChest,renderEditDraftState,drawRig,drawPlayer,
+   physicsPreview,stageWorld,seekReading,message,download,
+   setIdleAdjust:fn=>{idleAdjust=fn;},setDialAdjust:fn=>{dialAdjust=fn;},setAdjust,
+   setChestEditor:v=>{chestEditor=v;},setMeshEditor:v=>{meshEditor=v;},setWeightsView:v=>{weightsView=v;},
+   setBonesPanel:v=>{bonesPanel=v;},setCutsPanel:v=>{cutsPanel=v;},setClothPanel:v=>{clothPanel=v;},
+   setPhysicsPanel:v=>{physicsPanel=v;},setMeshPanel:v=>{meshPanel=v;},meshPanel:()=>meshPanel,
+   setDensityStrip:v=>{densityStrip=v;},densityStrip:()=>densityStrip,setIdlePanel:v=>{idlePanel=v;},
+   setRigFieldsPanel:v=>{rigFieldsPanel=v;},setReadingsPanel:v=>{readingsPanel=v;},
+   setRetargetPanel:v=>{retargetPanel=v;},setRequirementsPanel:v=>{requirementsPanel=v;},jobs,
   });
   bindRigNavigation(stage);
   transportControls.bindRepeat();environmentPanel.bind();
@@ -1035,13 +1005,9 @@ const {environmentInputs,stepEnvironment,applyEnvironment,environmentPanel,rende
  clipDuration,checkAnimation,worldFor,clipMoved,feedbackSchedule,restoreEnvironment,feedbackEnvironment,
  enableEnvironment,refreshPhysics}=jobs.environment;
 const {loadRebuildStatus,showRebuildStatus,handoffRefresh,refreshApplied,renderDropNotices,
- rigStageJobState,rigStageJobs,stageJobs,renderAppliedBlocks,renderApplied,appliedStatus,applyRebuild,
- resetRebuild,applyRetarget}=jobs.builds;
-const {boneSetup,applyPhysics,runReadings,readingsContext,loadRequirements,runRequirements,checkBones,
- applyBones,applyCuts,applyCloth,resetClothBuild,resetCutsBuild,resetBonesBuild,applyRigFields,
- resetRigFieldsBuild,resetPhysicsBuild,applyIdle,resetIdleBuild}=jobs.panels;
-const {meshSource,exportMesh,applyMeshDelta,applyMesh,resetMeshBuild,renderStrip,refreshDensityStrip,
- buildDensityStrip,closeDensityStrip,meshFolds}=jobs.mesh;
+ rigStageJobState,rigStageJobs,stageJobs,renderAppliedBlocks,renderApplied,appliedStatus}=jobs.builds;
+const {boneSetup,runReadings,readingsContext,loadRequirements}=jobs.panels;
+const {renderStrip,refreshDensityStrip}=jobs.mesh;
 const {
  controlState,applyControl,inspectControlTime,numericView,inspectionBinding,inspectionBookmark,
  restoreInspection,navigationBookmark,inspectionReferenceInfo,inspectionTimeLimit,waitReferenceMetadata,
