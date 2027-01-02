@@ -480,6 +480,7 @@ let stageDraftSelection:RigScreenPorts['stageDraftSelection']=null;
 let refreshStageParts:(()=>void)|null=null;
 const controllersSlot:MainScreenControllersSlot={};
 let controllers:MainScreenControllers,pairScreen:MainPairScreen;
+let drawRig:RigScreenPorts['drawRig']=(action,previousFrame)=>controllers.playerScreen.drawRig(action,previousFrame);
 const ports:RigScreenPorts=createMainScreenPorts(state,{
  screenUrl,managed,inputRoot,paired,pairPlayers,pairSidePrefix,toolSide,lifecycle,isActive,waitForActive,markScreenReady,
  setScreenTitle,persistenceOptions,onScreenLanguage,screenDom,chestField,el,input,select,button,text,option,errorText,
@@ -530,19 +531,20 @@ const ports:RigScreenPorts=createMainScreenPorts(state,{
  get stageSource(){return stageSource;},set stageSource(v){stageSource=v;},get stripView(){return stripView;},set stripView(v){stripView=v;},
  get stageCorrectionPart(){return stageCorrectionPart;},set stageCorrectionPart(v){stageCorrectionPart=v;},get stageCorrectionRebinding(){return stageCorrectionRebinding;},set stageCorrectionRebinding(v){stageCorrectionRebinding=v;},
  get stageDraftRequestToken(){return stageDraftRequestToken;},set stageDraftRequestToken(v){stageDraftRequestToken=v;},get stageDraftSelection(){return stageDraftSelection;},set stageDraftSelection(v){stageDraftSelection=v;},
- get refreshStageParts(){return refreshStageParts;},
+ get refreshStageParts(){return refreshStageParts;},get drawRig(){return drawRig;},
 },()=>controllersSlot as MainScreenControllers,()=>pairScreen);
 // The mount owns the draw and frame callbacks so they can be observed independently.
 controllers=bindMainScreenControllers(ports,controllersSlot);
-let {drawRig}=controllers.playerScreen,{tickPlaying}=controllers.playback;
+drawRig=controllers.playerScreen.drawRig;
+let {tickPlaying}=controllers.playback;
 const {drawPlayer,initPlayer}=controllers.playerScreen;
-const {renderTransport,chooseAnimation,seek,seekFrame,stopAudio,pause,renderCues,seekMarker,tickHeldPhysics,syncPlayerLoop,canRepeatIdle,renderIdle,playPreview}=controllers.playback;
+const {renderTransport,chooseAnimation,seek,seekFrame,stopAudio,pause,renderCues,seekMarker,tickHeldPhysics,syncPlayerLoop,canRepeatIdle,renderIdle,playPreview,activeFrameClock}=controllers.playback;
 const {renderPendingSubjects,syncJobActRow,setJobProgress,stopProgressTimer,renderAskHeadline,updateSavedState,restoreLocalSentRows,renderCheckpoints,chooseCheckpoint,renderCheckpoint,renderProposals,renderProvenance,syncCorrectionStage}=controllers.feedback;
 const {openStageCorrection}=controllers.stageDraft,{updateStripControls}=controllers.stripExport;
 const {populateChestBones,updateChestMapping}=controllers.jobs.chest;
 const {loadRebuildStatus,handoffRefresh,renderDropNotices}=controllers.jobs.builds;
-const {controlState,applyControl,waitReferenceMetadata,setupPersistence,navigationBookmark}=controllers.inspection;
-const {startParts,showRecordComments,startRecord,renderRecordForms,restorePublicationNavigation,setupComments}=controllers.record;
+const {controlState,applyControl,waitReferenceMetadata,setupPersistence,navigationBookmark,numericView,inspectionBookmark,restoreInspection}=controllers.inspection;
+const {startParts,showRecordComments,startRecord,renderRecordForms,restorePublicationNavigation,setupComments,commentCaptureRefusal}=controllers.record;
 function applyControlLayers(value:{images:boolean;meshes:boolean;bones:boolean}):void {
  Object.assign(layers,{images:value.images,mesh:value.meshes,bones:value.bones});
  input('layer-images').checked=layers.images;input('layer-mesh').checked=layers.mesh;input('layer-bones').checked=layers.bones;
@@ -571,7 +573,9 @@ pairScreen=bindMainPairScreen(ports,state,controllers,{
  setReferenceSize:value=>{referenceSize=value;},setIdleAdjust:value=>{idleAdjust=value;},
  setDialAdjust:value=>{dialAdjust=value;},setAnimAdjust:value=>{animAdjust=value;},
 });
-const {startOrderedPair,releasePairThumbnails,refreshPairMode}=pairScreen;
+const {startOrderedPair,releasePairThumbnails,refreshPairMode,pairMode}=pairScreen;
+// Keep probe-observed lexical bindings reachable in mountRigScreen scope.
+void [activeFrameClock,numericView,inspectionBookmark,restoreInspection,commentCaptureRefusal,pairMode];
 if(isActive())editorWindow.rigReviewEditor=publicEditor;
 const ready=start().then(async()=>{
  if(!managed||disposed)return;

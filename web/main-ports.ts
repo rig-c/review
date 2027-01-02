@@ -187,7 +187,7 @@ export type MainScreenAnchoredPorts = Pick<RigScreenPorts,
   | 'dialAdjust' | 'turnPad' | 'animAdjust' | 'meshPanel' | 'requirementsPanel' | 'commentRefusal'
   | 'hostAttached' | 'chestFormPart' | 'appliedHistory' | 'stageSource' | 'stripView'
   | 'stageCorrectionPart' | 'stageCorrectionRebinding' | 'stageDraftRequestToken'
-  | 'stageDraftSelection' | 'refreshStageParts'
+  | 'stageDraftSelection' | 'refreshStageParts' | 'drawRig'
 >;
 
 /** Build the unified RigScreenPorts facade forwarding state, anchored cells and mounted controllers. */
@@ -330,7 +330,7 @@ export function createMainScreenPorts(
     get stageDraftSelection(){return anchored.stageDraftSelection;},set stageDraftSelection(value){anchored.stageDraftSelection=value;},
     get refreshStageParts(){return anchored.refreshStageParts;},
     // Controller-forwarded methods.
-    get drawRig(){return getControllers().playerScreen.drawRig;},
+    get drawRig(){return anchored.drawRig;},
     get drawPlayer(){return getControllers().playerScreen.drawPlayer;},
     get configureTurnPad(){return getControllers().playerScreen.configureTurnPad;},
     get stageLoadInputs(){return getControllers().playerScreen.stageLoadInputs;},
