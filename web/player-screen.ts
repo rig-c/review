@@ -190,7 +190,7 @@ function restartSetupPlayer(force=false):void {
  previous.dispose();live.player=createInspectionPlayer(el('rig-root'),loaded,legacyMode,source,!!track);
  live.player.skin=skin;if(sets.length)live.player.setSets(sets);live.player.slots=slots;live.player.adjust=adjust;live.player.environment(world);
  live.setupChestWorld=readSetupChest(live.player);
- if(entries)live.parts?.register(toolSide(),entries,track?authoredPartPlayer(live.player):live.player,new PartThumbnails(pageRegionTable(live.partModel),loaded.pageImages));
+ if(entries&&live.parts)live.parts.register(toolSide(),entries,track?authoredPartPlayer(live.player):live.player,new PartThumbnails(pageRegionTable(live.partModel),loaded.pageImages));
 }
 
 /** PartExplorer's Solo draw uses the same committed projection as the whole pose. */
@@ -222,7 +222,7 @@ async function initPlayer(initialCheckpoint?:Checkpoint): Promise<void> {
     live.player = createInspectionPlayer(el('rig-root'), live.assets,live.sceneComposite?'canvas':undefined,live.inspectedModel);
     live.setupChestWorld = readSetupChest(live.player);
     // Parts inspection is an add-on: a catalog refusal is shown in the explorer and never aborts the rig.
-    try{const catalog=await loadPartModel(modelUrl,live.data.reviewedSource.rig!.sha256,live.data.feedbackCatalog.slots??[],inputs.fetch);live.inspectionSourceState='ready';live.partModel=catalog.model;configureTurnPad(catalog.model);refreshAnimationInspection();live.weightsView?.refresh();live.parts?.register(toolSide(),catalog.entries,live.player,new PartThumbnails(pageRegionTable(catalog.model),live.assets.pageImages));}catch(error){live.inspectionSourceState='failed';live.partModel=null;refreshAnimationInspection();live.parts?.refuseCatalog(toolSide(),error);}
+    try{const catalog=await loadPartModel(modelUrl,live.data.reviewedSource.rig!.sha256,live.data.feedbackCatalog.slots??[],inputs.fetch);live.inspectionSourceState='ready';live.partModel=catalog.model;configureTurnPad(catalog.model);refreshAnimationInspection();live.weightsView?.refresh();if(live.parts)live.parts.register(toolSide(),catalog.entries,live.player,new PartThumbnails(pageRegionTable(catalog.model),live.assets.pageImages));}catch(error){live.inspectionSourceState='failed';live.partModel=null;refreshAnimationInspection();live.parts?.refuseCatalog(toolSide(),error);}
     const animations = select('animation-select'); animations.replaceChildren();
     for (const item of live.assets.animations) animations.append(option(item.name, live.data.manifest.animations.find(a => a.id === item.name)?.label ?? item.name));
     animations.disabled = live.assets.animations.length === 0 || !!live.data.scene || !!candidateClip;

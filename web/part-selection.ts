@@ -102,7 +102,7 @@ export class PartInspection {
  feedback():Record<string,Json>|null {const value=this.observation();return value?{...value,identity:value.identity?{...value.identity}:null,activeAttachment:value.activeAttachment?{...value.activeAttachment}:null,bounds:value.bounds?{...value.bounds}:null,declarations:value.declarations.map(item=>({...item}))}:null;}
 }
 /** Draws a row's thumbnail into its icon element, or leaves the type glyph; returns the tooltip note naming which and why. */
-export interface PartThumbnailSource {show(icon:HTMLElement,entry:PartEntry,identity:ControlPartIdentity|null,glyph:string):string}
+export interface PartThumbnailSource {show(icon:HTMLElement,entry:PartEntry,identity:ControlPartIdentity|null,glyph:string):string;dispose?():void}
 export interface PartsListItem {name:string;index:number;imageHash?:string;mesh?:unknown}
 export interface PartsListSource {
  items:readonly PartsListItem[];selected:()=>string|null;solo:()=>boolean;visible:(name:string)=>boolean;
@@ -120,17 +120,46 @@ export class PartExplorer extends PartInspection {
  private thumbnails=new Map<ControlPart['side'],PartThumbnailSource>();private rowParts=new Map<HTMLButtonElement,{icon:HTMLElement;label:HTMLElement}>();
  private rows=new Map<string,HTMLButtonElement>();private rowEntries=new Map<HTMLButtonElement,PartEntry>();private detailKey='';private orderKey='';private selectionKey='';
  private visibleSide:ControlPart['side']|null=null;private statusHint:string|null=null;
+ private disposed=false;
+ private readonly searchInputListener=()=>{this.renderList();};
+ private readonly searchKeydownListener=(event:KeyboardEvent)=>{if(event.key==='ArrowDown'){event.preventDefault();this.list.querySelector<HTMLButtonElement>('button')?.focus();}if(event.key==='Escape'){this.search.value='';this.renderList();}};
+ private readonly listKeydownListener=(event:KeyboardEvent)=>{const buttons=[...this.list.querySelectorAll<HTMLButtonElement>('button')],index=buttons.indexOf(document.activeElement as HTMLButtonElement);const next=event.key==='ArrowDown'?Math.min(index+1,buttons.length-1):event.key==='ArrowUp'?Math.max(0,index-1):event.key==='Home'?0:event.key==='End'?buttons.length-1:null;if(next!==null){event.preventDefault();buttons[next]?.focus();}if(event.key==='Escape')this.search.focus();};
  private detailNodes:{title:HTMLHeadingElement;info:HTMLParagraphElement;declarations:HTMLParagraphElement;bounds:HTMLParagraphElement;unavailable:HTMLParagraphElement;feedback:HTMLButtonElement|null;status:HTMLParagraphElement}|null=null;
  constructor(private host:HTMLElement,private detail:HTMLElement,private changed:(previous:ControlPart|null)=>void,private target?:(part:ControlPart)=>void){
   super();
-  this.search.addEventListener('input',()=>this.renderList());this.search.addEventListener('keydown',event=>{if(event.key==='ArrowDown'){event.preventDefault();this.list.querySelector<HTMLButtonElement>('button')?.focus();}if(event.key==='Escape'){this.search.value='';this.renderList();}});
-  this.list.addEventListener('keydown',event=>{const buttons=[...this.list.querySelectorAll<HTMLButtonElement>('button')],index=buttons.indexOf(document.activeElement as HTMLButtonElement);const next=event.key==='ArrowDown'?Math.min(index+1,buttons.length-1):event.key==='ArrowUp'?Math.max(0,index-1):event.key==='Home'?0:event.key==='End'?buttons.length-1:null;if(next!==null){event.preventDefault();buttons[next]?.focus();}if(event.key==='Escape')this.search.focus();});
+  this.search.addEventListener('input',this.searchInputListener);this.search.addEventListener('keydown',this.searchKeydownListener);
+  this.list.addEventListener('keydown',this.listKeydownListener);
   this.whole.onclick=()=>this.action(()=>this.select(null));this.solo.onchange=()=>this.action(()=>{if(this.selected)this.select({...this.selected,mode:this.solo.checked?'solo':'context'});});this.renderList();this.renderDetail();
  }
+ private disposeThumbnailSource(source:PartThumbnailSource|undefined):void {
+  if(!source)return;
+  for(const active of this.thumbnails.values())if(active===source)return;
+  source.dispose?.();
+ }
  private get search(){return this.host.querySelector<HTMLInputElement>('[data-part-search]')!;}private get list(){return this.host.querySelector<HTMLElement>('[data-part-list]')!;}private get solo(){return this.host.querySelector<HTMLInputElement>('[data-part-solo]')!;}private get whole(){return this.host.querySelector<HTMLButtonElement>('[data-part-whole]')!;}
- register(side:ControlPart['side'],entries:PartEntry[],player:PartPlayer,thumbnails?:PartThumbnailSource){super.register(side,entries,player);if(thumbnails)this.thumbnails.set(side,thumbnails);else this.thumbnails.delete(side);this.renderList();}
- refuseCatalog(side:ControlPart['side'],error:unknown):void {super.refuseCatalog(side,error);this.thumbnails.delete(side);this.renderList();this.renderDetail();}
- clear(side:ControlPart['side']):void {super.clear(side);this.thumbnails.delete(side);this.renderList();this.renderDetail();}
+ register(side:ControlPart['side'],entries:PartEntry[],player:PartPlayer,thumbnails?:PartThumbnailSource){if(this.disposed){thumbnails?.dispose?.();return;}const previous=this.thumbnails.get(side);super.register(side,entries,player);if(thumbnails)this.thumbnails.set(side,thumbnails);else this.thumbnails.delete(side);if(previous!==thumbnails)this.disposeThumbnailSource(previous);this.renderList();}
+ refuseCatalog(side:ControlPart['side'],error:unknown):void {if(this.disposed)return;const previous=this.thumbnails.get(side);super.refuseCatalog(side,error);this.thumbnails.delete(side);this.disposeThumbnailSource(previous);this.renderList();this.renderDetail();}
+ clear(side:ControlPart['side']):void {if(this.disposed)return;const previous=this.thumbnails.get(side);super.clear(side);this.thumbnails.delete(side);this.disposeThumbnailSource(previous);this.renderList();this.renderDetail();}
+ dispose():void {
+  if(this.disposed)return;
+  this.disposed=true;
+  const search=this.host.querySelector<HTMLInputElement>('[data-part-search]');
+  const list=this.host.querySelector<HTMLElement>('[data-part-list]');
+  const whole=this.host.querySelector<HTMLButtonElement>('[data-part-whole]');
+  const solo=this.host.querySelector<HTMLInputElement>('[data-part-solo]');
+  search?.removeEventListener('input',this.searchInputListener);
+  search?.removeEventListener('keydown',this.searchKeydownListener);
+  list?.removeEventListener('keydown',this.listKeydownListener);
+  if(whole)whole.onclick=null;
+  if(solo)solo.onchange=null;
+  if(this.detailNodes?.feedback)this.detailNodes.feedback.onclick=null;
+  const uniqueThumbnails=new Set(this.thumbnails.values());
+  this.thumbnails.clear();
+  for(const source of uniqueThumbnails)source.dispose?.();
+  this.rows.clear();this.rowEntries.clear();this.rowParts.clear();
+  this.sides.clear();this.refused.clear();
+  this.detailNodes=null;this.images=null;
+ }
  select(value:ControlPart|null):void {const previous=this.value();super.select(value);this.renderSelection();this.renderDetail();this.changed(previous);}
  setVisibleSide(side:ControlPart['side']|null):void {if(this.visibleSide===side)return;this.visibleSide=side;this.renderList();this.renderDetail();}
  setStatusHint(text:string|null):void {if(this.statusHint===text)return;this.statusHint=text;this.detailKey='';this.renderDetail();}

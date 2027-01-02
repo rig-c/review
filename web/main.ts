@@ -594,7 +594,7 @@ async function resumeScreen():Promise<void> {
 function disposeScreen():void {checkpointPair?.release();releaseInterview?.();releaseInterview=null;
  if(disposed)return;suspendScreen();disposed=true;lifecycle.abort();releaseResume?.();releaseResume=undefined;
  persistence?.dispose();persistence=null;disconnectLive?.();
- comments?.dispose();partsSubject?.dispose();turnPad?.dispose();inspectorBlocks?.dispose();inspectorTabs?.dispose();
+ comments?.dispose();partsSubject?.dispose();parts?.dispose();parts=null;turnPad?.dispose();inspectorBlocks?.dispose();inspectorTabs?.dispose();
  workspace?.dispose();controlDispose?.();appearance?.dispose();rigInspector.actBar.dispose();shell.dispose();
  viewDisposers.forEach(dispose=>dispose());handoffRefresh.cancel();
  if(paired){

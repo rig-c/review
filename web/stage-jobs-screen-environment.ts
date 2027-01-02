@@ -8,7 +8,7 @@ type Ports=Pick<RigScreenPorts,
  'api'|'assets'|'button'|'data'|'editSide'|'el'|'input'|'errorText'|'environmentApplied'|
  'environmentCheckBusy'|'gravityValue'|'inspectedDocument'|'inspectedDocumentReason'|'joltQueue'|
  'message'|'paired'|'pairSidePrefix'|'pairSinks'|'player'|'playing'|'animation'|'readingsPanel'|
- 'readSideJobState'|'syncEnvironmentInputs'|'text'|'useWorld'|'wind'>;
+ 'readSideJobState'|'syncEnvironmentInputs'|'text'|'useWorld'|'wind'> & {readonly lifecycle?:Pick<AbortController,'signal'>};
 
 /** Connect stage environment evidence, draft restore and checks to the shared world tools. */
 export function bindStageJobsEnvironment(live:Ports,{
@@ -51,6 +51,7 @@ export function bindStageJobsEnvironment(live:Ports,{
    missingDefault:(name,line)=>`${name}: no default-world check — ${line} (check a schedule of wind 1, gravity 1 for the runtime's world)`,
    initial:(name,build,scheduled)=>`Checking the ${build} build under ${name}'s schedule (${scheduled.schedule.steps.length} step(s), sha256 ${scheduled.sha256.slice(0,16)}) with rig-parts check --environment…`,
    progress:(build,job,started)=>`check --environment running on the ${build} build · ${((performance.now()-started)/1000).toFixed(0)} s · ${job.lines.at(-1)?.trim()??''}`,
+   signal:live.lifecycle?.signal,
   });
  }
  function runEnvironmentCheck(){return (paired?pairEnvironmentChecks[live.editSide]:rigEnvironmentCheck)();}
