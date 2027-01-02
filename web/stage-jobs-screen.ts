@@ -7,62 +7,37 @@ import {bindStageInspection,overlayTriangles} from './stage-inspection.ts';
 import {loadModel} from '@rig-c/play';
 import {type OverlayCircle,type OverlayRegion} from './rig-overlays.ts';
 import {chestOverlayPolygons,evaluateChestForm} from './chest-regions-tool.ts';
-import {createChestPartBinding,populateChestBones as fillChestBones,renderChestForm,chestPartForNotice,chestCircles as readChestCircles,exportChest as exportChestFiles,chestMarkers as readChestMarkers} from './chest-editor.ts';
+import {createChestPartBinding,populateChestBones as fillChestBones,renderChestForm,chestCircles as readChestCircles,exportChest as exportChestFiles,chestMarkers as readChestMarkers} from './chest-editor.ts';
 import {exportMesh as exportMeshFiles,meshEditSource} from './mesh-editor.ts';
 import {readSetupPose} from './setup-pose.ts';
-import {stageChanged as updateDensityPending,type StageChange,type RetargetJobView,writeRebuildDraft,stageApplyMeshDelta,stageApplyPatch,stageResetRebuild,stageUndoApply,stageApplyRebuild,stageApplyRetarget,type StageJobScreen,createHandoffRefresh,directJobUiSink,preparePanelPatch,appliedStatus as setAppliedStatus,inspectedCheckView as readInspectedCheck,renderApplied as renderAppliedPanel,renderAppliedBlocks as reconcileAppliedBlocks,retargetStage,type AppliedHistoryView,type UndoView,type AnyJobView,MESH_DELTA_APPLIED_SOURCE,chestStatusForPart,chestSeed,noContourReason,seedLandmarks,seedFields,type ConfigPatch,type PatchJobView,type RebuildRefusal,type RebuildStatusView} from './rebuild-client.ts';
+import {stageChanged as updateDensityPending,type StageChange,type RetargetJobView,writeRebuildDraft,stageApplyMeshDelta,stageApplyPatch,stageResetRebuild,stageUndoApply,stageApplyRebuild,stageApplyRetarget,type StageJobScreen,preparePanelPatch,appliedStatus as setAppliedStatus,inspectedCheckView as readInspectedCheck,renderApplied as renderAppliedPanel,renderAppliedBlocks as reconcileAppliedBlocks,retargetStage,type UndoView,type AnyJobView,MESH_DELTA_APPLIED_SOURCE,chestStatusForPart,chestSeed,noContourReason,seedLandmarks,seedFields,type ConfigPatch,type PatchJobView,type RebuildRefusal,type RebuildStatusView} from './rebuild-client.ts';
 import {type PoseMap} from './retarget-panel.ts';
 import type {RetargetFlags} from '../src/retarget.ts';
 import type {MeshEditDocument} from '../src/mesh-edit.ts';
 import {cropWorldMapping} from '../src/chest-regions.ts';
-import {renderInspectorDropNotices} from './inspector-blocks.ts';
 import {keptAnimation} from '../src/animation-selection.ts';
 import {environmentFor,loadModelDocument} from '../src/environment.ts';
 import type {InspectedCheckView} from '../src/physics-tuning.ts';
 import {createEnvironmentPanel,type StageWorld} from './environment-world.ts';
 import {bindStageJobsEnvironment} from './stage-jobs-screen-environment.ts';
-import {refreshPhysicsRows,type PhysicsPanel} from './physics-panel.ts';
-import {refreshIdleRows,type BoneSetup,type IdlePanel} from './idle-panel.ts';
+import {bindStageJobsHandoff} from './stage-jobs-screen-builds.ts';
+import {createStagePublicEditor,type StageJobsScreenPorts as Ports} from './stage-jobs-screen-public.ts';
+import {refreshPhysicsRows} from './physics-panel.ts';
+import {refreshIdleRows,type BoneSetup} from './idle-panel.ts';
 import {type LocalChannel} from '../src/idle-tracks.ts';
 import type {PatchOp} from '../src/config-patch.ts';
-import type {RigScreenPorts} from './rig-screen-ports.ts';
-
-type Ports=Pick<RigScreenPorts,
- 'screenUrl'|'disposed'|'paired'|'editSide'|'pairPlayers'|'pairTransport'|'pairSidePrefix'|'toolSide'|
- 'waitForActive'|'publicEditor'|'screenDom'|'chestField'|'el'|'input'|'select'|'button'|'text'|'option'|
- 'errorText'|'host'|'access'|'sceneCameraBinding'|'sceneCameraTrack'|'selectedSceneCamera'|
- 'heldSceneCamera'|'rebuildFramingBoxes'|'viewport'|'rigFramingBox'|'fitCamera'|'readOnly'|'data'|
- 'directionPanel'|'persistence'|'assets'|'player'|'animation'|'playing'|'time'|'stageClock'|'duration'|
- 'comments'|'parts'|'animationPanel'|'inspectionSourceState'|'refreshAnimationInspection'|'chestEditor'|
- 'meshEditor'|'weightsView'|'bonesPanel'|'cutsPanel'|'clothPanel'|'partModel'|'activeSetupBones'|
- 'hasStageModel'|'inspectedModel'|'rebuildStatus'|'appliedOnStage'|'rebuildBusy'|'stageModelHash'|
- 'layers'|'chestMapping'|'setupChestWorld'|'readSetupChest'|'activeChestMapping'|'wind'|'joltQueue'|
- 'environmentNote'|'environmentApplied'|'gravityValue'|'useWorld'|'stageWorld'|'syncEnvironmentInputs'|
- 'stepWorldEnvironment'|'idlePanel'|'rigFieldsPanel'|'meshPanel'|'lastOverlay'|'densityStrip'|
- 'physicsPreview'|'physicsPanel'|'inspectedDocument'|'inspectedDocumentReason'|'stageCheck'|
- 'requirementsPanel'|'retargetPanel'|'readingsPanel'|'readingsJob'|'readingsBusy'|'message'|'api'|
- 'showReference'|'renderTransport'|'renderReadingTicks'|'drawRig'|'drawPlayer'|'seekSceneCameraPose'|
- 'chooseAnimation'|'seek'|'pause'|'renderCues'|'configureTurnPad'|'stageLoadInputs'|'sceneCameraError'|
- 'loadSceneCamera'|'configurePartSets'|'createInspectionPlayer'|'download'|'rigProject'|'redrawOverlay'|
- 'renderIdle'|'playPreview'|'environmentCheckBusy'|'stageDocumentSet'|'chestFormPart'|'appliedHistory'|
- 'readoutStage'|'stageSource'|'stripView'|'densityBusy'|'stripPending'|'stageCorrectionPart'|
- 'stageCorrectionRebinding'|'stageDraftRequestToken'|'stageDraftSelection'|'refreshStageParts'|
- 'canManageApplied'|'draftInspectedTarget'|'draftScratchTarget'|'prepareStageDraftBuild'|
- 'openStageCorrection'|'pairSinks'|'pairRebuildOwner'|'setEditSide'|'pairMode'|'readSideJobState'|
- 'loadPairRebuildStatus'|'pairHandoffs'|'refreshPairApplied'|'pairStageJobs'|'sideBuilds'|
- 'pairRequirements'|'pairFolds'>;
 
 /** Connect stage tools, applied builds and the editor to the existing single and paired job adapters. */
 export function bindStageJobsScreen(live:Ports){
  const {
- screenUrl,paired,pairPlayers,toolSide,waitForActive,screenDom,chestField,el,input,select,
- button,text,option,errorText,selectedSceneCamera,heldSceneCamera,rebuildFramingBoxes,viewport,
+ screenUrl,paired,toolSide,waitForActive,screenDom,chestField,el,input,select,
+ button,text,option,errorText,selectedSceneCamera,rebuildFramingBoxes,viewport,
  rigFramingBox,fitCamera,refreshAnimationInspection,activeSetupBones,hasStageModel,layers,readSetupChest,
  activeChestMapping,wind,environmentApplied,gravityValue,useWorld,stageWorld,syncEnvironmentInputs,
- stepWorldEnvironment,physicsPreview,message,api,showReference,renderTransport,
+ stepWorldEnvironment,message,api,showReference,renderTransport,
  drawRig,drawPlayer,seekSceneCameraPose,chooseAnimation,seek,pause,renderCues,configureTurnPad,
  stageLoadInputs,sceneCameraError,loadSceneCamera,configurePartSets,createInspectionPlayer,download,
- rigProject,redrawOverlay,renderIdle,playPreview,pairSinks
+ redrawOverlay,renderIdle,playPreview,pairSinks
  }=live;
 
 /** Setup's Chest regions tool: designation values, an overlay and a two-file client download. Nothing reaches the session's feedback or the package. */
@@ -127,8 +102,8 @@ function refreshPhysics():void {
 }
 /** A model document's bone setups as play poses them before the timelines (absent channels are play's defaults). */
 function boneSetup(document:unknown):BoneSetup {
- const list=(document as {bones?:unknown}).bones,map=new Map<string,Partial<Record<LocalChannel,number>>>();
- for(const b of Array.isArray(list)?list:[]){if(!b||typeof (b as {name?:unknown}).name!=='string')continue;const o=b as Record<string,unknown>,v:Partial<Record<LocalChannel,number>>={};for(const c of ['rotation','x','y','scaleX','scaleY','shearX','shearY'] as const)if(typeof o[c]==='number')v[c]=o[c] as number;map.set(o.name as string,v);}
+ const list=document&&typeof document==='object'?(document as {bones?:unknown}).bones:undefined,map=new Map<string,Partial<Record<LocalChannel,number>>>();
+ for(const b of Array.isArray(list)?list:[]){if(!b||typeof b!=='object'||typeof (b as {name?:unknown}).name!=='string')continue;const o=b as Record<string,unknown>,v:Partial<Record<LocalChannel,number>>={};for(const c of ['rotation','x','y','scaleX','scaleY','shearX','shearY'] as const)if(Object.hasOwn(o,c)&&typeof o[c]==='number'&&Number.isFinite(o[c]))v[c]=o[c] as number;map.set(o.name as string,v);}
  return {names:[...map.keys()],get:bone=>map.get(bone)};
 }
 /** Edit Mesh's source (#100): the selected slot's mesh in the model document at the setup pose (a never-played player's bones). */
@@ -182,29 +157,9 @@ function showRebuildStatus(rebuildStatus:RebuildStatusView):void {
  const selected=live.parts?.value()?.slot;if(selected&&!paired)void live.openStageCorrection({part:selected,instrument:'selection'});
 }
 /** The handoff line (#101): path, hash and how it was found, then the baseline; re-read while the baseline runs. */
-const handoffRefresh=createHandoffRefresh(()=>el('handoff-line'));
-const singleHandoff=handoffRefresh.bind({
- api,path:'/api/rebuild',ui:directJobUiSink,read:()=>live.rebuildStatus,save:next=>{live.rebuildStatus=next;},
-});
-function renderHandoff(status:RebuildStatusView):void { (paired?live.pairHandoffs[live.editSide]:singleHandoff).renderHandoff(status); }
-function followInspectedCheck(show:()=>void,side?:PairSide){return (side?live.pairHandoffs[side]:paired?live.pairHandoffs[live.editSide]:singleHandoff).followInspectedCheck(show);}
-function rebuildState():void {live.chestEditor?.rebuildState({busy:live.rebuildBusy,applied:!!live.appliedOnStage});renderApplied();live.comments?.refresh();if(!live.rebuildBusy)void refreshApplied();}
-/** #166: the session's applied records (the server's stack), the last one on the stage when the stage shows it. */
-async function refreshApplied():Promise<void> {
- if(paired){await live.refreshPairApplied(live.editSide);return;}
- if(live.disposed||!live.canManageApplied())return;
- try{
-  const history=await api<AppliedHistoryView>('/api/rebuild/history');
-  if(live.disposed)return;
-  live.appliedHistory=history;
- }catch{return;}
- renderApplied();
-}
-function renderDropNotices():void {
- const slot=live.parts?.value()?.slot??live.stageDraftSelection?.slot??null;
- renderInspectorDropNotices({root:screenDom,slot,meshPart:live.meshPanel?.part()??slot,
-  chestPart:chestPartForNotice(live.rebuildStatus,live.chestEditor,chestField,live.chestFormPart),appliedOnStage:live.appliedOnStage,rebuildStatus:live.rebuildStatus,errorText});
-}
+const handoff=bindStageJobsHandoff(live,{renderApplied});
+const {handoffRefresh,renderHandoff,refreshApplied,rebuildState,renderDropNotices}=handoff;
+function followInspectedCheck(show:()=>void,side?:PairSide){return handoff.followInspectedCheck(show,side);}
 const rigStageJobState={
   get inspectedModel(){return live.inspectedModel;},
   get stageSource(){return live.stageSource;},
@@ -296,7 +251,6 @@ const rigStageJobs:StageJobScreen={
  },
 };
 function setRigRebuildBusy(value:boolean):void {live.rebuildBusy=value;rebuildState();}
-function pairModeForEditor(){return live.pairMode();}
 function stageJobs(side=live.editSide):StageJobScreen {return paired?live.pairStageJobs[side]:rigStageJobs;}
 function readAppliedStage(){return rigStageJobState;}
 function renderAppliedBlocks(restoredJob:AnyJobView|null=null):void {
@@ -330,62 +284,12 @@ async function applyPatch(patch:ConfigPatch,world:StageWorld|null=null):Promise<
  return stageApplyPatch(stageJobs(),patch,world,paired?pairSinks[live.editSide]:undefined);
 }
 /** The client's edit entry point for automation and the edit cards to come: apply a patch, return to the inspected build, read the stage. */
-live.publicEditor={
- applyPatch,reset:()=>resetRebuild(),
- /** #166: undo the last Apply, and the applied records as the server holds them. */
- undo:()=>undoApply(),history:()=>live.appliedHistory?JSON.parse(JSON.stringify(live.appliedHistory)):null,
- status:async()=>live.rebuildStatus??await loadRebuildStatus(),
- /** #345: what the stage draws for the chest tools right now (zero of each while the toggle is off). */
- chest:{drawn:()=>({circles:chestCircles().length,regions:chestRegions().length,markers:chestMarkers().length})},
- physics:{rows:()=>live.physicsPanel?.rows()??[],chains:()=>live.physicsPanel?.chains()??[],edits:()=>live.physicsPanel?.edits()??[],preview:()=>physicsPreview.read(),clearPreview:()=>live.physicsPanel?.clearPreview(),set:(name:string,field:Parameters<PhysicsPanel['set']>[1],value:number)=>live.physicsPanel?.set(name,field,value),ramp:(id:string,field:Parameters<PhysicsPanel['set']>[1],root:number,tip:number)=>live.physicsPanel?.ramp(id,field,root,tip),select:(name:string)=>live.physicsPanel?.select(name),apply:()=>applyPhysics(live.physicsPanel?.edits().map(e=>({op:e.op,path:e.path,value:e.value,name:e.name}))??[]),reset:()=>resetPhysicsBuild()},
- /** Inspection only: one slot's posed world geometry on the drawn frame (what the stage drew), for comparing against `rigc render --geometry`. */
- posed:(slot:string)=>{const frame=heldSceneCamera()?.pose??live.player?.posedFrame();const found=frame?.order.find(item=>item?.slot===slot);return found?JSON.parse(JSON.stringify(found,(key,value)=>key==='bitmap'||key==='image'||key==='page'?undefined:value)):null;},
- ...(paired?{pickedSide:()=>live.editSide,pickSide:(side:PairSide)=>live.setEditSide(side),mode:pairModeForEditor}:{}),
- bone:(name:string,side?:PairSide)=>{const current=side!==undefined&&paired?(side==='a'||side==='b'?pairPlayers[side]:null):live.player;return current?JSON.parse(JSON.stringify(current.bone(name))):null;},
- /** Inspection only (#100): Edit Mesh's setup-space source (crop px per vertex, unrounded) and its drawn vertices as page client pixels. */
- meshEdit:()=>{
-  const session=live.meshEditor?.session(),overlay=live.meshEditor?.overlay();if(!session||!overlay)return null;
-  const s=session.source,project=rigProject(),view=el('rig-root').parentElement!.getBoundingClientRect();
-  return {slot:s.slot,skin:s.skin,attachment:s.attachment,hash:s.hash,hull:s.hull,triangles:s.triangles.length/3,vertices:s.vertices,ops:session.ops(),
-   drawn:overlay.vertices.map(v=>{const p=project(v.at.x,v.at.y);return {x:p.x+view.left,y:p.y+view.top,state:v.state};})};
- },
- /** Inspection only: a world point (y up) as page client pixels on the rig pane, the projection the overlays draw with. */
- screen:(x:number,y:number)=>{
-  if(!Number.isFinite(x)||!Number.isFinite(y))return null;
-  const p=rigProject()(x,y),pane=el('rig-root').parentElement!,view=pane.getBoundingClientRect(),authored=!!heldSceneCamera();
-  const point={x:p.x+view.left+(authored?pane.clientLeft:0),y:p.y+view.top+(authored?pane.clientTop:0)};
-  return Number.isFinite(point.x)&&Number.isFinite(point.y)?point:null;
- },
- replay,
- /** Readings (#108): run (the pickers' choice, or the given readings), the last job, the ticks drawn and the worst lines shown. */
- /** #112: the exported schedule of a clip (the drawn one by default), Use for readings, and Check under this world. */
- world:{schedule:(name?:string)=>{const w=worldFor(name??live.animation);return 'error' in w?w:{text:w.text,sha256:w.sha256,summary:w.summary,form:w.export.form,tolerance:w.export.tolerance};},use:(on:boolean)=>{input('environment-use').checked=on;input('environment-use').dispatchEvent(new Event('change'));return useWorld();},check:()=>runEnvironmentCheck(),lines:()=>[...el('environment-check-lines').children].map(c=>c.textContent??'')},
- readings:{run:(readings?:import('../src/readings.ts').ReadingRequest[])=>runReadings(readings?{readings}:undefined),job:()=>live.readingsJob?JSON.parse(JSON.stringify(live.readingsJob)):null,ticks:()=>[...screenDom.querySelectorAll<HTMLButtonElement>('#reading-ticks .reading-tick')].map(t=>({build:t.dataset.build,frame:Number(t.dataset.frame),left:t.style.left})),lines:()=>live.readingsPanel?.shownLines()??[],context:()=>readingsContext()},
- /** Idle tracks (#104): the panel's state and ops, its edits, Apply and Reset, the preview, and the inspection-only `sample`. */
- idle:{state:()=>live.idlePanel?.state()??null,ops:()=>live.idlePanel?.ops()??[],source:()=>live.idlePanel?.source()??null,keying:()=>live.idlePanel?.keying()??null,refusals:()=>live.idlePanel?.refusals()??[],
-  select:(key:string)=>live.idlePanel?.select(key),field:(key:string,field:Parameters<IdlePanel['field']>[1],value:number|null)=>live.idlePanel?.field(key,field,value),linkAmp:(key:string,link:number,value:number)=>live.idlePanel?.linkAmp(key,link,value),
-  add:(spec:Parameters<IdlePanel['add']>[0])=>live.idlePanel?.add(spec),remove:(key:string)=>live.idlePanel?.remove(key),blink:(field:Parameters<IdlePanel['blink']>[0],value:number)=>live.idlePanel?.blink(field,value),
-  preview:()=>live.idlePanel?.previewing()??null,setPreview:(on:boolean)=>live.idlePanel?.setPreview(on),
-  apply:()=>applyIdle(live.idlePanel?.ops()??[],live.idlePanel?.keying()?.keys??null),reset:()=>resetIdleBuild(),
-  sample:(bone:string,dt:number,n:number)=>sampleLocals(bone,dt,n),adjustSet:()=>!!live.player?.adjust},
- /** Mesh panel (#106): the selected part's pending entry, its edits, Apply, Reset, the folds reading and the overlay's triangle count per slot. */
- mesh,
- ...panelEditor,
- stage:(side?:PairSide)=>{
-  if(paired&&side!==undefined&&side!=='a'&&side!=='b')return null;
-  const bound=side&&paired?live.readSideJobState(side):rigStageJobState,rig=side&&paired?pairPlayers[side]:live.player;
-  if(!bound)return null;
-  return {modelHash:bound.stageModelHash,inspectedHash:bound.inspectedModel?.sha256??null,
-   applied:bound.appliedOnStage?structuredClone(bound.appliedOnStage):null,animation:rig?.current??live.animation,
-   time:rig?.time??live.time,playing:live.pairTransport?.playing??live.playing,busy:live.rebuildBusy};
- },
-};
-
-/**
- * Physics Apply (#103): the pending ops become one config patch (`rig`, then check) against the handoff config; the
- * scratch build reloads under the world Apply was pressed in, and the readout shows the two check lines before (the
- * build that was on the stage) and after. A refusal shows the producer's line verbatim and leaves the stage as it was.
- */
+live.publicEditor=createStagePublicEditor(live,{
+ rigStageJobState,applyPatch,resetRebuild,undoApply,loadRebuildStatus,
+ chestCounts:()=>({circles:chestCircles().length,regions:chestRegions().length,markers:chestMarkers().length}),
+ applyPhysics,resetPhysicsBuild,replay,worldFor,runEnvironmentCheck,runReadings,readingsContext,
+ applyIdle,resetIdleBuild,sampleLocals,mesh,panelEditor,
+});
 async function applyPhysics(ops:PatchOp[]):Promise<PatchJobView|RebuildRefusal|null> {
  const job=panelRebuilds.beginPanelRebuild('physics');
  const status=live.rebuildStatus??await loadRebuildStatus();
