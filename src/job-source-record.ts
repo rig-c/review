@@ -1,93 +1,32 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { requestDigest } from './job-api-common.ts';
-import { assertEqualRecordContexts, parseRecordPublishedContext } from './job-api-record-context.ts';
-import {
-  buildRecordSource, parseRecordSource, recordInstanceKey, validateRecordAskSubject,
-} from './job-api-record.ts';
+import { assertEqualRecordContexts } from './job-api-record-context.ts';
+import { recordInstanceKey, validateRecordAskSubject } from './job-api-record.ts';
 import { parseRecordFreeze, parseRecordResult } from './job-api-requests.ts';
 import { checkpointEvidenceMetadata } from './job-checkpoint-evidence.ts';
 import {
-  maxSourceFiles, type JobFileIdentity, type OptionContext, type PlanContext, type RecordFreeze,
-  type RecordPublicationReader, type RecordPublishedContext, type RecordReaderInput, type RecordResult,
+  maxSourceFiles, type JobFileIdentity,
+  type RecordFreeze, type RecordPublicationReader, type RecordResult,
   type RecordSource, type RecordSubject,
 } from './job-contract.ts';
 import { JobError } from './job-validation.ts';
 import { assertJobRoot, assertJobSourceCurrent, assertRecord, maxSourceBytes } from './job-source-files.ts';
 import { readClosureFileBytes, readProjectRecordBytes } from './job-source-project.ts';
 import { decodeRetainedRecordProject } from './job-source-questions.ts';
-import { assertRetainedSnapshotIntact, removeOwnedJobSnapshot } from './job-source-snapshot.ts';
+import { buildValidatedRecordSource, readRecordPublishedPhase } from './job-source-record-reader.ts';
+import {
+  assertRetainedSnapshotIntact, assertRetainedSnapshotRoot, removeOwnedJobSnapshot,
+} from './job-source-snapshot.ts';
 import type { JobRetainedRecordSource, JobRootIdentity } from './job-source-types.ts';
 
-function extractReaderToken(error: unknown): string | null {
-  if (!error || typeof error !== 'object') return null;
-  const candidate = error as { readonly code?: unknown; readonly message?: unknown };
-  for (const raw of [candidate.code, candidate.message]) {
-    if (typeof raw !== 'string') continue;
-    if (
-      raw === 'CREATE_PUBLICATION_CONTRACT_UNAVAILABLE' ||
-      raw === 'CREATE_PLAN_PUBLICATION_CONTRACT_UNAVAILABLE' ||
-      raw === 'JOB_RECORD_CLOSURE_INCOMPLETE' ||
-      raw === 'JOB_RECORD_PARTS_MISMATCH' ||
-      raw === 'JOB_RECORD_PARTS_LOCK_MISSING'
-    ) {
-      return raw;
-    }
-  }
-  return null;
-}
-
-function mapRecordReaderError(error: unknown, phase: 'publish' | 'ask' | 'finalize'): JobError {
-  const token = extractReaderToken(error);
-  if (
-    token === 'CREATE_PUBLICATION_CONTRACT_UNAVAILABLE' ||
-    token === 'CREATE_PLAN_PUBLICATION_CONTRACT_UNAVAILABLE'
-  ) {
-    return new JobError('JOB_SOURCE_UNRETAINABLE', token);
-  }
-  const refusalCode = phase === 'finalize' ? 'JOB_ACT_SOURCE_STALE' : 'JOB_RECORD_INCOMPLETE';
-  if (
-    token === 'JOB_RECORD_CLOSURE_INCOMPLETE' ||
-    token === 'JOB_RECORD_PARTS_MISMATCH' ||
-    token === 'JOB_RECORD_PARTS_LOCK_MISSING'
-  ) {
-    return new JobError(refusalCode, token);
-  }
-  return new JobError(refusalCode);
-}
-
-async function readRecordPublishedPhase(
-  readRecordPublished: RecordPublicationReader,
-  input: RecordReaderInput,
-  phase: 'publish' | 'ask' | 'finalize',
-  assertCurrentBeforeGenericRefusal?: () => void,
-): Promise<RecordPublishedContext> {
-  let raw: unknown;
-  try {
-    raw = input.result.kind === 'option-set'
-      ? await readRecordPublished({
-          root: input.root,
-          record: input.record,
-          result: input.result,
-          phase: input.phase,
-          ...(input.parts !== undefined ? { parts: input.parts } : {}),
-        })
-      : await readRecordPublished({
-          root: input.root,
-          record: input.record,
-          result: input.result,
-          phase: input.phase,
-          ...(input.parts !== undefined ? { parts: input.parts } : {}),
-        });
-  } catch (error) {
-    if (extractReaderToken(error) === null) {
-      assertCurrentBeforeGenericRefusal?.();
-    }
-    throw mapRecordReaderError(error, phase);
-  }
-  return parseRecordPublishedContext(raw, input.result, input.record);
+function assertRecordAndSnapshotIntact(
+  source: Pick<JobRetainedRecordSource, 'root' | 'record' | 'seals' | 'snapshotRoot' | 'snapshotIdentity'>,
+): void {
+  assertJobSourceCurrent(source);
+  assertRetainedSnapshotIntact(source.snapshotRoot, source.seals, source.snapshotIdentity, 'JOB_SOURCE_UNRETAINABLE');
 }
 
 export async function prepareJobRecordSource(options: {
@@ -111,6 +50,9 @@ export async function prepareJobRecordSource(options: {
   if (!options.readRecordPublished) {
     throw new JobError('JOB_SOURCE_UNRETAINABLE', 'CREATE_PUBLICATION_CONTRACT_UNAVAILABLE');
   }
+  if (typeof options.fingerprint !== 'string') {
+    throw new JobError('JOB_REQUEST_INVALID');
+  }
   const inventory = await readRecordPublishedPhase(
     options.readRecordPublished,
     { root: root.path, record, result, phase: 'inventory' },
@@ -126,10 +68,23 @@ export async function prepareJobRecordSource(options: {
   const seals: JobFileIdentity[] = [];
   let snapshotIdentity: { dev: number; ino: number } | null = null;
   try {
+    let canonicalState: string | null = null;
+    try {
+      canonicalState = realpathSync(options.stateRoot);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    if (canonicalState !== null && canonicalState !== options.stateRoot) {
+      throw new JobError('JOB_SOURCE_UNRETAINABLE', 'Snapshot state root must be canonical');
+    }
     await mkdir(dirname(snapshotRoot), { recursive: true, mode: 0o700 });
     await mkdir(snapshotRoot, { mode: 0o700 });
     const info = lstatSync(snapshotRoot);
+    if (!info.isDirectory()) {
+      throw new JobError('JOB_SOURCE_UNRETAINABLE', 'Snapshot root is not a directory');
+    }
     snapshotIdentity = { dev: info.dev, ino: info.ino };
+    assertRetainedSnapshotRoot(snapshotRoot, snapshotIdentity, 'JOB_SOURCE_UNRETAINABLE');
     let retainedBytes = 0;
     const directories = new Set([snapshotRoot, dirname(snapshotRoot), options.stateRoot]);
     for (const file of inventory.files) {
@@ -163,35 +118,18 @@ export async function prepareJobRecordSource(options: {
       }
       options.afterDirectorySync?.(directory);
     }
-    assertJobSourceCurrent({ root, record, seals });
-    assertRetainedSnapshotIntact(snapshotRoot, seals, snapshotIdentity, 'JOB_SOURCE_UNRETAINABLE');
+    assertRecordAndSnapshotIntact({ root, record, seals, snapshotRoot, snapshotIdentity });
     const retainedContext = await readRecordPublishedPhase(
       options.readRecordPublished,
       { root: snapshotRoot, record, result, phase: 'retained', parts: inventory.parts },
       'publish',
       () => assertJobSourceCurrent({ root, record, seals }),
     );
-    assertJobSourceCurrent({ root, record, seals });
-    assertRetainedSnapshotIntact(snapshotRoot, seals, snapshotIdentity, 'JOB_SOURCE_UNRETAINABLE');
+    assertRecordAndSnapshotIntact({ root, record, seals, snapshotRoot, snapshotIdentity });
     assertEqualRecordContexts(inventory, retainedContext, result);
     const decoded = decodeRetainedRecordProject(snapshotRoot, seals, result, retainedContext);
     checkpointEvidenceMetadata(snapshotRoot, retainedContext.checkpointEvidence);
-    const source = parseRecordSource(
-      result.kind === 'option-set'
-        ? buildRecordSource({
-            record,
-            selection: result,
-            context: retainedContext as OptionContext,
-            optionSetFile: decoded.optionSetFile!,
-            ...(decoded.optionSetFiles ? { optionSetFiles: decoded.optionSetFiles } : {}),
-          })
-        : buildRecordSource({
-            record,
-            selection: result,
-            context: retainedContext as PlanContext,
-            optionSetFile: null,
-          }),
-    );
+    const source = buildValidatedRecordSource(record, result, retainedContext, decoded);
     const prepared: JobRetainedRecordSource = {
       kind: 'record',
       root,
@@ -211,8 +149,7 @@ export async function prepareJobRecordSource(options: {
       context: retainedContext,
     };
     await options.afterSnapshot?.();
-    assertJobSourceCurrent(prepared);
-    assertRetainedSnapshotIntact(snapshotRoot, seals, snapshotIdentity, 'JOB_SOURCE_UNRETAINABLE');
+    assertRecordAndSnapshotIntact(prepared);
     return prepared;
   } catch (error) {
     if (snapshotIdentity) {
@@ -231,13 +168,7 @@ export async function verifyJobRecordSourceFresh(options: {
 }): Promise<RecordSource> {
   const { retained } = options;
   const phase = options.phase ?? 'ask';
-  assertJobSourceCurrent(retained);
-  assertRetainedSnapshotIntact(
-    retained.snapshotRoot,
-    retained.seals,
-    retained.snapshotIdentity,
-    'JOB_SOURCE_UNRETAINABLE',
-  );
+  assertRecordAndSnapshotIntact(retained);
   if (!options.readRecordPublished) {
     throw new JobError('JOB_SOURCE_UNRETAINABLE', 'CREATE_PUBLICATION_CONTRACT_UNAVAILABLE');
   }
@@ -269,13 +200,7 @@ export async function verifyJobRecordSourceFresh(options: {
     phase,
     () => assertJobSourceCurrent(retained),
   );
-  assertJobSourceCurrent(retained);
-  assertRetainedSnapshotIntact(
-    retained.snapshotRoot,
-    retained.seals,
-    retained.snapshotIdentity,
-    'JOB_SOURCE_UNRETAINABLE',
-  );
+  assertRecordAndSnapshotIntact(retained);
   try {
     assertEqualRecordContexts(inventory, retainedContext, retained.result);
   } catch (error) {
@@ -283,22 +208,7 @@ export async function verifyJobRecordSourceFresh(options: {
     throw error;
   }
   const decoded = decodeRetainedRecordProject(retained.snapshotRoot, retained.seals, retained.result, retainedContext);
-  const freshSource = parseRecordSource(
-    retained.result.kind === 'option-set'
-      ? buildRecordSource({
-          record: retained.record,
-          selection: retained.result,
-          context: retainedContext as OptionContext,
-          optionSetFile: decoded.optionSetFile!,
-            ...(decoded.optionSetFiles ? { optionSetFiles: decoded.optionSetFiles } : {}),
-        })
-      : buildRecordSource({
-          record: retained.record,
-          selection: retained.result,
-          context: retainedContext as PlanContext,
-          optionSetFile: null,
-        }),
-  );
+  const freshSource = buildValidatedRecordSource(retained.record, retained.result, retainedContext, decoded);
   if (
     freshSource.sourceHash !== retained.source.sourceHash ||
     requestDigest(freshSource) !== requestDigest(retained.source) ||
@@ -316,6 +226,6 @@ export async function verifyJobRecordSourceFresh(options: {
       throw error;
     }
   }
-  assertJobSourceCurrent(retained);
+  assertRecordAndSnapshotIntact(retained);
   return freshSource;
 }

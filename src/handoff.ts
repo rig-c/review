@@ -22,12 +22,15 @@
  * held to the config's own refusals at that place — inside the same root, and at the two places outside the opened
  * folder no symlink at all — and when present it is the record's `source` like a declared one.
  */
-import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import {
   CONFIG_NAMED_FILES, CONFIG_SKELETON_NAMES, DIRECTORY_INPUT_RECEIPT, HandoffError, configNamedReferences,
   findInstalledParts, plateReceiptSpec, receiptSpec, type ConfigReference,
 } from './handoff-config.ts';
+import {
+  blockPath, contained, discoveredPainting, entryIs, exists, flagPath, hashFile, inside,
+  isPortableConfigRelative, listed, readRegularBytes, writtenPath,
+} from './handoff-paths.ts';
 import { sha256 } from './retarget.ts';
 
 export {
@@ -46,9 +49,6 @@ export const BUILD_ROOT_FILES = ['parts.json', 'rig/rig.json', 'check/build/skel
 export const BUILD_MODELING_INPUT_UNAVAILABLE = `MODELING_INPUT_UNAVAILABLE: config.json — looked at ${[...DISCOVERY_PLACES.slice(0, 2), ...BUILD_DISCOVERY_PLACES].join(', ')}; declare it with ${HANDOFF_DECLARATION}`;
 /** What `rig-parts rig` writes into its --out and remesh reads from --rig: the rig spec, its motion, the mesh report and the part images. */
 const RIG_FILES = ['rig.json', 'motion.json', 'mesh_report.json'] as const;
-const MAX_LISTED = 4096;
-/** #329: the fixed name a discovered handoff's source painting has beside its config. */
-const DISCOVERED_PAINTING = 'painting.png';
 
 export interface HandoffDeclaration { config: string; parts?: string; source?: string; full?: string; head?: string; keypoints?: string }
 export type HandoffFlags = HandoffDeclaration;
@@ -74,14 +74,6 @@ export interface HandoffRecord {
 export interface Handoff { record: HandoffRecord; config: string; parts: string | null; rig: string | null; root: string; flags?: HandoffFlags; source?: string | null; full?: string | null; head?: string | null; keypoints?: string | null; starts?: readonly string[]; originalConfigStarts?: readonly string[] }
 export interface ResolveHandoffOptions { starts?: readonly string[]; originalProducerRoot?: string }
 
-const inside = (base: string, path: string, allowSelf = false) => { const rel = relative(base, path); return rel === '' ? allowSelf : rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel); };
-const code = (e: unknown) => (e as NodeJS.ErrnoException).code ?? '';
-async function exists(path: string): Promise<boolean> { try { await lstat(path); return true; } catch (e) { if (code(e) === 'ENOENT' || code(e) === 'ENOTDIR') return false; throw e; } }
-
-/** A path's own entry (never followed) is of this kind; absent or another kind is false. */
-async function entryIs(path: string, kind: 'file' | 'dir'): Promise<boolean> {
-  try { const info = await lstat(path); return kind === 'file' ? info.isFile() : info.isDirectory(); } catch (e) { if (code(e) === 'ENOENT' || code(e) === 'ENOTDIR') return false; throw e; }
-}
 /**
  * #149: a rig-parts build root — the folder `rig-parts build --out` wrote — recognised by fixed names the build owns, never
  * by a search: regular `parts.json` and `rig/rig.json`, a real (not symlinked) `check/` directory, and an existing
@@ -100,57 +92,6 @@ async function buildPlaces(root: string): Promise<{ build: string; places: Build
   const build = dirname(root);
   return { build, places: [{ config: join(build, 'config.json'), base: build, field: '../config.json' }, { config: join(dirname(build), 'config.json'), base: dirname(build), field: '../../config.json' }] };
 }
-/** The path as written with its parent chain canonicalized (so /tmp → /private/tmp is not an escape); null when the parent is missing. */
-async function writtenPath(value: string): Promise<string | null> {
-  const lexical = resolve(value);
-  try { return join(await realpath(dirname(lexical)), basename(lexical)); } catch (e) { if (code(e) === 'ENOENT' || code(e) === 'ENOTDIR') return null; throw e; }
-}
-
-/**
- * One handoff path: it must exist, its canonical location must stay inside `base`, and it must be the expected kind.
- * `lexicalInside` says whether the path as written was inside the root, so a canonical escape is named a symlink escape.
- */
-async function contained(base: string, path: string, field: string, kind: 'file' | 'dir', lexicalInside: boolean): Promise<string> {
-  if (!(await exists(path))) throw new HandoffError('HANDOFF_INPUT_MISSING', field, `${path} does not exist`);
-  let real: string;
-  try { real = await realpath(path); } catch (e) { if (code(e) === 'ENOENT' || code(e) === 'ELOOP') throw new HandoffError('HANDOFF_SYMLINK_ESCAPE', field, `${path} is a dangling or looping symlink`); throw e; }
-  if (!inside(base, real, kind === 'dir')) {
-    if (lexicalInside) throw new HandoffError('HANDOFF_SYMLINK_ESCAPE', field, `${path} resolves outside ${base} (symlinks may not escape)`);
-    throw new HandoffError('HANDOFF_PATH_OUTSIDE_ROOT', field, `${path} is outside ${base}`);
-  }
-  const info = await stat(real);
-  if (kind === 'file' ? !info.isFile() : !info.isDirectory()) throw new HandoffError('HANDOFF_INPUT_INVALID', field, `${path} is not a ${kind === 'file' ? 'regular file' : 'directory'}`);
-  return real;
-}
-/** A CLI path: written relative to the working directory or absolute; canonical inside the package root. */
-async function flagPath(root: string, value: string, field: string, kind: 'file' | 'dir'): Promise<string> {
-  const lexical = resolve(value);
-  // The parent chain is canonicalized so a platform alias (/tmp → /private/tmp) is not taken for an escape; the last
-  // component is left as written so a symlink there is named as one.
-  let parent: string;
-  try { parent = await realpath(dirname(lexical)); } catch (e) { if (code(e) === 'ENOENT' || code(e) === 'ENOTDIR') throw new HandoffError('HANDOFF_INPUT_MISSING', field, `${value} does not exist`); throw e; }
-  const written = join(parent, basename(lexical));
-  return contained(root, written, field, kind, inside(root, written, kind === 'dir'));
-}
-/** A review.json `producer` path: literal, portable, relative to the package root. */
-async function blockPath(root: string, value: unknown, field: string, kind: 'file' | 'dir'): Promise<string> {
-  if (typeof value !== 'string' || !value) throw new HandoffError('HANDOFF_PATH_INVALID', field, 'expected a nonempty literal relative path');
-  if (isAbsolute(value) || /^[a-zA-Z]:/.test(value) || value.split('/').includes('..')) throw new HandoffError('HANDOFF_PATH_OUTSIDE_ROOT', field, `${value} leaves the package root (absolute or ..)`);
-  if (/[:\\%?#\x00-\x1f]/.test(value) || value.split('/').some(s => !s || s === '.') || posix.normalize(value) !== value) throw new HandoffError('HANDOFF_PATH_INVALID', field, `${value} is not a literal portable relative path`);
-  return contained(root, join(root, value), field, kind, true);
-}
-
-/**
- * #329: the painting beside a discovered config — `field` is the config's own place with its file name swapped — or
- * undefined when nothing is there. `strict` (a place outside the opened folder) refuses any symlink, as for the config.
- */
-async function discoveredPainting(base: string, config: string, configField: string, strict: boolean): Promise<string | undefined> {
-  const path = join(dirname(config), DISCOVERED_PAINTING), field = posix.join(posix.dirname(configField), DISCOVERED_PAINTING);
-  if (!(await exists(path))) return undefined;
-  const real = await contained(base, path, field, 'file', true);
-  if (strict && real !== path) throw new HandoffError('HANDOFF_SYMLINK_ESCAPE', field, `${path} is a symlink; only the file beside the config is discovered`);
-  return real;
-}
 
 /** `producer: {config, parts?, source?, full?, head?, keypoints?}` — strings only, no other key. Paths are checked at load. */
 export function parseHandoffDeclaration(value: unknown): HandoffDeclaration | undefined {
@@ -165,33 +106,29 @@ export function parseHandoffDeclaration(value: unknown): HandoffDeclaration | un
 }
 /** `--source` and `--full` travel together, `--head` only with them, and everything else only with `--config`. */
 export function checkHandoffFlags(flags: Partial<HandoffFlags>): string | null {
-  const present = HANDOFF_FLAGS.filter(f => flags[f] !== undefined);
+  const present = HANDOFF_FLAGS.filter(f => Object.hasOwn(flags, f) && flags[f] !== undefined);
   if (!present.length) return null;
-  if (flags.config === undefined) return `--${present[0]}: requires --config <path>`;
-  if ((flags.source === undefined) !== (flags.full === undefined)) return `--${flags.source === undefined ? 'full' : 'source'}: --source <png> and --full <dir> are given together`;
-  if (flags.head !== undefined && flags.full === undefined) return '--head: requires --source <png> --full <dir>';
+  if (!Object.hasOwn(flags, 'config') || flags.config === undefined) return `--${present[0]}: requires --config <path>`;
+  const hasSource = Object.hasOwn(flags, 'source') && flags.source !== undefined;
+  const hasFull = Object.hasOwn(flags, 'full') && flags.full !== undefined;
+  const hasHead = Object.hasOwn(flags, 'head') && flags.head !== undefined;
+  if (hasSource !== hasFull) return `--${hasSource ? 'source' : 'full'}: --source <png> and --full <dir> are given together`;
+  if (hasHead && !hasFull) return '--head: requires --source <png> --full <dir>';
   return null;
-}
-
-async function hashFile(path: string): Promise<string> { return sha256(await readFile(path)); }
-/** Regular files directly in `dir` (a fixed directory, not a search); each must stay inside `base`. */
-async function listed(base: string, dir: string, field: string): Promise<string[]> {
-  const entries = (await readdir(dir, { withFileTypes: true })).filter(e => !e.isDirectory()).map(e => e.name).sort();
-  if (entries.length > MAX_LISTED) throw new HandoffError('HANDOFF_INPUT_INVALID', field, `${dir} holds more than ${MAX_LISTED} files`);
-  const out: string[] = [];
-  for (const name of entries) { const real = await contained(base, join(dir, name), `${field}/${name}`, 'file', true).catch(e => { if (e instanceof HandoffError && e.code === 'HANDOFF_INPUT_INVALID') return null; throw e; }); if (real) out.push(real); }
-  return out;
 }
 
 /** Hash every handoff file and build the record. `root` is the package root (display paths are relative to it). */
 async function record(root: string, base: string, how: HandoffRecord['how'], via: HandoffRecord['via'], config: string, partsPath: string | null, extra: { source?: string; full?: string; head?: string; keypoints?: string }, partsDeclared: boolean, options: ResolveHandoffOptions = {}): Promise<Handoff> {
   const show = (path: string) => relative(root, path).split(sep).join('/') || '.';
   const files = new Map<string, HandoffFile>(), missing: string[] = [];
-  const add = async (path: string) => { const p = show(path); files.set(p, { path: p, sha256: await hashFile(path) }); };
-  await add(config);
+  const add = async (path: string) => { const p = show(path); files.set(p, { path: p, sha256: await hashFile(path, p) }); };
+  // Read config once through a single descriptor so the hashed bytes and parsed references always match.
+  const configRel = show(config);
+  const configBytes = await readRegularBytes(config, configRel);
+  files.set(configRel, { path: configRel, sha256: sha256(configBytes) });
   // Files the config names that the producer reads, resolved against the config's own directory.
   let parsed: unknown = null;
-  try { parsed = JSON.parse(await readFile(config, 'utf8')); } catch { /* the producer refuses an unreadable config by name */ }
+  try { parsed = JSON.parse(configBytes.toString('utf8')); } catch { /* the producer refuses an unreadable config by name */ }
   const localStarts = [dirname(config), base, root];
   const originalRoot = options.originalProducerRoot;
   const configStarts = originalRoot ? localStarts.map(path => resolve(originalRoot, relative(root, path))) : localStarts;
@@ -200,8 +137,7 @@ async function record(root: string, base: string, how: HandoffRecord['how'], via
   for (const ref of references) {
     const field = `config ${ref.at}`, lexical = resolve(dirname(config), ref.value);
     if (!inside(base, lexical)) throw new HandoffError('HANDOFF_PATH_OUTSIDE_ROOT', field, `${ref.value} resolves outside ${base}`);
-    if (ref.kind === 'requirements' && (isAbsolute(ref.value) || /[:\\%?#\x00-\x1f]/.test(ref.value) ||
-        ref.value.split('/').some(part => !part || part === '.' || part === '..'))) {
+    if (ref.kind === 'requirements' && !isPortableConfigRelative(ref.value)) {
       throw new HandoffError('HANDOFF_PATH_INVALID', field, 'expected a literal portable config-relative path');
     }
     if (ref.kind === 'plate') {
@@ -212,10 +148,10 @@ async function record(root: string, base: string, how: HandoffRecord['how'], via
         throw new HandoffError('HANDOFF_INPUT_INVALID', field, `${dirRel} holds no regular-file ${DIRECTORY_INPUT_RECEIPT}; a directory input binds its producer's receipt, such as a comfy plate --mode occluder output`);
       }
       const receiptReal = await contained(base, receiptLexical, `${field}/${DIRECTORY_INPUT_RECEIPT}`, 'file', true);
-      if (receiptReal !== receiptLexical || !(await lstat(receiptLexical)).isFile()) {
+      if (receiptReal !== receiptLexical || !(await entryIs(receiptLexical, 'file'))) {
         throw new HandoffError('HANDOFF_INPUT_INVALID', field, `${boundRel} is not a regular file`);
       }
-      const bytes = await readFile(receiptReal);
+      const bytes = await readRegularBytes(receiptReal, `${field}/${DIRECTORY_INPUT_RECEIPT}`);
       const spec = plateReceiptSpec(partsRoot, field);
       const declared = receiptSpec(bytes);
       if (declared !== spec) {

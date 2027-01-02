@@ -13,7 +13,28 @@
  * vertex that ends a constraint edge is removed only after that edge is.
  */
 import type {SetupMeshCodes} from './setup-mesh.ts';
-export type Vec = [number, number];
+import {
+  edgeKey,
+  finiteVec,
+  roundVec,
+  safeIndex,
+  type Vec,
+} from './mesh-edit-geometry.ts';
+
+export {
+  affineOf,
+  applyAffine,
+  edgeKey,
+  hitMesh,
+  invertAffine,
+  screenDeltaToCrop,
+  verticesInBox,
+  type Affine,
+  type MeshHit,
+  type ScreenPoint,
+  type Vec,
+} from './mesh-edit-geometry.ts';
+
 export type MeshOp =
   | { op: 'move'; v: number; from: Vec; to: Vec }
   | { op: 'add'; at: Vec; onEdge?: [number, number] }
@@ -68,34 +89,42 @@ const MESH_EDIT_OPS_LIMIT = 'MESH_EDIT_OPS_LIMIT';
 /** The draft rides in one form field (≤ 32768 characters), so the delta is bounded. */
 export const MESH_EDIT_MAX_OPS = 300;
 export const MESH_EDIT_PREVIEW_NOTE = 'preview only — the producer retriangulates';
-/** Screen-space hit radii in CSS px. */
-const MESH_HIT = Object.freeze({ vertex: 6, vertexTouch: 8, edge: 4 });
 
-const round = (value: number) => Math.round(value * 100) / 100;
-const roundVec = (p: { x: number; y: number } | Vec): Vec => Array.isArray(p) ? [round(p[0]), round(p[1])] : [round(p.x), round(p.y)];
-export const edgeKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 const isHullPair = (a: number, b: number, hull: number) => a < hull && b < hull && (Math.abs(a - b) === 1 || Math.abs(a - b) === hull - 1) && hull > 2;
 
 /** The original triangulation's unique edges; consecutive hull vertices (and the closing pair) are hull edges. */
 export function sourceEdges(source: Pick<MeshSource, 'triangles' | 'hull' | 'vertices'>): MeshEdge[] {
   const seen = new Map<string, MeshEdge>(), n = source.vertices.length;
-  const add = (a: number, b: number) => { if (a === b || a < 0 || b < 0 || a >= n || b >= n) return; const key = edgeKey(a, b); if (!seen.has(key)) seen.set(key, { a: Math.min(a, b), b: Math.max(a, b), kind: isHullPair(a, b, source.hull) ? 'hull' : 'interior' }); };
-  for (let i = 0; i + 2 < source.triangles.length; i += 3) { const t = source.triangles; add(t[i]!, t[i + 1]!); add(t[i + 1]!, t[i + 2]!); add(t[i + 2]!, t[i]!); }
-  for (let i = 0; i < source.hull && source.hull > 2; i++) add(i, (i + 1) % source.hull);
+  const rawHull = safeIndex(source.hull) && source.hull > 2 ? source.hull : 0;
+  const add = (a: unknown, b: unknown) => {
+    if (!safeIndex(a) || !safeIndex(b) || a === b || a >= n || b >= n) return;
+    const key = edgeKey(a, b);
+    if (!seen.has(key)) seen.set(key, { a: Math.min(a, b), b: Math.max(a, b), kind: isHullPair(a, b, rawHull) ? 'hull' : 'interior' });
+  };
+  for (let i = 0; i + 2 < source.triangles.length; i += 3) {
+    const t = source.triangles;
+    add(t[i], t[i + 1]); add(t[i + 1], t[i + 2]); add(t[i + 2], t[i]);
+  }
+  const hullLimit = Math.min(rawHull, n);
+  for (let i = 0; i < hullLimit; i++) add(i, (i + 1) % rawHull);
   return [...seen.values()];
 }
 
-const finiteVec = (v: unknown): v is Vec => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number' && Number.isFinite(n));
-const index = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-
 /** Replays ops over the source. Throws `MESH_EDIT_INVALID_OP` naming the first op that does not apply. */
 export function applyMeshOps(source: MeshSource, ops: readonly MeshOp[]): MeshView {
-  const view: MeshView = { vertices: source.vertices.map(v => [v[0], v[1]] as Vec), edges: [], removedEdges: [], added: new Set(), moved: new Map(), removed: new Set() };
+  const vertices: (Vec | null)[] = [];
+  for (let i = 0; i < source.vertices.length; i++) {
+    const v = Object.hasOwn(source.vertices, i) ? source.vertices[i] : undefined;
+    vertices.push(finiteVec(v) ? [v[0], v[1]] : null);
+  }
+  const view: MeshView = { vertices, edges: [], removedEdges: [], added: new Set(), moved: new Map(), removed: new Set() };
   const edges = new Map(sourceEdges(source).map(e => [edgeKey(e.a, e.b), { ...e }]));
   const fail = (i: number, why: string): never => { throw new Error(`${MESH_EDIT_INVALID_OP}: op ${i} ${why}`); };
-  const live = (v: unknown, i: number): number => { if (!index(v) || v >= view.vertices.length || !view.vertices[v]) fail(i, `names no live vertex ${String(v)}`); return v as number; };
+  const live = (v: unknown, i: number): number => { if (!safeIndex(v) || v >= view.vertices.length || !view.vertices[v]) fail(i, `names no live vertex ${String(v)}`); return v as number; };
   const removeEdge = (key: string) => { const edge = edges.get(key); if (edge) { edges.delete(key); view.removedEdges.push(edge); } };
-  ops.forEach((op, i) => {
+  for (let i = 0; i < ops.length; i++) {
+    if (!Object.hasOwn(ops, i)) fail(i, 'has an unknown op');
+    const op = ops[i];
     switch (op?.op) {
       case 'move': {
         const v = live(op.v, i); if (!finiteVec(op.from) || !finiteVec(op.to)) fail(i, 'needs finite from/to');
@@ -135,7 +164,7 @@ export function applyMeshOps(source: MeshSource, ops: readonly MeshOp[]): MeshVi
       }
       default: fail(i, 'has an unknown op');
     }
-  });
+  }
   view.edges = [...edges.values()];
   return view;
 }
@@ -176,7 +205,18 @@ export class MeshEditSession {
   /** Moves vertices by a crop-px offset from their positions at `base` (the drag's start view): one move op per vertex. */
   moveOps(ids: readonly number[], dx: number, dy: number, base: MeshView = this.current): MeshOp[] {
     if (!Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) return [];
-    return [...new Set(ids)].flatMap(v => { const from = base.vertices[v]; if (!from) return []; const to = roundVec([from[0] + dx, from[1] + dy]); return to[0] === from[0] && to[1] === from[1] ? [] : [{ op: 'move' as const, v, from: [from[0], from[1]] as Vec, to }]; });
+    const out: MeshOp[] = [];
+    for (const v of new Set(ids)) {
+      if (!safeIndex(v) || v >= base.vertices.length || !Object.hasOwn(base.vertices, v)) continue;
+      const from = base.vertices[v];
+      if (!finiteVec(from)) continue;
+      const rawX = from[0] + dx, rawY = from[1] + dy;
+      if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) continue;
+      const to = roundVec([rawX, rawY]);
+      if (!finiteVec(to) || (to[0] === from[0] && to[1] === from[1])) continue;
+      out.push({ op: 'move', v, from: [from[0], from[1]], to });
+    }
+    return out;
   }
   /** Create: a vertex on empty space, or a split of an edge at the click point. */
   addVertex(at: Vec, onEdge?: [number, number]): MeshEditResult { return this.record([{ op: 'add', at: roundVec(at), ...(onEdge ? { onEdge: [onEdge[0], onEdge[1]] as [number, number] } : {}) }]); }
@@ -205,47 +245,11 @@ export class MeshEditSession {
     if (edge.kind === 'constraint') return this.record([{ op: 'unedge', a, b }]);
     return { ok: true, changed: false, code: `${MESH_EDIT_EDGE_EXISTS}: ${a}-${b} is already a triangulation edge` };
   }
-  findEdge(a: number, b: number): MeshEdge | undefined { const key = edgeKey(a, b); return this.current.edges.find(e => edgeKey(e.a, e.b) === key); }
-}
-
-export interface ScreenPoint { x: number; y: number }
-export type MeshHit = { kind: 'vertex'; v: number } | { kind: 'edge'; a: number; b: number; t: number; at: ScreenPoint };
-/** Screen-space hit test: the nearest vertex within the radius wins over any edge; then the nearest edge within 4 px. */
-export function hitMesh(points: readonly (ScreenPoint | null)[], edges: readonly Pick<MeshEdge, 'a' | 'b'>[], p: ScreenPoint, touch = false): MeshHit | null {
-  const radius = touch ? MESH_HIT.vertexTouch : MESH_HIT.vertex;
-  let best: MeshHit | null = null, bestDistance = Infinity;
-  points.forEach((q, v) => { if (!q) return; const d = Math.hypot(p.x - q.x, p.y - q.y); if (d <= radius && d < bestDistance) { best = { kind: 'vertex', v }; bestDistance = d; } });
-  if (best) return best;
-  for (const edge of edges) {
-    const a = points[edge.a], b = points[edge.b]; if (!a || !b) continue;
-    const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy; if (length === 0) continue;
-    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)), at = { x: a.x + dx * t, y: a.y + dy * t }, d = Math.hypot(p.x - at.x, p.y - at.y);
-    if (d <= MESH_HIT.edge && d < bestDistance) { best = { kind: 'edge', a: edge.a, b: edge.b, t, at }; bestDistance = d; }
+  findEdge(a: number, b: number): MeshEdge | undefined {
+    if (!safeIndex(a) || !safeIndex(b)) return undefined;
+    const key = edgeKey(a, b);
+    return this.current.edges.find(e => edgeKey(e.a, e.b) === key);
   }
-  return best;
-}
-/** Vertex ids inside a screen rectangle (any corner order). */
-export function verticesInBox(points: readonly (ScreenPoint | null)[], from: ScreenPoint, to: ScreenPoint): number[] {
-  const [x0, x1] = [Math.min(from.x, to.x), Math.max(from.x, to.x)], [y0, y1] = [Math.min(from.y, to.y), Math.max(from.y, to.y)];
-  return points.flatMap((p, v) => p && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 ? [v] : []);
-}
-
-/** A 2D affine map x' = a x + c y + e, y' = b x + d y + f. */
-export interface Affine { a: number; b: number; c: number; d: number; e: number; f: number }
-/** Samples an affine function at three points. */
-export function affineOf(fn: (x: number, y: number) => ScreenPoint): Affine {
-  const o = fn(0, 0), x = fn(1, 0), y = fn(0, 1);
-  return { a: x.x - o.x, b: x.y - o.y, c: y.x - o.x, d: y.y - o.y, e: o.x, f: o.y };
-}
-export function invertAffine(m: Affine): Affine | null {
-  const det = m.a * m.d - m.b * m.c; if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return null;
-  return { a: m.d / det, b: -m.b / det, c: -m.c / det, d: m.a / det, e: (m.c * m.f - m.d * m.e) / det, f: (m.b * m.e - m.a * m.f) / det };
-}
-export const applyAffine = (m: Affine, x: number, y: number): ScreenPoint => ({ x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f });
-/** A screen-px offset as a crop-px offset through the inverse of crop → screen. */
-export function screenDeltaToCrop(cropToScreen: Affine, dx: number, dy: number): Vec | null {
-  const inverse = invertAffine(cropToScreen); if (!inverse) return null;
-  return [inverse.a * dx + inverse.c * dy, inverse.b * dx + inverse.d * dy];
 }
 
 /** The text hashed for `source.hash`: the attachment's entry from the hash-verified model, as `JSON.stringify` writes it. */
@@ -313,11 +317,19 @@ export function parseMeshDraft(text: string): MeshEditDraft {
 }
 /** Ops a draft holds for this source, or null when the draft has none or names another hash / an op that does not apply. */
 export function draftOps(draft: MeshEditDraft, source: MeshSource): MeshOp[] | null {
-  const entry = draft.entries[draftKey(source)]; if (!entry || entry.hash !== source.hash) return null;
+  const key = draftKey(source);
+  if (!Object.hasOwn(draft.entries, key)) return null;
+  const entry = draft.entries[key];
+  if (!entry || entry.hash !== source.hash) return null;
   try { applyMeshOps(source, entry.ops); return entry.ops; } catch { return null; }
 }
 export function writeMeshDraft(draft: MeshEditDraft, source: Pick<MeshSource, 'slot' | 'skin' | 'attachment' | 'hash'>, ops: readonly MeshOp[]): string {
-  const entries = { ...draft.entries }; const key = draftKey(source);
-  if (ops.length) entries[key] = { hash: source.hash, ops: ops.map(op => structuredClone(op)) }; else delete entries[key];
+  const entries: MeshEditDraft['entries'] = {};
+  for (const [k, v] of Object.entries(draft.entries)) {
+    if (!['__proto__', 'constructor', 'prototype'].includes(k)) Object.defineProperty(entries, k, { value: v, enumerable: true, writable: true, configurable: true });
+  }
+  const key = draftKey(source);
+  if (ops.length) Object.defineProperty(entries, key, { value: { hash: source.hash, ops: ops.map(op => structuredClone(op)) }, enumerable: true, writable: true, configurable: true });
+  else delete entries[key];
   return Object.keys(entries).length ? JSON.stringify({ schema: MESH_EDIT_DRAFT_SCHEMA, entries }) : '';
 }
