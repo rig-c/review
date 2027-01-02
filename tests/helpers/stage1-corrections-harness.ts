@@ -172,7 +172,7 @@ export async function createStage1PreviewHarness(
    sliceBetween('async function resetRebuild(','async function swapRig('),
    sliceBetween('let chestFormPart:', 'let appliedHistory:'),
    sliceBetween('let stageSource:', 'let stripView:'),
-   sliceBetween('let stageCorrectionPart:', 'const ports:RigScreenPorts='),
+   sliceBetween('let stageCorrectionPart:', 'const controllersSlot:'),
    controllerSource('stage-draft'),
    sliceBetween('parts=new PartExplorer(',' bindAnimationInspection(); updateStripControls();'),
   ].join('\n');

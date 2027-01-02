@@ -104,8 +104,9 @@ function rectElement(r:MarkRegion):HTMLDivElement{const node=document.createElem
 async function crop(pose:CommentUiPose,r:MarkRegion):Promise<StageComment['crop']>{
  if(!pose.capture)throw new Error(t('COMMENT_CROP_UNAVAILABLE: viewport pixel source unavailable'));
  const camera=pose.camera,padding=24,rawLeft=Math.max(0,Math.floor(r.x-padding)),rawTop=Math.max(0,Math.floor(r.y-padding));
- const padded=clipMark({x:rawLeft,y:rawTop,width:Math.min(camera.viewport.width-rawLeft,Math.ceil(r.width+2*padding)),height:Math.min(camera.viewport.height-rawTop,Math.ceil(r.height+2*padding))},pose.projection?.clip);
- if(!padded)throw new Error(t('COMMENT_CROP_UNAVAILABLE: mark is outside the viewport'));
+ const rawW=Math.min(camera.viewport.width-rawLeft,Math.ceil(r.width+2*padding)),rawH=Math.min(camera.viewport.height-rawTop,Math.ceil(r.height+2*padding));
+ const padded=Number.isFinite(rawLeft)&&Number.isFinite(rawTop)&&Number.isFinite(rawW)&&Number.isFinite(rawH)&&rawW>0&&rawH>0?clipMark({x:rawLeft,y:rawTop,width:rawW,height:rawH},pose.projection?.clip):null;
+ if(!padded||padded.width<=0||padded.height<=0)throw new Error(t('COMMENT_CROP_UNAVAILABLE: mark is outside the viewport'));
  const result=await captureCommentCrop(pose,pose.capture,r,padded);
  // Canvas returns this sentinel when it cannot encode image pixels.
  if(result.png==='data:,')throw new Error(t('COMMENT_CROP_UNAVAILABLE: this viewport has no rendered pixels'));
@@ -234,7 +235,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
   const locked=!!existing&&host.locked(existing.id),initialRefusal=existing?(general?generalRefusal():updateRefusal()):null;
   if(existing&&!initialRefusal&&host.blocked()){host.error(t('COMMENT_BUSY: wait for inspection'));return;}
   // General comments skip both jump and pointerdown, so invalidate the prior interaction here.
-  if(general)cancel();
+  if(general)cancel();else if(composer)++interaction;
   const backingRows=()=>(general?host.general?.rows:undefined)??host.feedback();
   geometryEdit=null;composer?.remove();composerReadOnly=locked||!!initialRefusal;composerGeneral=general;activeSubmitForm=null;draftMark=view?{view,mode:placementMode!,screen}:null;const generation=interaction;const pane=view?host.viewports[view]!:list,form=composer=document.createElement('form');form.className='stage-comment-composer stage-comment-ui';form.setAttribute('aria-label',t('Comment composer'));if(general)form.style.position='relative';
   const field=composerField=document.createElement('input');field.type='text';field.maxLength=1000;field.setAttribute('aria-label',t('Comment text'));field.placeholder=t('Describe this spot…');field.value=existing?.summary??'';field.oninput=()=>host.draftChanged?.();
@@ -307,7 +308,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
   let removeBtn:HTMLButtonElement|null=null,errorSource='';
   if(existing&&!locked){
    const remove=removeBtn=document.createElement('button');remove.type='button';remove.className='stage-comment-delete';remove.textContent=t('Delete');
-   remove.onclick=()=>{if(disposed||activeSubmitForm===form||composer!==form)return;try{if(general)assertWritable(generalRefusal());else assertEdit();if(host.locked(existing.id))throw new Error(t('COMMENT_SUBMITTED: submitted evidence is immutable'));const all=backingRows(),index=all.indexOf(existing);if(index<0)return;all.splice(index,1);cancel();host.changed();refresh();}catch(e){errorSource=toEn(e instanceof Error?e.message:String(e));error.textContent=t(errorSource);place();}};
+   remove.onclick=()=>{if(disposed||activeSubmitForm===form||composer!==form)return;try{if(general)assertWritable(generalRefusal());else assertEdit();if(host.locked(existing.id))throw new Error(t('COMMENT_SUBMITTED: submitted evidence is immutable'));const all=backingRows(),index=all.indexOf(existing);if(index<0)return;all.splice(index,1);cancel();const changeResult=host.changed();if(changeResult&&typeof changeResult.catch==='function')void changeResult.catch(e=>{if(!disposed)host.error(t(toEn(e instanceof Error?e.message:String(e))));});refresh();}catch(e){errorSource=toEn(e instanceof Error?e.message:String(e));error.textContent=t(errorSource);place();}};
    form.append(remove);
   }
   // Capture all view context now; camera or dial changes while typing cannot rebind the mark.
@@ -330,7 +331,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
    geometryEdit=createCommentGeometryEdit({view,screen,pose,id:existing?.id,activeHandle:()=>geometryDrag?.handle,onUpdate:nextScreen=>{screen=nextScreen;draftMark={view,mode:placementMode!,screen};chips?.refreshFromScreen(screen);prepared=crop(pose,screen);prepared.catch(()=>{});last='';place();}});
   }
   const setSaving=()=>{activeSubmitForm=form;field.disabled=true;anchorFields?.setBusy(true);chips?.syncChips();};
-  const submitComposer=composerSubmit=async():Promise<boolean>=>{if(activeSubmitForm===form||composer!==form||generation!==interaction)return false;if(view&&(!available(view)||poseFor(view)&&poseFor(view)?.mode!==placementMode)){cancel();return false;}const summary=field.value.trim();if(!summary){field.focus();return false;}try{
+  const submitComposer=composerSubmit=async():Promise<boolean>=>{if(disposed||activeSubmitForm===form||composer!==form||generation!==interaction)return false;if(view&&(!available(view)||poseFor(view)&&poseFor(view)?.mode!==placementMode)){cancel();return false;}const summary=field.value.trim();if(!summary){field.focus();return false;}try{
    if(chips?.hasEmptySelection())throw new Error(t('Select at least one part.'));
    const editedAnchor=anchorFields?.read();
    const isActive=()=>!disposed&&generation===interaction;
@@ -344,7 +345,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
     }else if(editedAnchor&&existingFeedback)applyAnchorEdit(existingFeedback,editedAnchor,summary);
     else existing.summary=summary;
    }else if(general){
-    assertEdit(true);const row=host.general!.create(summary);
+    assertEdit(true);setSaving();const row=host.general!.create(summary);
     if(host.general!.rows)host.general!.rows.push(row);else host.add(row);
    }else{
     assertCapture();if(!pose||!host.codec&&(invalidFrame||!pose.frame&&!pose.timeBasis))throw new Error(t(pose?.frameReason??'COMMENT_FRAME_UNAVAILABLE: provide an explicit producer clock or a decoded reference frame index'));
@@ -372,7 +373,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
  const disposers:(()=>void)[]=[];
  for(const [view,layer]of layers){
   const pane=host.viewports[view]!,local=(e:PointerEvent)=>{const r=pane.getBoundingClientRect();return {x:Math.max(0,Math.min(pane.clientWidth,e.clientX-r.left-pane.clientLeft)),y:Math.max(0,Math.min(pane.clientHeight,e.clientY-r.top-pane.clientTop))};};
-  const beginCapture=(id:number,start:MarkPoint,end:MarkPoint,mode:string)=>{const generation=interaction,settled=host.pause();pending={view,start,end,mode,id,interaction:generation,settled};settled.catch(error=>{if(interaction===generation&&!disposed)host.error(String(error));});};
+  const beginCapture=(id:number,start:MarkPoint,end:MarkPoint,mode:string)=>{const generation=interaction,settled=host.pause();pending={view,start,end,mode,id,interaction:generation,settled};settled.catch(error=>{if(interaction===generation&&!disposed){host.error(String(error));cancel();}});};
   const down=(e:PointerEvent)=>{
    if(disposed||!available(view))return;
    if(e.button!==0||!e.isPrimary||spaceHeld()){if(spaceHeld()&&(e.target as Element)?.closest?.('.stage-comment-pin'))suppressPinClick=true;return;}
@@ -384,21 +385,21 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
    if(geometryEdit?.view===view&&handle&&!e.shiftKey){
     if(isBusy()||host.blocked()||geometryEdit.id&&host.locked(geometryEdit.id))return;
     try{assertEdit();}catch{return;}
-    e.preventDefault();e.stopImmediatePropagation();suppressPinClick=true;geometryDrag={id:e.pointerId,start:local(e),screen:{...geometryEdit.screen},handle};pane.setPointerCapture(e.pointerId);return;
+    e.preventDefault();e.stopImmediatePropagation();pane.setPointerCapture(e.pointerId);suppressPinClick=true;geometryDrag={id:e.pointerId,start:local(e),screen:{...geometryEdit.screen},handle};return;
    }
    if(pin&&!host.blocked()){
     if(!enabled)setOpen(true);if(!enabled)return;
     try{assertCapture();}catch{return;}
-    e.preventDefault();e.stopImmediatePropagation();suppressPinClick=true;pinPress={id:e.pointerId,view,start:local(e),pin};pane.setPointerCapture(e.pointerId);return;
+    e.preventDefault();e.stopImmediatePropagation();pane.setPointerCapture(e.pointerId);suppressPinClick=true;pinPress={id:e.pointerId,view,start:local(e),pin};return;
    }
    if(target.closest('.stage-comment-ui,button,input')&&!(e.shiftKey&&handle&&host.codec?.geometry)){if(host.codec?.geometry)e.stopImmediatePropagation();return;}
    if(enabled||!inline&&!list.hidden){try{assertCapture();}catch{return;}}if(!enabled||host.blocked())return;
-   e.preventDefault();e.stopImmediatePropagation();cancel();const pose=poseFor(view),at=local(e);if(!pose||!clipMark(region(at,at),pose.projection?.clip))return;beginCapture(e.pointerId,at,at,pose.mode);pane.setPointerCapture(e.pointerId);
+   e.preventDefault();e.stopImmediatePropagation();cancel();const pose=poseFor(view),at=local(e);if(!pose||!clipMark(region(at,at),pose.projection?.clip))return;pane.setPointerCapture(e.pointerId);beginCapture(e.pointerId,at,at,pose.mode);
   };
   const move=(e:PointerEvent)=>{
    if(disposed||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;
-   if(geometryDrag?.id===e.pointerId&&geometryEdit?.view===view){e.preventDefault();e.stopImmediatePropagation();geometryEdit.update(dragCommentRegion(geometryDrag,local(e),pane));return;}
-   if(pinPress?.id===e.pointerId&&pinPress.view===view){const p=pinPress,at=local(e);if(Math.hypot(at.x-p.start.x,at.y-p.start.y)<4)return;e.preventDefault();e.stopImmediatePropagation();const start=p.start;pinPress=null;cancel();const mode=poseFor(view)?.mode;if(!mode)return;beginCapture(e.pointerId,start,at,mode);}
+   if(geometryDrag?.id===e.pointerId&&geometryEdit?.view===view){if(isBusy())return;e.preventDefault();e.stopImmediatePropagation();geometryEdit.update(dragCommentRegion(geometryDrag,local(e),pane));return;}
+   if(pinPress?.id===e.pointerId&&pinPress.view===view){const p=pinPress,at=local(e);if(Math.hypot(at.x-p.start.x,at.y-p.start.y)<4)return;e.preventDefault();e.stopImmediatePropagation();const start=p.start;pinPress=null;cancel();const mode=poseFor(view)?.mode;if(!mode){if(pane.hasPointerCapture(e.pointerId))pane.releasePointerCapture(e.pointerId);return;}beginCapture(e.pointerId,start,at,mode);}
    if(!pending||pending.view!==view||pending.id!==e.pointerId)return;e.preventDefault();e.stopImmediatePropagation();pending.end=local(e);const screen=clipMark(region(pending.start,pending.end),poseFor(view)?.projection?.clip);draftMark=screen?{view,mode:pending.mode,screen}:null;last='';
   };
   const up=async(e:PointerEvent)=>{
@@ -439,7 +440,7 @@ export function bindStageComments<Row extends CommentRow=Feedback,Pose extends C
    placeGeometryPin(pin,r,pane,placed);
   }
  }if(draftMark&&!geometryEdit)layers.get(draftMark.view)?.append(rectElement(draftMark.screen));if(geometryEdit){const {view,screen}=geometryEdit;renderCommentGeometry(layers.get(view)!,rectElement(screen),screen,resizeHandles);}}};
- const paint=()=>{raf=0;if(disposed||host.shortcutActive?.()===false)return;renderPins();raf=requestAnimationFrame(paint);};
+ const paint=()=>{raf=0;if(disposed||host.shortcutActive?.()===false)return;renderPins();if(!disposed&&host.shortcutActive?.()!==false)raf=requestAnimationFrame(paint);};
  const suspend=()=>{cancelAnimationFrame(raf);raf=0;};
  const start=()=>{last='';renderList();paint();};
  const resume=()=>{if(disposed||raf)return;syncComposerLang?.();start();};

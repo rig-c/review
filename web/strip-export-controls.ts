@@ -7,7 +7,7 @@ type Ports=Pick<RigScreenPorts,
  'stripBusy'|'pairReview'|'pairData'|'session'|'access'>;
 
 export function bindStripExport(live:Ports){
- const {text,el,button,select,paired,feedbackAnimation,errorText}=live;
+ const {text,el,button,select,paired,errorText}=live;
 
 function downloadStrip(name: string, content: Blob): void {
   const url = URL.createObjectURL(content), link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -26,7 +26,7 @@ async function exportStrip(): Promise<void> {
   if (live.stripBusy) return;
   stripStatus('Checking the selected range…');
   try {
-    const format = select('strip-format').value, selectedAnimation = live.pairData?.animation??feedbackAnimation();
+    const format = select('strip-format').value, selectedAnimation = live.pairData?.animation??live.feedbackAnimation();
     if (format !== 'png' && format !== 'json') throw new Error('Select PNG or JSON.');
     if (!selectedAnimation) throw new Error('Explicitly select an animation to export.');
     const intervals: StripInterval[] = [];

@@ -29,7 +29,7 @@ export async function mountedRigStatus(paired=false){
  const {doc,root}=await statusDom(),previous=Object.getOwnPropertyDescriptor(globalThis,'document');
  Object.defineProperty(globalThis,'document',{configurable:true,value:doc});
  try{
-  const source=await readFile(new URL('../../web/main.ts',import.meta.url),'utf8'),start=source.indexOf('const rigStatusBar=mountStatusBar('),end=source.indexOf('const shell=mountWorkspaceShell',start);
+  const source=await readFile(new URL('../../web/main-screen-dom.ts',import.meta.url),'utf8'),start=source.indexOf('const rigStatusBar=mountStatusBar('),end=source.indexOf('  return rigStatusBar;',start);
   if(start<0||end<start)throw new Error('STATUS_TEST_RIG_MOUNT_MISSING');
   const app={querySelector:()=>({replaceWith:(footer:HTMLElement)=>root.append(footer)})};
   new Function('mountStatusBar','panelMake','app','el','paired',new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(start,end)))(mountStatusBar,panelMake,app,(id:string)=>doc.getElementById(id),paired);

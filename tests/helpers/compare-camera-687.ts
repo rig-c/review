@@ -32,7 +32,7 @@ export interface CompareCameraHarness {
 export async function openCompareCamera(initialFit=true,drawnBounds?:PoseBounds):Promise<CompareCameraHarness>{
  const source=await readFile(new URL('../../web/pair-screen.ts',import.meta.url),'utf8');
  const main=await readFile(new URL('../../web/main.ts',import.meta.url),'utf8');
- const shared=main.slice(main.indexOf('function applyControlLayers('),main.indexOf('const pairScreen=bindPairScreen('));
+ const shared=main.slice(main.indexOf('function applyControlLayers('),main.indexOf('pairScreen=bindMainPairScreen('));
  const slice=(from:string,to:string)=>{const a=source.indexOf(from),b=source.indexOf(to,a);if(a<0||b<a)throw new Error('ordered viewport boundary missing: '+from);return source.slice(a,b);};
  const orderedLayout=slice('function renderOrderedLayout(', 'function refreshPairMode(');
  const adapters=shared+slice('async function restorePairBookmark(', 'function pairControlState(')+slice('async function applyPairControl(', 'function pairCommentRefusal(');

@@ -1,7 +1,5 @@
 import {requestRigData,rigAssetUrl,rigReferenceUrl} from './rig-screen-source.ts';
 import {mountRigPackagePreviousBuild,renderRigPackageChrome} from './rig-screen-package.ts';
-import {showWaitingRig,waitForRigPublication} from './rig-screen-preload.ts';
-import {bindRigRecovery,bindRigWindowEvents} from './rig-screen-events.ts';
 import {rigHost,type CheckpointPairView} from './rig-host.ts';
 import {takeSample} from './scene-plates.ts';
 import type {InterviewSubjectEntry} from '../src/joined-project.ts';
@@ -12,8 +10,7 @@ import {mountPairReview} from './pair-review.ts';
 import type {JobRigMeshHost,JobRigMeshScreen} from './job-rig-screen.ts';
 import {type PartsSubjectEntry,type PartsSubjectSession,leaveRigDifference as presentLeaveRigDifference} from './parts-viewport-provider.ts';
 import {rigWorkspaceMarkup,rigReviewDialogMarkup as rigFeedbackMarkup} from '../src/rig-workspace-markup.ts';
-import {bindDirectionPanel} from './direction-panel.ts';
-import {attachStageCommentList,bindCommentDetailFocus,type CommentRow} from './stage-comments.ts';
+import {attachStageCommentList,type CommentRow} from './stage-comments.ts';
 import {PartExplorer} from './part-selection.ts';
 import {AnimationInspectionPanel} from './animation-inspection.ts';
 import {PartThumbnails} from './part-thumbnails.ts';
@@ -21,13 +18,12 @@ import {RigPlayer,type BoneAdjust,type ModelAssets,type PoseBounds} from '@rig-c
 import {type CameraTarget} from './viewport-controller.ts';
 import {pairedViewportId,setView as presentSetView,chooseInspectionView as presentChooseInspectionView,layoutEligibility as presentLayoutEligibility,renderLayout as presentRenderLayout,bindRigNavigation,mountRigStagePanes,bindRigStageViewport} from './viewport-pair.ts';
 import {type createPreviousBuildView,leavePreviousBuild as presentLeavePreviousBuild} from './previous-build-view.ts';
-import {rendererStatus} from './renderer-status.ts';
-import {panelMake,bindAppearance,bindInspectorTabs,automaticIdlePreview,idlePreviewOnOpen,unitScaleMessage as presentUnitScaleMessage,bindRigReferenceControls,bindRigSubjectControls,mountRigViewControls,describeNativeScale} from './view-controls.ts';
+import {bindAppearance,bindInspectorTabs,automaticIdlePreview,idlePreviewOnOpen,unitScaleMessage as presentUnitScaleMessage,describeNativeScale,mountRigViewControls} from './view-controls.ts';
 import {type RigOverlays,redrawOverlay as presentRedrawOverlay} from './rig-overlays.ts';
-import {bindChestForm,chestField as readChestField,chestPoseOffset,posedChestMapping} from './chest-editor.ts';
+import {chestField as readChestField,chestPoseOffset,posedChestMapping} from './chest-editor.ts';
 import {createJobUiState} from './rebuild-client.ts';
 import {type CropWorldMapping} from '../src/chest-regions.ts';
-import {mountWorkspaceShell,mountStatusBar,bindWorkspaceUI,bindHeaderModeAvailability,mountCommunicationDock,selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
+import {mountWorkspaceShell,bindWorkspaceUI,bindHeaderModeAvailability,mountCommunicationDock,selectedInspector,type WorkspaceUI} from './workspace-ui.ts';
 import {applyDomI18n,setSourceAttribute,setSourceText,sourceTextContent,t,tr} from './i18n.ts';
 import {holdScrubBox,releaseScrubBox} from './scrub-box.ts';
 import {mountRigInspector,mountRigActControls,mountCompareInspector,bindRigInspectorBlocks,rigTransportControls,type RigActState} from './inspector-blocks.ts';
@@ -39,48 +35,37 @@ import {initialReviewSelection} from '../src/open-selection.ts';
 import type {Reference} from '../src/manifest.ts';
 import type {ReviewSession} from '../src/session.ts';
 import {createReportView} from './report-view.ts';
-import {bindStripExport} from './strip-export-controls.ts';
 import {createWindModel} from '../src/environment.ts';
 import {bindEnvironmentInputs} from './environment-world.ts';
 import {composeStageAdjust,PhysicsPreview} from './preview.ts';
-import {setReferenceInput as presentSetReferenceInput,holdVideoReference as presentHoldVideoReference,renderSequenceFrame as presentRenderSequenceFrame,showReference as presentShowReference,showCheckpointPair as presentShowCheckpointPair,syncCheckpointPair as presentSyncCheckpointPair,mountCheckpointPair as presentMountCheckpointPair,syncQuestionImage as presentSyncQuestionImage,type CheckpointPairMode,type RecordPicture} from './reference-pane.ts';
+import {setReferenceInput as presentSetReferenceInput,holdVideoReference as presentHoldVideoReference,renderSequenceFrame as presentRenderSequenceFrame,showReference as presentShowReference,showCheckpointPair as presentShowCheckpointPair,syncCheckpointPair as presentSyncCheckpointPair,mountCheckpointPair as presentMountCheckpointPair,syncQuestionImage as presentSyncQuestionImage,type CheckpointPairMode} from './reference-pane.ts';
 import {currentAuthoredProjection as presentCurrentAuthoredProjection,rigProject as presentRigProject} from './rig-viewport-provider.ts';
-import {bindPairScreen} from './pair-screen.ts';
-import {createRigStageContext} from './main-stage-context.ts';
-import {createPairScreenContext} from './main-pair-wiring.ts';
 import {bindOwnedHandler,createManagedControlBinder,createScreenLanguageRegistry,disposeAudioElements,mountPairedChromeCleanup,scheduleNextFrame} from './main-dom-lifecycle.ts';
-import {createMainAnimationInspectionHandlers,mountMainOverlays,readMainDirectionSnapshot,wireMainInspectorTools} from './main-screen-bindings.ts';
+import {createMainAnimationInspectionHandlers} from './main-screen-bindings.ts';
+import {mountMainStatusBar} from './main-screen-dom.ts';
+import {bindMainPairScreen,bindMainScreenControllers,createMainScreenPorts,createMainScreenState,type MainPairScreen,type MainScreenControllers,type MainScreenControllersSlot} from './main-ports.ts';
+import {bindMainScreenControls,createMainStageContext,restoreMainStartupPanels,awaitWaitingRigPublication} from './main-screen-setup.ts';
 import type {RigScreenPorts,ReviewResponse} from './rig-screen-ports.ts';
-import {bindStageDraft} from './stage-draft.ts';
-import {bindStageJobsScreen} from './stage-jobs-screen.ts';
-import {bindInspectionScreen} from './inspection-screen.ts';
-import {bindRecordScreen} from './record-screen.ts';
-import {bindFeedbackScreen} from './feedback-screen.ts';
-import {bindPlayerScreen} from './player-screen.ts';
-import {bindPlaybackScreen} from './playback-screen.ts';
 
 /** Mount the existing composition again for a live publication; each instance owns its source-bound state. */
 export function mountRigScreen(options?:{root:HTMLElement;url:URL;access:InstanceAccess}):{dispose():void;suspend():void;resume():Promise<void>;ready:Promise<void>} {
 const screenRoot=options?.root??document.getElementById('app')!;
 const screenUrl=new URL(options?.url??location.href);
 if(options&&screenUrl.hash.startsWith('#cap='))screenUrl.hash='';
-const managed=options!==undefined;
-const inputRoot=managed?screenRoot:document;
+const managed=options!==undefined,inputRoot=managed?screenRoot:document;
 const paired=screenRoot.dataset.reviewScreen==='compare';
-let editSide:PairSide='a',editRevision=0;
+const state=createMainScreenState();
+let editSide:PairSide='a',editRevision=0,switchingSide=false;
 const editContext=paired?()=>editRevision:undefined;
 const pairPlayers:Partial<Record<PairSide,RigPlayer>>={},pairAssets:Partial<Record<PairSide,ModelAssets>>={};
-const pairThumbnails:Partial<Record<PairSide,PartThumbnails>>={};
+const pairThumbnails:Partial<Record<PairSide,PartThumbnails>>={},pairOverlays:Partial<Record<PairSide,RigOverlays>>={};
 const pairScales:Record<PairSide,number>={a:1,b:1};
-const pairOverlays:Partial<Record<PairSide,RigOverlays>>={};
-let pairData:RigScreenPorts['pairData']=null,pairTransport:RigScreenPorts['pairTransport']=null,pairReview:RigScreenPorts['pairReview']=null;
-let switchingSide=false;
+let pairTransport:RigScreenPorts['pairTransport']=null;
 const pairSidePrefix=(side:PairSide)=>'/api/compare/'+side;
 const toolSide=()=>paired?editSide:'single';
-const pairToolBusy=()=>rebuildBusy||densityBusy||readingsBusy||environmentCheckBusy||stageCorrectionRebinding>0;
+const pairToolBusy=()=>rebuildBusy||state.densityBusy||state.readingsBusy||state.environmentCheckBusy||stageCorrectionRebinding>0;
 const lifecycle=new AbortController();
-let suspended=false,disposed=false,frameHandle=0,navigationMissing=false;
-let activation=0,screenStarted=false;
+let suspended=false,disposed=false,frameHandle=0,navigationMissing=false,activation=0,screenStarted=false;
 const isActive=()=>!disposed&&!suspended&&screenRoot.isConnected;
 let resumeGate:Promise<void>|undefined,releaseResume:(()=>void)|undefined;
 async function waitForActive():Promise<void> {
@@ -93,8 +78,7 @@ const persistenceOptions={...(managed?{root:screenRoot,url:screenUrl,active:isAc
 const editorWindow=window as unknown as {rigReviewEditor?:unknown};
 const languageRegistry=createScreenLanguageRegistry(isActive,()=>applyDomI18n(screenRoot));
 const {onScreenLanguage,setLanguageOnScreen}=languageRegistry;
-let publicEditor:unknown;
-let workspace:WorkspaceUI|null=null;
+let publicEditor:unknown,workspace:WorkspaceUI|null=null;
 const lookup=(id:string)=>id==='app'?screenRoot:screenRoot.querySelector<HTMLElement>('#'+CSS.escape(id))??workspace?.element(id)??null;
 const screenDom={
  getElementById:managed?lookup:document.getElementById.bind(document),
@@ -112,9 +96,7 @@ const el = <T extends HTMLElement = HTMLElement>(id: string): T => {
   if (!node) throw new Error(`Missing UI element: ${id}`);
   return node as T;
 };
-const input = (id: string) => el<HTMLInputElement>(id);
-const select = (id: string) => el<HTMLSelectElement>(id);
-const button = (id: string) => el<HTMLButtonElement>(id);
+const input = (id: string) => el<HTMLInputElement>(id),select = (id: string) => el<HTMLSelectElement>(id),button = (id: string) => el<HTMLButtonElement>(id);
 const titledIds = new Set(['message', 'review-message', 'player-state', 'layout-state', 'renderer-state', 'layer-state', 'idle-state', 'control-state', 'draft-state', 'rig-label', 'reference-label', 'coordinates']);
 // #347: write only a changed source, so a played frame does not rewrite (and re-translate) unchanged text.
 const text = (id: string, value: string) => { const node = el(id); setSourceText(node, value); if (titledIds.has(id)) setSourceAttribute(node, 'title', value); };
@@ -129,29 +111,7 @@ const firstPublicationPrompt=!!host?.waiting;
 const app=el('app');app.innerHTML=rigWorkspaceMarkup+rigFeedbackMarkup;
 if(paired)mountCompareInspector(app);
 const communicationDock=mountCommunicationDock(()=>!!host?.record,()=>screenDom.getElementById('stage-comment'));
-const rigStatusBar=mountStatusBar({
- ...(paired?{container:'div' as const}:{}),
- message:'Loading local review package…',
- readouts:[
-  panelMake('span',{id:'player-state',className:'subtle',textContent:'No rig supplied'}),
-  panelMake('span',{id:'layout-state',className:'subtle',textContent:'Loading inputs…'}),
-  panelMake('span',{id:'renderer-state',className:'subtle',title:'DOM images for rigid parts; WebGL meshes when available, Canvas2D fallback.',textContent:'Not rendered'}),
-  panelMake('span',{id:'layer-state',className:'hint',textContent:'No rig supplied'}),
-  panelMake('span',{id:'idle-state',className:'hint',textContent:'Idle preview unavailable'}),
-  panelMake('span',{id:'control-state',className:'hint'}),
-  panelMake('div',{className:'draft-notice'},panelMake('span',{id:'draft-state'}),panelMake('div',{id:'draft-recovery'})),
- ],
- source:panelMake('div',{className:'status-source'},
-  panelMake('details',{className:'view-region'},panelMake('summary',{},'View region'),
-   panelMake('div',{className:'view-region-body'},
-    panelMake('span',{className:'hint',textContent:'Numeric source region · opening this link restores a paused inspection'}),
-    panelMake('pre',{id:'view-coordinates',className:'numeric-view'}),
-    panelMake('p',{className:'hint',textContent:'Sync cameras links fit-relative zoom and viewport-relative pan across visible panes. Turn it off to inspect each pane independently. Toolbar zoom and Fit use the last active pane. Hold Space while dragging a video to pan without taking over its native controls.'}))),
-  panelMake('span',{id:'source-hash',className:'subtle'})),
-});
-app.querySelector<HTMLElement>('[data-workspace-status]')!.replaceWith(rigStatusBar.footer);
-for(const id of ['layout-state','idle-state','control-state','draft-state'])el(id).setAttribute('role','status');
-el('layout-state').setAttribute('aria-label','Effective layout');el('renderer-state').setAttribute('aria-label','Last draw backend');el('draft-state').setAttribute('aria-live','polite');el('view-coordinates').setAttribute('aria-label','Current numeric inspection region');
+mountMainStatusBar(app,el,paired);
 const shell=mountWorkspaceShell({compatibility:'rigStep1',paired,embedded:entryParams.has('stageEmbed'),home:app});
 const {controls,primaryToolbar,secondaryToolbar}=mountRigViewControls(app,paired,button,chooseInspectionView,()=>{
  if(rigDifference){leaveRigDifference();renderLayout();}
@@ -164,17 +124,11 @@ if(paired)mountPairReview(el('inspector-compare'),sendComments,app.querySelector
 const rigActState:RigActState={pendingAnswers:[],firstPublicationPrompt,recordSaveStateShown:false,jobProgress:null,askSentence:''};
 const {editPane,editViewport,editCanvas,viewportState,video:initialVideo,partsCanvas,partsReference}=
  mountRigStagePanes(el,paired,()=>editSide);
-let video:HTMLVideoElement|null=initialVideo;
-let previousBuildView:ReturnType<typeof createPreviousBuildView>|null=null;
-let partsSubject:RigScreenPorts['partsSubject']=null;
-let setupPartsPersistence:(()=>Promise<void>)|null=null;
-let rigDifference:RigScreenPorts['rigDifference']=null;
-let checkpointPair:RigScreenPorts['checkpointPair']=null;
-let sceneComposite:RigScreenPorts['sceneComposite'];
-let sceneCameraBinding:RigScreenPorts['sceneCameraBinding']=null;
-let sceneCameraTrack:RigScreenPorts['sceneCameraTrack']=null;
-let drawnSceneCamera:RigScreenPorts['drawnSceneCamera']=null;
-let sceneCameraRefusal:string|null=null;
+let video:HTMLVideoElement|null=initialVideo,previousBuildView:ReturnType<typeof createPreviousBuildView>|null=null;
+let partsSubject:RigScreenPorts['partsSubject']=null,setupPartsPersistence:(()=>Promise<void>)|null=null;
+let rigDifference:RigScreenPorts['rigDifference']=null,checkpointPair:RigScreenPorts['checkpointPair']=null;
+let sceneCameraBinding:RigScreenPorts['sceneCameraBinding']=null,sceneCameraTrack:RigScreenPorts['sceneCameraTrack']=null;
+let sceneComposite:RigScreenPorts['sceneComposite'],drawnSceneCamera:RigScreenPorts['drawnSceneCamera']=null;
 const boundSceneCamera=()=>sceneCameraBinding?.assets===assets?sceneCameraBinding?.bound:null;
 const selectedSceneCamera=()=>boundSceneCamera()&&sceneCameraTrack?.animation===animation?sceneCameraTrack:null;
 const heldSceneCamera=()=>drawnSceneCamera?.player===player?drawnSceneCamera:null;
@@ -182,31 +136,23 @@ const activeScene=()=>!selectedSceneCamera()&&sceneComposite&&data.direction&&(!
 const sceneBox=()=>{const direction=activeScene();return direction?takeSample(direction,time).box:null;};
 const rebuildFramingBoxes=new WeakMap<ModelAssets,PoseBounds>();
 // Presenters read the mounted screen's live state. The coordinator still owns transactions and lifetime.
-const stage=createRigStageContext(()=>ports,{
- el,input,select,button,text,message,errorText,option,
- screenDom,screenRoot,shortcutDom,lifecycle,managed,paired,isActive,waitForActive,onScreenLanguage,
- heldSceneCamera,selectedSceneCamera,currentAuthoredProjection,rigProject,redrawOverlay,
- activeSetupBones,chooseInspectionView,setView,renderLayout,layoutEligibility,unitScaleMessage,
+const stage=createMainStageContext(()=>ports,state,{
+ el,input,select,button,text,message,errorText,option,screenDom,screenRoot,shortcutDom,lifecycle,managed,paired,
+ isActive,waitForActive,onScreenLanguage,heldSceneCamera,selectedSceneCamera,currentAuthoredProjection,rigProject,
+ redrawOverlay,activeSetupBones,chooseInspectionView,setView,renderLayout,layoutEligibility,unitScaleMessage,
  showReference,referenceUrl,holdVideoReference,renderSequenceFrame,showCheckpointPair,syncCheckpointPair,
- leavePreviousBuild,leaveRigDifference,showInspector,
- pairAssets,pairOverlays,pairPlayers,pairScales,toolSide,controls,partsCanvas,
- getViewDisposers:()=>viewDisposers,getLayers:()=>layers,setLastOverlay:value=>{lastOverlay=value;},
- getPartsOnly:()=>partsOnly,getVideo:()=>video,setVideo:value=>{video=value;},
- getReleaseInterview:()=>releaseInterview,setReleaseInterview:value=>{releaseInterview=value;},
+ leavePreviousBuild,leaveRigDifference,showInspector,pairAssets,pairOverlays,pairPlayers,pairScales,toolSide,
+ controls,partsCanvas,getViewDisposers:()=>viewDisposers,getLayers:()=>layers,
+ setLastOverlay:value=>{state.lastOverlay=value;},getPartsOnly:()=>partsOnly,getVideo:()=>video,
+ setVideo:value=>{video=value;},getReleaseInterview:()=>releaseInterview,setReleaseInterview:value=>{releaseInterview=value;},
  getPairGesture:()=>pairScreen.pairGesture,setPairGesture:value=>{pairScreen.pairGesture=value;},
  getRigDifference:()=>rigDifference,setRigDifference:value=>{rigDifference=value;},
  getCheckpointPair:()=>checkpointPair,setCheckpointPair:value=>{checkpointPair=value;},
  getPreviousBuildView:()=>previousBuildView,getDrawnSceneCamera:()=>drawnSceneCamera,getPartsSubject:()=>partsSubject,
- getActiveInterviewImage:()=>activeInterviewImage,setActiveInterviewImage:value=>{activeInterviewImage=value;},
- getActiveInterviewImages:()=>activeInterviewImages,setActiveInterviewImages:value=>{activeInterviewImages=value;},
  getReferenceSize:()=>referenceSize,setReferenceSize:value=>{referenceSize=value;},
- getControlledVideoSample:()=>controlledVideoSample,setControlledVideoSample:value=>{controlledVideoSample=value;},
  getReferenceGeneration:()=>referenceGeneration,setReferenceGeneration:value=>{referenceGeneration=value;},
- getSequence:()=>sequence,setSequence:value=>{sequence=value;},
- getSelectedPerson:()=>selectedPerson,setSelectedPerson:value=>{selectedPerson=value;},
- getHost:()=>host,getHostAttached:()=>hostAttached,getDisposed:()=>disposed,
- getEditSide:()=>editSide,getSwitchingSide:()=>switchingSide,getMayRender:()=>mayRender(),
- getViewport:()=>viewport,getFitCamera:()=>fitCamera,
+ getHost:()=>host,getHostAttached:()=>hostAttached,getDisposed:()=>disposed,getEditSide:()=>editSide,
+ getSwitchingSide:()=>switchingSide,getMayRender:()=>mayRender(),getViewport:()=>viewport,getFitCamera:()=>fitCamera,
 });
 const {viewport,installPartsProvider,rigFramingBox}=bindRigStageViewport(stage,viewportState,partsReference,
  ()=>sceneBox()??(assets?rebuildFramingBoxes.get(assets)??null:null),
@@ -215,51 +161,20 @@ function preparePartsProvider():void {partsOnly=true;installPartsProvider();}
 const {fitCamera,paneFrame,availableCamera,alignCameras,renderCameraControls,setCameraSync,cameraAction,updateCamera,fitActiveCamera}=viewport;
 // First, before any URL use: take the `#cap=` handoff into memory/session storage and strip it.
 const disconnectLive=!managed&&!host?connectLiveWindow(access):undefined;
-let readOnly: string | null = null;
-let actReadOnly: string | null = null;
-let data: ReviewResponse;
-let directionPanel:ReturnType<typeof bindDirectionPanel>|undefined;
-let session: ReviewSession;
-let dirty = false;
-let saving = false;
-let stripBusy = false;
-let persistence:RigScreenPorts['persistence']=null,submittedBaseline:ReviewSession|null=null,draftConflict=false,draftStatus:string|null=null;
-let checkpoint:RigScreenPorts['checkpoint'];
-let assets: ModelAssets | null = null;
-let player: RigPlayer | null = null;
-let animation = '';
-let playing = false;
-let time = 0;
-/** The clock a scratch build on the stage states for its own animation (a retarget's report frameTimes, #164). */
-let stageClock:RigScreenPorts['stageClock']=null;
-let duration = 0;
-let lastFrame = 0;
+let readOnly:string|null=null,actReadOnly:string|null=null,data:ReviewResponse,session:ReviewSession;
+let persistence:RigScreenPorts['persistence']=null,submittedBaseline:ReviewSession|null=null;
+let assets:ModelAssets|null=null,player:RigPlayer|null=null,animation='',playing=false,time=0,duration=0;
 /** #346: wall-clock seconds accumulated toward the next fixed playback step. */
-let playbackCarry = 0;
-let comments:RigScreenPorts['comments']=null;
-const recordComments:CommentRow[]=[];
-let recordCommentKey='';
-/** #1242: pinned parts issues an answered parts verdict carried (startParts owns the set). */
-let partsSubmittedIssues:ReadonlySet<string>=new Set();
+let lastFrame=0,playbackCarry=0,comments:RigScreenPorts['comments']=null;
+const recordComments:CommentRow[]=[],localCommentNotes={rows:[] as {id:string;summary:string}[]};
 let localCommentSource:RigScreenPorts['localCommentSource']=null;
-const localCommentNotes={rows:[] as {id:string;summary:string}[]};
-let view: 'compare' | 'reference' | 'rig' = 'compare';
+let view:'compare'|'reference'|'rig'='compare';
 // Requested layout persists in the source-bound draft; the effective one follows actual load events only.
-let rigInput:InputState={state:'pending'},referenceInput:InputState={state:'absent'},effectiveView:RigScreenPorts['effectiveView']=null;
-let seekingControl=false;
-let parts:PartExplorer|null=null;
-let animationPanel:AnimationInspectionPanel|null=null;
+let rigInput:InputState={state:'pending'},parts:PartExplorer|null=null,animationPanel:AnimationInspectionPanel|null=null;
 let inspectionSourceState:'ready'|'pending'|'failed'='ready';
 function refreshAnimationInspection(){if(inspectionSourceState!=='ready'){animationPanel?.unavailable(`ANIMATION_INSPECTION_SOURCE_${inspectionSourceState.toUpperCase()}: current model source is unavailable`);return;}animationPanel?.update(time,duration);animationPanel?.model(partModel,player?.current??'');animationPanel?.update(time,duration);}
 let overlays:RigOverlays|null=null;
-let chestEditor:RigScreenPorts['chestEditor']=null;
-let meshEditor:RigScreenPorts['meshEditor']=null;
-/** Setup · Weights (#107): a watch layer over the selected slot's setup-pose mesh. */
-let weightsView:RigScreenPorts['weightsView']=null;
-/** Setup · Bones (#109): the config's bone anchors on the stage, Check and a whole-rig Apply. */
-let bonesPanel:RigScreenPorts['bonesPanel']=null;
-let cutsPanel:RigScreenPorts['cutsPanel']=null;
-let clothPanel:RigScreenPorts['clothPanel']=null;
+let chestEditor:RigScreenPorts['chestEditor']=null,meshEditor:RigScreenPorts['meshEditor']=null,weightsView:RigScreenPorts['weightsView']=null;
 /** The hash-verified compiled model document the parts catalog was read from (mesh edit reads attachments from it). */
 let partModel:unknown=null;
 let stageModelBones:string[]|null=null;
@@ -268,11 +183,9 @@ function hasStageModel():boolean{return Boolean(data.manifest.model||(data?.capa
 /** Apply · Rebuild (#99): the inspected model's URL, the producer status, and the applied record while its scratch build is on the stage. */
 let inspectedModel:RigScreenPorts['inspectedModel']=null,rebuildStatus:RigScreenPorts['rebuildStatus']=null,appliedOnStage:RigScreenPorts['appliedOnStage']=null,rebuildBusy=false,stageModelHash:string|null=null;
 let appearance:ReturnType<typeof bindAppearance>|null=null;
-
 let inspectorTabs:ReturnType<typeof bindInspectorTabs>|null=null;
 let inspectorBlocks:RigScreenPorts['inspectorBlocks']=null;
-let suspendedPreview=false;
-let controlWork=0,hiddenControlPlayback=false;
+let suspendedPreview=false,controlWork=0,hiddenControlPlayback=false;
 const mayRender=()=>isActive()||managed&&!disposed&&(controlWork>0||hiddenControlPlayback);
 const controlBinder=createManagedControlBinder({managed,screenRoot,isActive,onWorkChange:delta=>{controlWork+=delta;}});
 const controlDispose=()=>controlBinder.dispose();
@@ -284,7 +197,6 @@ let setupChestWorld:{x:number;y:number}|null=null;
 const readSetupChest=(p:RigPlayer|null):{x:number;y:number}|null=>{if(!p)return null;try{const b=p.bone('chest');return b&&Number.isFinite(b.x)&&Number.isFinite(b.y)?{x:b.x,y:b.y}:null;}catch{return null;}};
 const activeChestMapping=():CropWorldMapping=>posedChestMapping(chestMapping,chestPoseOffset(player,setupChestWorld));
 let referenceSize: { width: number; height: number } | null = null;
-let controlledVideoSample:{media:HTMLVideoElement;position:number;time:number}|null=null;
 let referenceGeneration = 0;
 viewDisposers.push(()=>{
  // Invalidate queued image and video callbacks before detaching the media.
@@ -293,25 +205,17 @@ viewDisposers.push(()=>{
  video.onloadedmetadata=null;video.onerror=null;
  video.pause();video.removeAttribute('src');video.load();
 });
-let axisInspection = false;
-let sequence:RigScreenPorts['sequence']=null;
-let selectedPerson = '';
-let lastPoseFrame = -1;
 const audioPlaying = new Set<HTMLAudioElement>();
 viewDisposers.push(()=>languageRegistry.dispose(),()=>disposeAudioElements(audioPlaying));
 const reportView=createReportView({el,select,button,option,text,reportSource:()=>data.report,assetUrl:path=>assetUrl(path),
- catalog:()=>data.feedbackCatalog,pause:()=>pause(),seekMarker:(clip,exact,what)=>seekMarker(clip,exact,what),hasPlayback:()=>!!(player||video||sequence),message,
+ catalog:()=>data.feedbackCatalog,pause:()=>pause(),seekMarker:(clip,exact,what)=>seekMarker(clip,exact,what),hasPlayback:()=>!!(player||video||state.sequence),message,
  selectTarget:target=>{if(target.kind==='bone')animationPanel?.select(target);else parts?.select({side:'single',slot:target.name,mode:parts.value()?.mode??'context'});},
 });
 // Animate's Environment block: the wind clock advances only with the steps the player takes.
 const wind=createWindModel();
-let joltQueue:RigScreenPorts['joltQueue']=[],environmentNote='';
-const {environmentApplied,gravityValue,useWorld,stageWorld,syncEnvironmentInputs,stepEnvironment:stepWorldEnvironment}=bindEnvironmentInputs(input,wind,()=>joltQueue,()=>renderEnvironment());
-/** Animate · Physics tuning (#103): the panel, the inspected model document it maps against, and the check lines of the build on the stage (null: the inspected build, which review has not checked). */
-/** Animate · Idle tracks (#104): the panel; its preview drives `player.adjust`. */
-let idlePanel:RigScreenPorts['idlePanel']=null;
+const {environmentApplied,gravityValue,useWorld,stageWorld,syncEnvironmentInputs,stepEnvironment:stepWorldEnvironment}=bindEnvironmentInputs(input,wind,()=>state.joltQueue,()=>controllers.jobs.environment.renderEnvironment());
 /** Setup · Rig fields (#110): the panel; its turn dial and the idle preview share `player.adjust` (both run, idle first). */
-let rigFieldsPanel:RigScreenPorts['rigFieldsPanel']=null,idleAdjust:BoneAdjust|null=null,dialAdjust:BoneAdjust|null=null;
+let idleAdjust:BoneAdjust|null=null,dialAdjust:BoneAdjust|null=null;
 let turnPad:RigScreenPorts['turnPad']=null,turnAdjust:BoneAdjust|null=null,animAdjust:BoneAdjust|null=null,inDrawRig=false;
 function setAdjust(reposeHeld=false):void {
  if(!player||switchingSide)return;
@@ -326,13 +230,8 @@ function setAdjust(reposeHeld=false):void {
  if(!playing&&!inDrawRig)drawRig(()=>drawPlayer(player!));
 }
 /** #106: the Setup Mesh panel, and the overlay's last snapshot (bar 1 reads its per-slot triangle count). */
-let meshPanel:RigScreenPorts['meshPanel']=null,lastOverlay:RigScreenPorts['lastOverlay']=null,densityStrip:RigScreenPorts['densityStrip']=null;
+let meshPanel:RigScreenPorts['meshPanel']=null,requirementsPanel:RigScreenPorts['requirementsPanel']=null;
 const physicsPreview=new PhysicsPreview();
-let physicsPanel:RigScreenPorts['physicsPanel']=null,inspectedDocument:unknown=null,inspectedDocumentReason:string|null=null,stageCheck:RigScreenPorts['stageCheck']=null;
-/** Animate · Readings (#108): the block, the last finished job (its ticks and worst lines), and the run in flight. */
-let requirementsPanel:RigScreenPorts['requirementsPanel']=null,retargetPanel:RigScreenPorts['retargetPanel']=null;
-let readingsPanel:RigScreenPorts['readingsPanel']=null,readingsJob:RigScreenPorts['readingsJob']=null,readingsBusy=false;
-
 let commentRefusal = false;
 function message(value: string, error = false, footerOnly = false, diagnostic?: string): void {
   if(disposed)return;
@@ -352,28 +251,16 @@ function message(value: string, error = false, footerOnly = false, diagnostic?: 
   }
   if(cleared&&host?.ownerActAccess)syncJobActRow();
 }
-function reportCommentRefusal(value: string): void {
-  message(value, true);
-  commentRefusal = true;
-}
+function reportCommentRefusal(value: string): void { message(value, true); commentRefusal = true; }
 function clearCommentRefusal(): void {
   if (commentRefusal && typeof el === 'function' && el('review-message').classList.contains('error')) {
     message(sourceTextContent(el('message')));
   }
 }
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  return requestRigData<T>(ports,path,init);
-}
-
+async function api<T>(path: string, init?: RequestInit): Promise<T> { return requestRigData<T>(ports,path,init); }
 function referenceUrl(reference:Reference):string {return rigReferenceUrl(ports,reference);}
-
-function assetUrl(path: string, base=access.route('/assets/')): string {
-  return rigAssetUrl(path,base);
-}
-
+function assetUrl(path: string, base=access.route('/assets/')): string { return rigAssetUrl(path,base); }
 function setView(value: typeof view):void {return presentSetView(stage, value);}
-
 function leavePreviousBuild():void {return presentLeavePreviousBuild(stage);}
 function chooseInspectionView(id:string):Promise<void> {return presentChooseInspectionView(stage, id);}
 function leaveRigDifference():void {return presentLeaveRigDifference(stage);}
@@ -381,11 +268,8 @@ function layoutEligibility() {return presentLayoutEligibility(stage);}
 function renderLayout():void {return presentRenderLayout(stage);}
 function setReferenceInput(value:InputState):void {return presentSetReferenceInput(stage, value);}
 function holdVideoReference(media:HTMLVideoElement,generation:number):void {return presentHoldVideoReference(stage, media, generation);}
-
 function renderSequenceFrame():void {return presentRenderSequenceFrame(stage);}
-
 function showReference(id:string,bound?:{name:string;src:string}):Promise<void> {return presentShowReference(stage, id, bound);}
-
 function tick(now: number): void {
   if(!isActive()&&(!hiddenControlPlayback||disposed))return;
   // #356: the scrub box is read before this frame writes anything (a read after the writes forces a layout).
@@ -393,51 +277,19 @@ function tick(now: number): void {
   else tickHeldPhysics(now);
   frameHandle=scheduleNextFrame(()=>isActive()||(hiddenControlPlayback&&!disposed),requestAnimationFrame,tick);
 }
-
 function sealedRecordRigReadOnly():string|null {return host?.record&&data?.recordSource?readOnly:null;}
-
 function bind(): void {
-  viewDisposers.push(bindOwnedHandler(button('strip-export'),'onclick',() => { void exportStrip(); }));
-  bindChestForm({el,button,signal:lifecycle.signal,render:renderChest,exportChest});
-  // A discarded local draft restores the form after its button's own handler; re-read the tool then.
-  bindRigRecovery(el,lifecycle.signal,() => { renderChest(); restoreEnvironment(); physicsPanel?.restore(); bonesPanel?.restore(); cutsPanel?.restore(); clothPanel?.restore(); idlePanel?.restore(); rigFieldsPanel?.restore(); syncCorrectionStage(); });
-  for (const id of ['strip-scope', ...paired?[]:['strip-reference'], 'strip-format']) viewDisposers.push(bindOwnedHandler(select(id),'onchange',() => stripStatus('Selection changed. Check the ranges, animation and reference video before downloading.')));
-  bindRigReferenceControls(stage);
-  const transportControls=rigTransportControls({input,select,button,play:button('play'),text,playing:()=>playing,animation:()=>animation,chooseAnimation,
-   playPreview,pause,seek,seekFrame,audioPlaying,stopAudio,syncPlayerLoop,renderIdle,canRepeatIdle});
-  transportControls.bindAnimation();
-  bindRigSubjectControls(stage,()=>rendererStatus(null,'failed').label);
-  transportControls.bindTime();reportView.bind();
-  // Saved browser defaults seed a new inspection; explicit links and source drafts restore over them.
-  directionPanel=bindDirectionPanel(el('stage-layout'),()=>readMainDirectionSnapshot(ports),name=>{
-    const picker=select('part-set');picker.value=name;picker.dispatchEvent(new Event('change',{bubbles:true}));
-  });
+  const transportControls=rigTransportControls({input,select,button,play:button('play'),text,playing:()=>playing,animation:()=>animation,chooseAnimation,playPreview,pause,seek,seekFrame,audioPlaying,stopAudio,syncPlayerLoop,renderIdle,canRepeatIdle});
+  const directionPanel=bindMainScreenControls({ports,state,controllers,stage,transportControls,pairOverlays,editPane:()=>editPane,editCanvas:()=>editCanvas,editContext,unavailable:sealedRecordRigReadOnly,setIdleAdjust:fn=>{idleAdjust=fn;},setDialAdjust:fn=>{dialAdjust=fn;},setOverlays:value=>{overlays=value;},setChestEditor:value=>{chestEditor=value;},setMeshEditor:value=>{meshEditor=value;},setWeightsView:value=>{weightsView=value;},setMeshPanel:value=>{meshPanel=value;},setRequirementsPanel:value=>{requirementsPanel=value;},bindWorkspace,syncCorrectionStage});
   directionPanel.show(!!data.direction);
-  viewDisposers.push(()=>directionPanel?.dispose());
-  bindWorkspace(!!data.manifest.model);
-  overlays=mountMainOverlays(paired,el,pairOverlays);
-  wireMainInspectorTools(ports,{
-   editPane:()=>editPane,editCanvas:()=>editCanvas,editContext,unavailable:sealedRecordRigReadOnly,jobs,
-   setIdleAdjust:fn=>{idleAdjust=fn;},setDialAdjust:fn=>{dialAdjust=fn;},
-   setChestEditor:v=>{chestEditor=v;},setMeshEditor:v=>{meshEditor=v;},setWeightsView:v=>{weightsView=v;},
-   setBonesPanel:v=>{bonesPanel=v;},setCutsPanel:v=>{cutsPanel=v;},setClothPanel:v=>{clothPanel=v;},
-   setPhysicsPanel:v=>{physicsPanel=v;},setMeshPanel:v=>{meshPanel=v;},setDensityStrip:v=>{densityStrip=v;},
-   setIdlePanel:v=>{idlePanel=v;},setRigFieldsPanel:v=>{rigFieldsPanel=v;},setReadingsPanel:v=>{readingsPanel=v;},
-   setRetargetPanel:v=>{retargetPanel=v;},setRequirementsPanel:v=>{requirementsPanel=v;},
-   renderEditDraftState,seekReading,
-  });
+  transportControls.bindTime();
   bindRigNavigation(stage);
-  transportControls.bindRepeat();environmentPanel.bind();
-  bindCommentDetailFocus(el,pause);
   bindInspector();
-  bindRigWindowEvents(ports);
 }
-
 /** The one shell and block binding, for either subject. */
 function bindAnimationInspection():void {
- animationPanel=new AnimationInspectionPanel({active:isActive,hideGateBanner:!!host?.direction,readOnlyReason:()=>paired?readOnly:sealedRecordRigReadOnly(),hasTurnDial:()=>inspectionSourceState==='ready'?!!turnPad:undefined,host:el('animation-inspection'),stage:editViewport,project:(x,y)=>rigProject()(x,y),enabled:()=>isActive()&&inspectionSourceState==='ready'&&selectedInspector(screenDom)==='playback'&&!switchingSide,pause,...createMainAnimationInspectionHandlers(ports,{setAnimAdjust:fn=>{animAdjust=fn;},stageJobs,seekMarker})});viewDisposers.push(()=>animationPanel?.dispose());
+ animationPanel=new AnimationInspectionPanel({active:isActive,hideGateBanner:!!host?.direction,readOnlyReason:()=>paired?readOnly:sealedRecordRigReadOnly(),hasTurnDial:()=>inspectionSourceState==='ready'?!!turnPad:undefined,host:el('animation-inspection'),stage:editViewport,project:(x,y)=>rigProject()(x,y),enabled:()=>isActive()&&inspectionSourceState==='ready'&&selectedInspector(screenDom)==='playback'&&!switchingSide,pause,...createMainAnimationInspectionHandlers(ports,{setAnimAdjust:fn=>{animAdjust=fn;},stageJobs:controllers.jobs.builds.stageJobs,seekMarker})});viewDisposers.push(()=>animationPanel?.dispose());
 }
-
 function bindWorkspace(hasModel=false,empty=false):void {
   if(!workspace){
   const layout=screenRoot.querySelector<HTMLElement>('.layout')!;
@@ -459,25 +311,16 @@ async function start(): Promise<void> {
   try {
     if(paired){await startOrderedPair();return;}
     if(host?.waiting){
-      bindWorkspace(false,true);
-      const restoreWaitingRig=showWaitingRig(ports);
-      renderAskHeadline(t('job.waiting',undefined,'en'));syncJobActRow();
-      await workspace?.settle();if(disposed)return;
-      const next=await waitForRigPublication(lifecycle.signal,publish=>host!.attach({publish,
-        message:(value,error,diagnostic)=>message(value,error,false,diagnostic),syncActRow:syncJobActRow,progress:setJobProgress,suspend:()=>{},dispose:disposeScreen}));
-      if(disposed)return;
+      const next=await awaitWaitingRigPublication(host,ports,controllers,{bindWorkspace,getWorkspace:()=>workspace,isDisposed:()=>disposed,disposeScreen});
+      if(!next)return;
       host=next;access=next.access;
-      restoreWaitingRig();
       if(next.subject==='parts')preparePartsProvider();
     }
     if(host?.record&&!host.record.hasPicture){await startRecord();return;}
     let writes: { capabilityRequired: boolean; control?: boolean };
     const opened=await api<ReviewResponse|PartsSubjectEntry|InterviewSubjectEntry>('/api/review');
     await waitForActive();
-    if(Object.hasOwn(opened,'subject')&&'subject' in opened&&opened.subject==='interview'){
-      await startRecord(opened);
-      return;
-    }
+    if(Object.hasOwn(opened,'subject')&&'subject' in opened&&opened.subject==='interview'){await startRecord(opened);return;}
     const [saved,accessState]=await Promise.all([api<ReviewSession|PartsSubjectSession>('/api/session'),api<{capabilityRequired:boolean;control?:boolean}>('/api/access')]);
     await waitForActive();
     if(Object.hasOwn(opened,'subject')&&'subject' in opened&&opened.subject==='parts'){
@@ -515,7 +358,7 @@ async function start(): Promise<void> {
     frameHandle=scheduleNextFrame(()=>isActive()||(hiddenControlPlayback&&!disposed),requestAnimationFrame,tick);
     const restored=await setupPersistence();
     if(disposed){persistence?.dispose();persistence=null;return;}
-    await waitForActive();if(localCommentSource)restoreLocalSentRows(session.feedback,'target');setupComments();renderPendingSubjects(host?.pendingSubjects?.()??[]);if(host?.direction)showRecordComments(true);else if(host?.record&&!data.manifest.model)showRecordComments();await loadRebuildStatus();await waitForActive();void loadRequirements();renderChest();restoreEnvironment();physicsPanel?.restore();bonesPanel?.restore();cutsPanel?.restore();clothPanel?.restore();idlePanel?.restore();rigFieldsPanel?.restore();meshPanel?.restore();void refreshDensityStrip();renderIdle();if(idlePreviewOnOpen(restored,!!host)&&canRepeatIdle()&&automaticIdlePreview(assets?.animations.map(item=>item.name)??[],animation,first,!!requestedId))void playPreview();
+    await waitForActive();if(localCommentSource)restoreLocalSentRows(session.feedback,'target');setupComments();renderPendingSubjects(host?.pendingSubjects?.()??[]);if(host?.direction)showRecordComments(true);else if(host?.record&&!data.manifest.model)showRecordComments();await loadRebuildStatus();await waitForActive();restoreMainStartupPanels(state,controllers,meshPanel);if(idlePreviewOnOpen(restored,!!host)&&canRepeatIdle()&&automaticIdlePreview(assets?.animations.map(item=>item.name)??[],animation,first,!!requestedId))void playPreview();
     // Only an instance that serves agent control is asked for its config: a plain open has no control endpoint (#164).
     if(!readOnly&&writes.control!==false)bindScreenControl({sourceHash:data.sourceHash,mode:'single',route:access.route,headers:()=>access.headers(),observe:controlState,apply:applyControl,onStatus:value=>text('control-state',value)});
     if(host){
@@ -525,7 +368,7 @@ async function start(): Promise<void> {
         if(video.seeking)await mediaReady(video,'seeked',lifecycle.signal);
         if(!video.seeking&&video.readyState>=2&&video.currentTime===time)setReferenceInput({state:'loaded'});
       }
-      if(!player&&(data.manifest.model||referenceInput.state!=='loaded'))throw new Error('JOB_VISUAL_UNAVAILABLE');
+      if(!player&&(data.manifest.model||state.referenceInput.state!=='loaded'))throw new Error('JOB_VISUAL_UNAVAILABLE');
       await restorePublicationNavigation();
       if(disposed)return;
       markScreenReady();
@@ -536,11 +379,8 @@ async function start(): Promise<void> {
   } catch (error) { if(disposed)return;message(`Could not open review package: ${errorText(error)}`, true); text('dirty', 'Load failed'); host?.failed(error); }
 }
 function showCheckpointPair(mode:CheckpointPairMode):Promise<void> {return presentShowCheckpointPair(stage, mode);}
-
 function syncCheckpointPair(keepReplay?:boolean,mode?:CheckpointPairMode):Promise<void> {return presentSyncCheckpointPair(stage, keepReplay, mode);}
-
 function mountCheckpointPair(pair:CheckpointPairView|undefined,mode?:CheckpointPairMode):boolean {return presentMountCheckpointPair(stage, pair, mode);}
-
 function syncQuestionImage():void {return presentSyncQuestionImage(stage);}
 /** Record forms take the record section in the right panel (#1041). */
 function suspendScreen():void {
@@ -624,306 +464,87 @@ function unitScaleMessage(target:CameraTarget):void {return presentUnitScaleMess
 let reviewDialogDispose:(()=>void)|null=null;
 viewDisposers.push(()=>{reviewDialogDispose?.();reviewDialogDispose=null;});
 function bindReviewDialog():void {reviewDialogDispose?.();reviewDialogDispose=bindOwnedHandler(select('correction-stage'),'onchange',syncCorrectionStage);describeNativeScale(button('native-one'));}
-
 function currentAuthoredProjection() {return presentCurrentAuthoredProjection(stage);}
 function rigProject(authored?:ReturnType<typeof currentAuthoredProjection>) {return presentRigProject(stage,authored);}
 function redrawOverlay(fresh:boolean):void {return presentRedrawOverlay(stage, fresh);}
 /** The pair keeps the source and the rebuild record of each pane when tools follow focus. */
 const pairJobsUI=createJobUiState(():PairSide=>editSide);
 const pairSinks={a:pairJobsUI.sink('a'),b:pairJobsUI.sink('b')};
-let pairRebuildOwner:PairSide|null=null;
-// Shared cells outlive a suspended screen and are released by disposeScreen.
-let hostAttached=false;
-let activeInterviewImages:readonly RecordPicture[]|null=null;
-let activeInterviewImage:RecordPicture|null=null;
-let releaseInterview:(()=>void)|null=null;
-let environmentCheckBusy=false;
-let stageDocumentSet=false;
+let hostAttached=false,releaseInterview:(()=>void)|null=null;
 let chestFormPart:string|null=null;
 let appliedHistory:RigScreenPorts['appliedHistory']=null;
-let readoutStage:RigScreenPorts['readoutStage']=null;
 let stageSource:RigScreenPorts['stageSource']=null;
-let stripView:RigScreenPorts['stripView']=null,densityBusy=false;
-let stripPending:RigScreenPorts['stripPending']=null;
+let stripView:RigScreenPorts['stripView']=null;
 let stageCorrectionPart:string|null=null,stageCorrectionRebinding=0,stageDraftRequestToken=0;
 let stageDraftSelection:RigScreenPorts['stageDraftSelection']=null;
 let refreshStageParts:(()=>void)|null=null;
-const ports:RigScreenPorts={
- screenUrl,managed,inputRoot,paired,pairPlayers,pairSidePrefix,toolSide,lifecycle,isActive,
- waitForActive,markScreenReady,setScreenTitle,persistenceOptions,onScreenLanguage,screenDom,chestField,
- el,input,select,button,text,option,errorText,controls,primaryToolbar,secondaryToolbar,rigInspector,
- rigAsk,partsCanvas,partsReference,boundSceneCamera,selectedSceneCamera,heldSceneCamera,activeScene,
- rebuildFramingBoxes,stage,viewport,rigFramingBox,fitCamera,paneFrame,renderCameraControls,updateCamera,
- fitActiveCamera,recordComments,localCommentNotes,refreshAnimationInspection,activeSetupBones,
- hasStageModel,viewDisposers,layers,readSetupChest,activeChestMapping,reportView,wind,
- environmentApplied,gravityValue,useWorld,stageWorld,syncEnvironmentInputs,stepWorldEnvironment,
- physicsPreview,message,reportCommentRefusal,clearCommentRefusal,api,referenceUrl,assetUrl,setView,
- chooseInspectionView,layoutEligibility,renderLayout,renderSequenceFrame,showReference,tick,
- bindWorkspace,showCheckpointPair,mountCheckpointPair,syncQuestionImage,suspendScreen,resumeScreen,
- disposeScreen,showInspector,bindInspector,openReview,currentAuthoredProjection,rigProject,
- redrawOverlay,pairSinks,dispatchSharedControl,rigActControls,rigActState,syncCheckpointPair,
- sendComments,mayRender,alignCameras,leaveRigDifference,sceneBox,leavePreviousBuild,setAdjust,
+const controllersSlot:MainScreenControllersSlot={};
+let controllers:MainScreenControllers,pairScreen:MainPairScreen;
+let drawRig:RigScreenPorts['drawRig']=(action,previousFrame)=>controllers.playerScreen.drawRig(action,previousFrame);
+const ports:RigScreenPorts=createMainScreenPorts(state,{
+ screenUrl,managed,inputRoot,paired,pairPlayers,pairSidePrefix,toolSide,lifecycle,isActive,waitForActive,markScreenReady,
+ setScreenTitle,persistenceOptions,onScreenLanguage,screenDom,chestField,el,input,select,button,text,option,errorText,
+ controls,primaryToolbar,secondaryToolbar,rigInspector,rigAsk,partsCanvas,partsReference,boundSceneCamera,
+ selectedSceneCamera,heldSceneCamera,activeScene,rebuildFramingBoxes,stage,viewport,rigFramingBox,fitCamera,paneFrame,
+ renderCameraControls,updateCamera,fitActiveCamera,recordComments,localCommentNotes,refreshAnimationInspection,
+ activeSetupBones,hasStageModel,viewDisposers,layers,readSetupChest,activeChestMapping,reportView,wind,
+ environmentApplied,gravityValue,useWorld,stageWorld,syncEnvironmentInputs,stepWorldEnvironment,physicsPreview,message,
+ reportCommentRefusal,clearCommentRefusal,api,referenceUrl,assetUrl,setView,chooseInspectionView,layoutEligibility,
+ renderLayout,renderSequenceFrame,showReference,tick,bindWorkspace,showCheckpointPair,mountCheckpointPair,
+ syncQuestionImage,suspendScreen,resumeScreen,disposeScreen,showInspector,bindInspector,openReview,
+ currentAuthoredProjection,rigProject,redrawOverlay,pairSinks,dispatchSharedControl,rigActControls,rigActState,
+ syncCheckpointPair,sendComments,mayRender,alignCameras,leaveRigDifference,sceneBox,leavePreviousBuild,setAdjust,
  holdVideoReference,audioPlaying,
- get feedbackEnvironment(){return feedbackEnvironment;},
- get feedbackSchedule(){return feedbackSchedule;},
- get readingsContext(){return readingsContext;},
- get inDrawRig(){return inDrawRig;},set inDrawRig(value){inDrawRig=value;},
- get drawnSceneCamera(){return drawnSceneCamera;},set drawnSceneCamera(value){drawnSceneCamera=value;},
- get sceneComposite(){return sceneComposite;},set sceneComposite(value){sceneComposite=value;},
- get overlays(){return overlays;},
- get turnAdjust(){return turnAdjust;},set turnAdjust(value){turnAdjust=value;},
- get enableEnvironment(){return enableEnvironment;},
- get clipDuration(){return clipDuration;},
- get referenceGeneration(){return referenceGeneration;},
- get suspendedPreview(){return suspendedPreview;},set suspendedPreview(value){suspendedPreview=value;},
- get lastFrame(){return lastFrame;},set lastFrame(value){lastFrame=value;},
- get playbackCarry(){return playbackCarry;},set playbackCarry(value){playbackCarry=value;},
- get stepEnvironment(){return stepEnvironment;},
- get controlWork(){return controlWork;},
- get renderPendingSubjects(){return renderPendingSubjects;},
- get syncJobActRow(){return syncJobActRow;},
- get setJobProgress(){return setJobProgress;},
- get renderAnswerControls(){return renderAnswerControls;},
- get markDirty(){return markDirty;},
- get updateSavedState(){return updateSavedState;},
- get isSentAlone(){return isSentAlone;},
- get carryRecordRows(){return carryRecordRows;},
- get hasUnsentComments(){return hasUnsentComments;},
- get restoreLocalSentRows(){return restoreLocalSentRows;},
- get renderDraftState(){return renderDraftState;},
- get renderProvenance(){return renderProvenance;},
- get renderCheckpoints(){return renderCheckpoints;},
- get renderCheckpoint(){return renderCheckpoint;},
- get renderTransport(){return renderTransport;},
- get renderReadingTicks(){return renderReadingTicks;},
- get activeFrameClock(){return activeFrameClock;},
- get drawRig(){return drawRig;},
- get drawPlayer(){return drawPlayer;},
- get seekSceneCameraPose(){return seekSceneCameraPose;},
- get authoredControlSeek(){return authoredControlSeek;},
- get chooseAnimation(){return chooseAnimation;},
- get seek(){return seek;},
- get pause(){return pause;},
- get renderCues(){return renderCues;},
- get configureTurnPad(){return configureTurnPad;},
- get stageLoadInputs(){return stageLoadInputs;},
- get sceneCameraError(){return sceneCameraError;},
- get loadSceneCamera(){return loadSceneCamera;},
- get configurePartSets(){return configurePartSets;},
- get createInspectionPlayer(){return createInspectionPlayer;},
- get restartSetupPlayer(){return restartSetupPlayer;},
- get chooseAxis(){return chooseAxis;},
- get applyAxis(){return applyAxis;},
- get isSubmittedFeedback(){return isSubmittedFeedback;},
- get renderProposals(){return renderProposals;},
- get renderCommentDetails(){return renderCommentDetails;},
- get download(){return download;},
- get canRepeatIdle(){return canRepeatIdle;},
- get renderIdle(){return renderIdle;},
- get playPreview(){return playPreview;},
- get feedbackAnimation(){return feedbackAnimation;},
- get editSide(){return editSide;},
- get pairTransport(){return pairTransport;},
- get suspended(){return suspended;},
- get disposed(){return disposed;},
- get frameHandle(){return frameHandle;},set frameHandle(value){frameHandle=value;},
- get navigationMissing(){return navigationMissing;},set navigationMissing(value){navigationMissing=value;},
- get publicEditor(){return publicEditor;},set publicEditor(value){publicEditor=value;},
- get workspace(){return workspace;},
- get host(){return host;},
- get access(){return access;},
- get partsOnly(){return partsOnly;},
- get video(){return video;},
- get previousBuildView(){return previousBuildView;},
- get partsSubject(){return partsSubject;},set partsSubject(value){partsSubject=value;},
- get setupPartsPersistence(){return setupPartsPersistence;},set setupPartsPersistence(value){setupPartsPersistence=value;},
- get rigDifference(){return rigDifference;},
- get checkpointPair(){return checkpointPair;},
- get sceneCameraBinding(){return sceneCameraBinding;},set sceneCameraBinding(value){sceneCameraBinding=value;},
- get sceneCameraTrack(){return sceneCameraTrack;},set sceneCameraTrack(value){sceneCameraTrack=value;},
- get sceneCameraRefusal(){return sceneCameraRefusal;},set sceneCameraRefusal(value){sceneCameraRefusal=value;},
- get readOnly(){return readOnly;},set readOnly(value){readOnly=value;},
- get actReadOnly(){return actReadOnly;},set actReadOnly(value){actReadOnly=value;},
- get data(){return data;},
- get directionPanel(){return directionPanel;},
- get session(){return session;},set session(value){session=value;},
- get dirty(){return dirty;},set dirty(value){dirty=value;},
- get saving(){return saving;},set saving(value){saving=value;},
- get stripBusy(){return stripBusy;},set stripBusy(value){stripBusy=value;},
- get pairData(){return pairData;},
- get pairReview(){return pairReview;},
- get persistence(){return persistence;},set persistence(value){persistence=value;},
- get submittedBaseline(){return submittedBaseline;},
- get draftConflict(){return draftConflict;},set draftConflict(value){draftConflict=value;},
- get draftStatus(){return draftStatus;},set draftStatus(value){draftStatus=value;},
- get checkpoint(){return checkpoint;},set checkpoint(value){checkpoint=value;},
- get assets(){return assets;},set assets(value){assets=value;},
- get player(){return player;},set player(value){player=value;},
- get animation(){return animation;},set animation(value){animation=value;},
- get playing(){return playing;},set playing(value){playing=value;},
- get time(){return time;},set time(value){time=value;},
- get stageClock(){return stageClock;},set stageClock(value){stageClock=value;},
- get duration(){return duration;},set duration(value){duration=value;},
- get comments(){return comments;},set comments(value){comments=value;},
- get recordCommentKey(){return recordCommentKey;},set recordCommentKey(value){recordCommentKey=value;},
- get partsSubmittedIssues(){return partsSubmittedIssues;},set partsSubmittedIssues(value){partsSubmittedIssues=value;},
- get localCommentSource(){return localCommentSource;},set localCommentSource(value){localCommentSource=value;},
- get view(){return view;},set view(value){view=value;},
- get rigInput(){return rigInput;},set rigInput(value){rigInput=value;},
- get referenceInput(){return referenceInput;},set referenceInput(value){referenceInput=value;},
- get effectiveView(){return effectiveView;},set effectiveView(value){effectiveView=value;},
- get seekingControl(){return seekingControl;},set seekingControl(value){seekingControl=value;},
- get parts(){return parts;},set parts(value){parts=value;},
- get animationPanel(){return animationPanel;},
- get inspectionSourceState(){return inspectionSourceState;},set inspectionSourceState(value){inspectionSourceState=value;},
- get chestEditor(){return chestEditor;},
- get meshEditor(){return meshEditor;},
- get weightsView(){return weightsView;},
- get bonesPanel(){return bonesPanel;},
- get cutsPanel(){return cutsPanel;},
- get clothPanel(){return clothPanel;},
- get partModel(){return partModel;},set partModel(value){partModel=value;},
- get stageModelBones(){return stageModelBones;},set stageModelBones(value){stageModelBones=value;},
- get inspectedModel(){return inspectedModel;},set inspectedModel(value){inspectedModel=value;},
- get rebuildStatus(){return rebuildStatus;},set rebuildStatus(value){rebuildStatus=value;},
- get appliedOnStage(){return appliedOnStage;},set appliedOnStage(value){appliedOnStage=value;},
- get rebuildBusy(){return rebuildBusy;},set rebuildBusy(value){rebuildBusy=value;},
- get stageModelHash(){return stageModelHash;},set stageModelHash(value){stageModelHash=value;},
- get appearance(){return appearance;},
- get inspectorBlocks(){return inspectorBlocks;},
- get hiddenControlPlayback(){return hiddenControlPlayback;},set hiddenControlPlayback(value){hiddenControlPlayback=value;},
- get chestMapping(){return chestMapping;},set chestMapping(value){chestMapping=value;},
- get setupChestWorld(){return setupChestWorld;},set setupChestWorld(value){setupChestWorld=value;},
- get referenceSize(){return referenceSize;},
- get controlledVideoSample(){return controlledVideoSample;},set controlledVideoSample(value){controlledVideoSample=value;},
- get axisInspection(){return axisInspection;},set axisInspection(value){axisInspection=value;},
- get sequence(){return sequence;},
- get selectedPerson(){return selectedPerson;},set selectedPerson(value){selectedPerson=value;},
- get lastPoseFrame(){return lastPoseFrame;},set lastPoseFrame(value){lastPoseFrame=value;},
- get joltQueue(){return joltQueue;},set joltQueue(value){joltQueue=value;},
- get environmentNote(){return environmentNote;},set environmentNote(value){environmentNote=value;},
- get idlePanel(){return idlePanel;},
- get rigFieldsPanel(){return rigFieldsPanel;},
- get idleAdjust(){return idleAdjust;},
- get dialAdjust(){return dialAdjust;},
- get turnPad(){return turnPad;},set turnPad(value){turnPad=value;},
- get animAdjust(){return animAdjust;},
- get meshPanel(){return meshPanel;},
- get lastOverlay(){return lastOverlay;},
- get densityStrip(){return densityStrip;},
- get physicsPanel(){return physicsPanel;},
- get inspectedDocument(){return inspectedDocument;},set inspectedDocument(value){inspectedDocument=value;},
- get inspectedDocumentReason(){return inspectedDocumentReason;},set inspectedDocumentReason(value){inspectedDocumentReason=value;},
- get stageCheck(){return stageCheck;},set stageCheck(value){stageCheck=value;},
- get requirementsPanel(){return requirementsPanel;},
- get retargetPanel(){return retargetPanel;},
- get readingsPanel(){return readingsPanel;},
- get readingsJob(){return readingsJob;},set readingsJob(value){readingsJob=value;},
- get readingsBusy(){return readingsBusy;},set readingsBusy(value){readingsBusy=value;},
- get commentRefusal(){return commentRefusal;},set commentRefusal(value){commentRefusal=value;},
- get hostAttached(){return hostAttached;},set hostAttached(value){hostAttached=value;},
- get activeInterviewImages(){return activeInterviewImages;},
- get activeInterviewImage(){return activeInterviewImage;},set activeInterviewImage(value){activeInterviewImage=value;},
- get validateSealedPictureMark(){return validateSealedPictureMark;},
- get manifestReferenceMatches(){return manifestReferenceMatches;},
- get recordPictures(){return recordPictures;},
- get checkpointPairTile(){return checkpointPairTile;},
- get inspectControlTime(){return inspectControlTime;},
- get numericView(){return numericView;},
- get inspectionBinding(){return inspectionBinding;},
- get inspectionBookmark(){return inspectionBookmark;},
- get restoreInspection(){return restoreInspection;},
- get navigationBookmark(){return navigationBookmark;},
- get inspectionReferenceInfo(){return inspectionReferenceInfo;},
- get inspectionTimeLimit(){return inspectionTimeLimit;},
- get chestRegions(){return chestRegions;},
- get chestCircles(){return chestCircles;},
- get chestMarkers(){return chestMarkers;},
- get populateChestBones(){return populateChestBones;},
- get updateChestMapping(){return updateChestMapping;},
- get renderChest(){return renderChest;},
- get applyEnvironment(){return applyEnvironment;},
- get clipMoved(){return clipMoved;},
- get environmentCheckBusy(){return environmentCheckBusy;},set environmentCheckBusy(value){environmentCheckBusy=value;},
- get stageDocumentSet(){return stageDocumentSet;},set stageDocumentSet(value){stageDocumentSet=value;},
- get boneSetup(){return boneSetup;},
- get chestFormPart(){return chestFormPart;},set chestFormPart(value){chestFormPart=value;},
- get rebindChestPart(){return rebindChestPart;},
- get loadRebuildStatus(){return loadRebuildStatus;},
- get appliedHistory(){return appliedHistory;},set appliedHistory(value){appliedHistory=value;},
- get readoutStage(){return readoutStage;},set readoutStage(value){readoutStage=value;},
- get stageSource(){return stageSource;},set stageSource(value){stageSource=value;},
- get stripView(){return stripView;},set stripView(value){stripView=value;},
- get densityBusy(){return densityBusy;},set densityBusy(value){densityBusy=value;},
- get stripPending(){return stripPending;},set stripPending(value){stripPending=value;},
- get stageCorrectionPart(){return stageCorrectionPart;},set stageCorrectionPart(value){stageCorrectionPart=value;},
- get stageCorrectionRebinding(){return stageCorrectionRebinding;},set stageCorrectionRebinding(value){stageCorrectionRebinding=value;},
- get stageDraftRequestToken(){return stageDraftRequestToken;},set stageDraftRequestToken(value){stageDraftRequestToken=value;},
- get stageDraftSelection(){return stageDraftSelection;},set stageDraftSelection(value){stageDraftSelection=value;},
- get refreshStageParts(){return refreshStageParts;},
- get canManageApplied(){return canManageApplied;},
- get draftInspectedTarget(){return draftInspectedTarget;},
- get draftScratchTarget(){return draftScratchTarget;},
- get prepareStageDraftBuild(){return prepareStageDraftBuild;},
- get openStageCorrection(){return openStageCorrection;},
- get pairRebuildOwner(){return pairRebuildOwner;},
- get setEditSide(){return setEditSide;},
- get pairMode(){return pairMode;},
- get readSideJobState(){return readSideJobState;},
- get loadPairRebuildStatus(){return loadPairRebuildStatus;},
- get pairHandoffs(){return pairHandoffs;},
- get refreshPairApplied(){return refreshPairApplied;},
- get pairStageJobs(){return pairStageJobs;},
- get sideBuilds(){return sideBuilds;},
- get pairRequirements(){return pairRequirements;},
- get pairFolds(){return pairFolds;},
-};
+},{
+ get inDrawRig(){return inDrawRig;},set inDrawRig(v){inDrawRig=v;},get drawnSceneCamera(){return drawnSceneCamera;},set drawnSceneCamera(v){drawnSceneCamera=v;},
+ get sceneComposite(){return sceneComposite;},set sceneComposite(v){sceneComposite=v;},get overlays(){return overlays;},
+ get turnAdjust(){return turnAdjust;},set turnAdjust(v){turnAdjust=v;},get referenceGeneration(){return referenceGeneration;},
+ get suspendedPreview(){return suspendedPreview;},set suspendedPreview(v){suspendedPreview=v;},get lastFrame(){return lastFrame;},set lastFrame(v){lastFrame=v;},
+ get playbackCarry(){return playbackCarry;},set playbackCarry(v){playbackCarry=v;},get controlWork(){return controlWork;},
+ get editSide(){return editSide;},get pairTransport(){return pairTransport;},get suspended(){return suspended;},get disposed(){return disposed;},
+ get frameHandle(){return frameHandle;},set frameHandle(v){frameHandle=v;},get navigationMissing(){return navigationMissing;},set navigationMissing(v){navigationMissing=v;},
+ get publicEditor(){return publicEditor;},set publicEditor(v){publicEditor=v;},get workspace(){return workspace;},get host(){return host;},
+ get access(){return access;},get partsOnly(){return partsOnly;},get video(){return video;},get previousBuildView(){return previousBuildView;},
+ get partsSubject(){return partsSubject;},set partsSubject(v){partsSubject=v;},get setupPartsPersistence(){return setupPartsPersistence;},set setupPartsPersistence(v){setupPartsPersistence=v;},
+ get rigDifference(){return rigDifference;},get checkpointPair(){return checkpointPair;},
+ get sceneCameraBinding(){return sceneCameraBinding;},set sceneCameraBinding(v){sceneCameraBinding=v;},get sceneCameraTrack(){return sceneCameraTrack;},set sceneCameraTrack(v){sceneCameraTrack=v;},
+ get readOnly(){return readOnly;},set readOnly(v){readOnly=v;},get actReadOnly(){return actReadOnly;},set actReadOnly(v){actReadOnly=v;},
+ get data(){return data;},get session(){return session;},set session(v){session=v;},get persistence(){return persistence;},set persistence(v){persistence=v;},
+ get submittedBaseline(){return submittedBaseline;},get assets(){return assets;},set assets(v){assets=v;},
+ get player(){return player;},set player(v){player=v;},get animation(){return animation;},set animation(v){animation=v;},
+ get playing(){return playing;},set playing(v){playing=v;},get time(){return time;},set time(v){time=v;},
+ get duration(){return duration;},set duration(v){duration=v;},get comments(){return comments;},set comments(v){comments=v;},
+ get localCommentSource(){return localCommentSource;},set localCommentSource(v){localCommentSource=v;},get view(){return view;},set view(v){view=v;},
+ get rigInput(){return rigInput;},set rigInput(v){rigInput=v;},get parts(){return parts;},set parts(v){parts=v;},
+ get animationPanel(){return animationPanel;},get inspectionSourceState(){return inspectionSourceState;},set inspectionSourceState(v){inspectionSourceState=v;},
+ get chestEditor(){return chestEditor;},get meshEditor(){return meshEditor;},get weightsView(){return weightsView;},
+ get partModel(){return partModel;},set partModel(v){partModel=v;},get stageModelBones(){return stageModelBones;},set stageModelBones(v){stageModelBones=v;},
+ get inspectedModel(){return inspectedModel;},set inspectedModel(v){inspectedModel=v;},get rebuildStatus(){return rebuildStatus;},set rebuildStatus(v){rebuildStatus=v;},
+ get appliedOnStage(){return appliedOnStage;},set appliedOnStage(v){appliedOnStage=v;},get rebuildBusy(){return rebuildBusy;},set rebuildBusy(v){rebuildBusy=v;},
+ get stageModelHash(){return stageModelHash;},set stageModelHash(v){stageModelHash=v;},get appearance(){return appearance;},get inspectorBlocks(){return inspectorBlocks;},
+ get hiddenControlPlayback(){return hiddenControlPlayback;},set hiddenControlPlayback(v){hiddenControlPlayback=v;},
+ get chestMapping(){return chestMapping;},set chestMapping(v){chestMapping=v;},get setupChestWorld(){return setupChestWorld;},set setupChestWorld(v){setupChestWorld=v;},
+ get referenceSize(){return referenceSize;},get idleAdjust(){return idleAdjust;},get dialAdjust(){return dialAdjust;},
+ get turnPad(){return turnPad;},set turnPad(v){turnPad=v;},get animAdjust(){return animAdjust;},get meshPanel(){return meshPanel;},get requirementsPanel(){return requirementsPanel;},
+ get commentRefusal(){return commentRefusal;},set commentRefusal(v){commentRefusal=v;},get hostAttached(){return hostAttached;},set hostAttached(v){hostAttached=v;},
+ get chestFormPart(){return chestFormPart;},set chestFormPart(v){chestFormPart=v;},get appliedHistory(){return appliedHistory;},set appliedHistory(v){appliedHistory=v;},
+ get stageSource(){return stageSource;},set stageSource(v){stageSource=v;},get stripView(){return stripView;},set stripView(v){stripView=v;},
+ get stageCorrectionPart(){return stageCorrectionPart;},set stageCorrectionPart(v){stageCorrectionPart=v;},get stageCorrectionRebinding(){return stageCorrectionRebinding;},set stageCorrectionRebinding(v){stageCorrectionRebinding=v;},
+ get stageDraftRequestToken(){return stageDraftRequestToken;},set stageDraftRequestToken(v){stageDraftRequestToken=v;},get stageDraftSelection(){return stageDraftSelection;},set stageDraftSelection(v){stageDraftSelection=v;},
+ get refreshStageParts(){return refreshStageParts;},get drawRig(){return drawRig;},
+},()=>controllersSlot as MainScreenControllers,()=>pairScreen);
 // The mount owns the draw and frame callbacks so they can be observed independently.
-const playerScreen=bindPlayerScreen(ports);
-let {drawRig}=playerScreen;
-const {
- drawPlayer,configureTurnPad,stageLoadInputs,sceneCameraError,loadSceneCamera,configurePartSets,
- createInspectionPlayer,restartSetupPlayer,initPlayer
-}=playerScreen;
-const playback=bindPlaybackScreen(ports);
-let {tickPlaying}=playback;
-const {
- renderTransport,renderReadingTicks,feedbackAnimation,activeFrameClock,seekFrame,seekSceneCameraPose,
- authoredControlSeek,chooseAnimation,seek,stopAudio,pause,renderCues,seekMarker,seekReading,
- tickHeldPhysics,chooseAxis,applyAxis,syncPlayerLoop,canRepeatIdle,renderIdle,playPreview
-}=playback;
-const {
- renderPendingSubjects,syncJobActRow,setJobProgress,stopProgressTimer,renderAskHeadline,
- renderAnswerControls,markDirty,updateSavedState,isSentAlone,carryRecordRows,hasUnsentComments,
- renderEditDraftState,restoreLocalSentRows,renderDraftState,renderProvenance,renderCheckpoints,
- chooseCheckpoint,renderCheckpoint,isSubmittedFeedback,renderProposals,renderCommentDetails,
- syncCorrectionStage,download
-}=bindFeedbackScreen(ports);
-const {
- canManageApplied,draftInspectedTarget,draftScratchTarget,prepareStageDraftBuild,openStageCorrection
-}=bindStageDraft(ports);
-const {exportStrip,stripStatus,updateStripControls}=bindStripExport(ports);
-const jobs=bindStageJobsScreen(ports);
-const {chestRegions,chestCircles,chestMarkers,populateChestBones,updateChestMapping,renderChest,
- exportChest,rebindChestPart}=jobs.chest;
-const {environmentInputs,stepEnvironment,applyEnvironment,environmentPanel,renderEnvironment,
- clipDuration,checkAnimation,worldFor,clipMoved,feedbackSchedule,restoreEnvironment,feedbackEnvironment,
- enableEnvironment,refreshPhysics}=jobs.environment;
-const {loadRebuildStatus,showRebuildStatus,handoffRefresh,refreshApplied,renderDropNotices,
- rigStageJobState,rigStageJobs,stageJobs,renderAppliedBlocks,renderApplied,appliedStatus}=jobs.builds;
-const {boneSetup,runReadings,readingsContext,loadRequirements}=jobs.panels;
-const {renderStrip,refreshDensityStrip}=jobs.mesh;
-const {
- controlState,applyControl,inspectControlTime,numericView,inspectionBinding,inspectionBookmark,
- restoreInspection,navigationBookmark,inspectionReferenceInfo,inspectionTimeLimit,waitReferenceMetadata,
- setupPersistence
-}=bindInspectionScreen(ports);
-const {
- startParts,showRecordComments,startRecord,validateSealedPictureMark,manifestReferenceMatches,
- recordPictures,checkpointPairTile,renderRecordForms,restorePublicationNavigation,commentPreviewRefusal,
- commentCaptureRefusal,setupComments
-}=bindRecordScreen(ports);
-
+controllers=bindMainScreenControllers(ports,controllersSlot);
+drawRig=controllers.playerScreen.drawRig;
+let {tickPlaying}=controllers.playback;
+const {drawPlayer,initPlayer}=controllers.playerScreen;
+const {renderTransport,chooseAnimation,seek,seekFrame,stopAudio,pause,renderCues,seekMarker,tickHeldPhysics,syncPlayerLoop,canRepeatIdle,renderIdle,playPreview,activeFrameClock}=controllers.playback;
+const {renderPendingSubjects,syncJobActRow,setJobProgress,stopProgressTimer,renderAskHeadline,updateSavedState,restoreLocalSentRows,renderCheckpoints,chooseCheckpoint,renderCheckpoint,renderProposals,renderProvenance,syncCorrectionStage}=controllers.feedback;
+const {openStageCorrection}=controllers.stageDraft,{updateStripControls}=controllers.stripExport;
+const {populateChestBones,updateChestMapping}=controllers.jobs.chest;
+const {loadRebuildStatus,handoffRefresh,renderDropNotices}=controllers.jobs.builds;
+const {controlState,applyControl,waitReferenceMetadata,setupPersistence,navigationBookmark,numericView,inspectionBookmark,restoreInspection}=controllers.inspection;
+const {startParts,showRecordComments,startRecord,renderRecordForms,restorePublicationNavigation,setupComments,commentCaptureRefusal}=controllers.record;
 function applyControlLayers(value:{images:boolean;meshes:boolean;bones:boolean}):void {
  Object.assign(layers,{images:value.images,mesh:value.meshes,bones:value.bones});
  input('layer-images').checked=layers.images;input('layer-mesh').checked=layers.mesh;input('layer-bones').checked=layers.bones;
@@ -944,26 +565,17 @@ function dispatchSharedControl(command:ControlCommand,signal:AbortSignal,draftBu
   default:return false;
  }
 }
-
-const pairScreen=bindPairScreen(createPairScreenContext(ports,{
-  runReadings,handoffRefresh,rigStageJobState,showRebuildStatus,renderApplied,rigStageJobs,worldFor,
-  checkAnimation,refreshDensityStrip,appliedStatus,renderAppliedBlocks,pairJobsUI,populateChestBones,
-  refreshPhysics,updateChestMapping,loadRequirements,renderStrip,applyEnvironment,environmentApplied,
-  renderEnvironment,pairThumbnails,boneSetup,applyControlLayers,pairToolBusy,commentPreviewRefusal,
-  commentCaptureRefusal,renderChest,restoreEnvironment,bind,bindAnimationInspection,renderDropNotices,
-  cameraAction,clipMoved,updateStripControls,environmentInputs,refreshApplied,bindScreenControl,
-  getActivation:()=>activation,getEditRevision:()=>editRevision,setEditRevision:value=>{editRevision=value;},
-  setEditSide:value=>{editSide=value;},getSwitchingSide:()=>switchingSide,setSwitchingSide:value=>{switchingSide=value;},
-  setData:value=>{data=value;},setPairData:value=>{pairData=value;},
-  setPairRebuildOwner:value=>{pairRebuildOwner=value;},setOverlays:value=>{overlays=value;},
-  setPairTransport:value=>{pairTransport=value;},setPairReview:value=>{pairReview=value;},
-  setReferenceSize:value=>{referenceSize=value;},
-  setIdleAdjust:value=>{idleAdjust=value;},setDialAdjust:value=>{dialAdjust=value;},
-  setAnimAdjust:value=>{animAdjust=value;},
-}));
-const {setEditSide,pairMode,startOrderedPair,releasePairThumbnails,refreshPairMode,readSideJobState,
-  loadPairRebuildStatus,pairHandoffs,refreshPairApplied,pairStageJobs,sideBuilds,pairRequirements,
-  pairFolds}=pairScreen;
+pairScreen=bindMainPairScreen(ports,state,controllers,{
+ pairJobsUI,pairThumbnails,applyControlLayers,pairToolBusy,bind,bindAnimationInspection,cameraAction,bindScreenControl,
+ getActivation:()=>activation,getEditRevision:()=>editRevision,setEditRevision:value=>{editRevision=value;},
+ setEditSide:value=>{editSide=value;},getSwitchingSide:()=>switchingSide,setSwitchingSide:value=>{switchingSide=value;},
+ setData:value=>{data=value;},setOverlays:value=>{overlays=value;},setPairTransport:value=>{pairTransport=value;},
+ setReferenceSize:value=>{referenceSize=value;},setIdleAdjust:value=>{idleAdjust=value;},
+ setDialAdjust:value=>{dialAdjust=value;},setAnimAdjust:value=>{animAdjust=value;},
+});
+const {startOrderedPair,releasePairThumbnails,refreshPairMode,pairMode}=pairScreen;
+// Keep probe-observed lexical bindings reachable in mountRigScreen scope.
+void [activeFrameClock,numericView,inspectionBookmark,restoreInspection,commentCaptureRefusal,pairMode];
 if(isActive())editorWindow.rigReviewEditor=publicEditor;
 const ready=start().then(async()=>{
  if(!managed||disposed)return;
@@ -973,7 +585,6 @@ const ready=start().then(async()=>{
 });
 return {dispose:disposeScreen,suspend:suspendScreen,resume:resumeScreen,ready};
 }
-
 // Package entries mount directly; the live host invokes the rig composition for each publication.
 if (!rigHost()) {
   const root = document.getElementById('app');

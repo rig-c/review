@@ -30,7 +30,7 @@ export function rigStagePorts(source:string,names:readonly string[]):string {
  if(declarations.length!==1||!init)throw new Error('Expected one rig stage object');
  const resolved=ts.isObjectLiteralExpression(init)
   ?{file,stage:init,fromFactory:false}
-  :ts.isCallExpression(init)&&ts.isIdentifier(init.expression)&&init.expression.text==='createRigStageContext'
+  :ts.isCallExpression(init)&&ts.isIdentifier(init.expression)&&(init.expression.text==='createRigStageContext'||init.expression.text==='createMainStageContext')
    ?stageObjectFromFactory()
    :null;
  if(!resolved)throw new Error('Expected one rig stage object');
