@@ -174,7 +174,7 @@ test('swapOrderedRig drops stale overlapping swap and preserves newer committed 
  secondGate.resolve(h.makePrepared('second'));
  await second;
  firstGate.resolve(h.makePrepared('first'));
- await expect(first).rejects.toThrow('Ordered rig swap superseded');
+ await expect(first).rejects.toThrow('ORDERED_RIG_SWAP_SUPERSEDED');
  expect(applied).toEqual(['second']);
  expect((h.pairPlayers.a as unknown as {name:string}).name).toBe('second');
  expect(h.sideBuilds.a?.stageModelHash).toBe('h2');
@@ -185,9 +185,9 @@ test('swapOrderedRig drops stale overlapping swap and preserves newer committed 
 
 test('swapOrderedRig refuses invalid sides, missing inactive builds, and cleans up on draw/env failure',async()=>{
  const h=makeSwapHarness({editSide:'b',sideBuildPresent:false});
- await expect(h.swap('constructor' as PairSide,'http://local.invalid/m','/p/','h1',null,undefined,()=>{})).rejects.toThrow('Unexpected pair side');
+ await expect(h.swap('constructor' as PairSide,'http://local.invalid/m','/p/','h1',null,undefined,()=>{})).rejects.toThrow('PAIR_SIDE_INVALID');
  h.prepareQueue.push(async()=>h.makePrepared('new'));
- await expect(h.swap('a','http://local.invalid/m','/p/','h1',null,undefined,()=>{})).rejects.toThrow('side build unavailable');
+ await expect(h.swap('a','http://local.invalid/m','/p/','h1',null,undefined,()=>{})).rejects.toThrow('PAIR_SIDE_BUILD_UNAVAILABLE');
  expect(h.log).toContain('new:dispose');
  expect(h.log).not.toContain('old:dispose');
 

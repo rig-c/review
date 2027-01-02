@@ -141,12 +141,12 @@ export function createOrderedRigSwapper(deps:OrderedRigSwapDeps){
   clip:string|undefined,
   applyCatalog:(rig:RigPlayer,loaded:ModelAssets,catalog:PartCatalogResult)=>void,
  ):Promise<void> {
-  if(!isValidPairSide(side))throw new Error(`Unexpected pair side: ${String(side)}`);
+  if(!isValidPairSide(side))throw new Error('PAIR_SIDE_INVALID');
   const transport=live.pairTransport!,resume=transport.playing,at=transport.time??0,resumeGeneration=live.activation;
   const token=(revisions[side]??0)+1;revisions[side]=token;
   const assertCurrent=()=>{
    if(live.disposed)throw new DOMException('Reference seek aborted','AbortError');
-   if(revisions[side]!==token)throw new DOMException('Ordered rig swap superseded','AbortError');
+   if(revisions[side]!==token)throw new DOMException('ORDERED_RIG_SWAP_SUPERSEDED','AbortError');
   };
   await transport.pause(true);
   assertCurrent();
@@ -166,7 +166,7 @@ export function createOrderedRigSwapper(deps:OrderedRigSwapDeps){
   const finalTime=transport.time??at;
   const selected=live.editSide===side;
   const state=selected?captureSideBuild():(Object.hasOwn(sideBuilds,side)?sideBuilds[side]:undefined);
-  if(!state){release();throw new Error(`${side.toUpperCase()}: side build unavailable`);}
+  if(!state){release();throw new Error('PAIR_SIDE_BUILD_UNAVAILABLE');}
   try{
    if(selected){
     live.physicsPanel?.clearPreview();

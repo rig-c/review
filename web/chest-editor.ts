@@ -4,7 +4,7 @@
  * draft, export and binding are the detail block's. Review builds no mesh itself: Apply · Rebuild hands the rows to the
  * host, which sends them to the installed producer (#99); this module never reaches a process or the server.
  */
-import {chestRegionsBinding,type CropWorldMapping} from '../src/chest-regions.ts';
+import {ChestRegionError,chestRegionsBinding,type CropWorldMapping} from '../src/chest-regions.ts';
 import type {BustLandmarks,RigPoint} from '../src/chest-landmarks.ts';
 import type {JobChestLandmarkValue,JobPublishedChestLandmark} from '../src/job-contract.ts';
 import {bindJobChestDraft} from './chest-editor-job-draft.ts';
@@ -182,7 +182,10 @@ export function bindChestEditor(host:ChestEditorHost):ChestEditor {
  const mode=():ChestMode=>job||modeInput?.value==='landmarks'?'landmarks':'circles';
  const writePoint=(key:LandmarkKey,[x,y]:RigPoint)=>{for(const [axis,v] of [['x',x],['y',y]] as const){const f=field(landmarkInputId(key,axis));if(f)f.value=String(job?grid(v):Math.round(v));}};
  const write=(row:number,circle:Partial<BustShape>)=>{
-  if(!Object.values(circle).every(Number.isFinite)){host.message('CHEST_REGION_VALUE_INVALID non-finite number',true);return false;}
+  if(!Object.values(circle).every(Number.isFinite)){
+   host.message(new ChestRegionError('CHEST_REGION_VALUE_INVALID','non-finite number').message,true);
+   return false;
+  }
   for(const [id,value] of Object.entries(circleFields(row,circle))){const f=field(id);if(f)f.value=value;}
   const nameField=field(chestRowId(row,'name'));if(nameField&&!nameField.value.trim())nameField.value=row===0?'bust_r':'bust_l';
   const boneField=field(chestRowId(row,'bone'));if(boneField&&!boneField.value.trim())boneField.value=(field(row===0?'lm-bone_r':'lm-bone_l')?.value??'').trim()||(row===0?'boob_r':'boob_l');
