@@ -47,6 +47,7 @@ function seed1303(receivers) {
 const receivers = `
 const receivers1303 = {};
 const capture1303 = (lane, callback) => { receivers1303[lane] = callback; return callback; };
+window.__capture1303 = capture1303;
 `;
 const rigProbe = `
 ${helpers}
@@ -79,7 +80,7 @@ function replaceOnce(source: string, anchor: string, replacement: string) {
   return source.replace(anchor, () => replacement);
 }
 
-function captureReceiver(source: string, lane: string, start: string, end: string) {
+function captureReceiver(source: string, lane: string, start: string, end: string, helper = 'capture1303') {
   const first = source.indexOf(start);
   const last = source.indexOf(end, first + start.length);
   if (first < 0 || last < 0 || source.indexOf(start, first + start.length) >= 0) {
@@ -87,21 +88,23 @@ function captureReceiver(source: string, lane: string, start: string, end: strin
   }
   const callback = source.slice(first, last + 1);
   // Return the exact function that the panel receives.
-  return source.slice(0, first) + `capture1303("${lane}", ${callback})` + source.slice(last + 1);
+  return source.slice(0, first) + `${helper}("${lane}", ${callback})` + source.slice(last + 1);
 }
 
 async function buildProbe() {
   const result = await Bun.build({
     entrypoints: ['web/main.ts'], target: 'browser', format: 'esm', conditions: playBuildConditions(), throw: false,
     plugins: [{ name: 'observe-turn-pad-composition', setup(build) {
-      build.onLoad({ filter: /\/web\/(main|pair-transport|turn-pad)\.ts$/ }, async ({ path }) => {
+      build.onLoad({ filter: /\/web\/(main|main-screen-bindings|rig-inspector-wiring|pair-transport|turn-pad)\.ts$/ }, async ({ path }) => {
         let source = await readFile(path, 'utf8');
         if (path.endsWith('/main.ts')) {
           source = replaceOnce(source, 'function setAdjust(', receivers + 'function setAdjust(');
-          source = captureReceiver(source, 'idle', 'fn=>{idleAdjust=fn;', '},');
-          source = captureReceiver(source, 'dial', 'fn=>{dialAdjust=fn', '},');
-          source = captureReceiver(source, 'animation', 'fn=>{animAdjust=fn;', '},apply:ops=>stageApplyAnimation');
           source = instrumentRigMount(source, `if(paired){${compareProbe}}else{${rigProbe}}`);
+        } else if (path.endsWith('/rig-inspector-wiring.ts')) {
+          source = captureReceiver(source, 'idle', 'fn=>{deps.setIdleAdjust(fn);setAdjust();', '},', 'window.__capture1303');
+          source = captureReceiver(source, 'dial', 'fn=>{deps.setDialAdjust(fn as BoneAdjust|null);setAdjust();', '},', 'window.__capture1303');
+        } else if (path.endsWith('/main-screen-bindings.ts')) {
+          source = captureReceiver(source, 'animation', '(fn: BoneAdjust | null) => {', '},\n    apply:', 'window.__capture1303');
         } else if (path.endsWith('/pair-transport.ts')) {
           const anchor = ' return {loadReference,initialize,seekTo,play:';
           source = replaceOnce(source, anchor, ` window.__pairGeneration1303 = () => latestSeek;\n${anchor}`);
