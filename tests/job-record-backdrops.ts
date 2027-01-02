@@ -127,7 +127,7 @@ export function registerRecordBackdrops(){
    const element={querySelector:()=>({append(){}}),parentElement:{},checked:false},defaults={defaultCameraSync:false,defaultIdleRepeat:false,theme:'system'};
    const environment={managed:false,screenDom:h.dom.document,viewDisposers,questionPanel:{},recordPanel:{},host:{record:{hasPicture:true},ownerActAccess:null},partsOnly:true,paired:false,localCommentSource:null,data:undefined,screenRoot:element,shell:{language:{}},rigInspector:{body:{append(){}},strip:{},comments:{button:{},panel:{querySelector:()=>null}}},communicationDock:{panel:{append(){}},pending:()=>false,attach:()=>()=>{},showQuestions(){}},viewport:{state:{}},appearance:null,workspace:null,inspectorBlocks:null,partsSubmittedIssues:new Set(),readOnly:null,actReadOnly:null,
     el:()=>element,input:()=>element,select:()=>element,text(){},setScreenTitle(){},document:{},tr:(key:string)=>key,readOnlyReason:()=>null,access:{},isActive:()=>true,attachStageCommentList,fitCamera(){},bindAppearance:()=>({}),bindReviewDialog(){},bindInspector(){inspector=true;},
-    bindWorkspaceUI:()=>({defaults:()=>defaults,refresh(){}}),bindInspectorBlocks:(options:{available:unknown})=>{available=options.available;return {};}};
+    bindWorkspaceUI:()=>({defaults:()=>defaults,refresh(){}}),bindInspectorBlocks:(options:{available:unknown})=>{available=options.available;return {dispose(){}};}};
    const run=new Function('environment',`with(environment){${new Bun.Transpiler({loader:'ts'}).transformSync(gate+'\n'+parts)};return startParts;}`)(environment);
    await run(opened,{issues:[]},{capabilityRequired:true});expect(available).toBeUndefined();expect(inspector).toBe(true);
    // The same gate retains the existing rig and picture-free record decisions.

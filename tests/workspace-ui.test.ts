@@ -203,7 +203,7 @@ test('#840 live act home stays outside the bottom heading through collapse and d
 });
 
 test('#671 actual rig selection adapter restores without explicit reveal and sends repeated user acts through the shared tab authority',async()=>{
- const source=await mainSource(),a=source.indexOf('function showInspector('),b=source.indexOf('function bindInspector(',a),trace:string[]=[];
+ const source=await mainSource(),a=source.indexOf('function showInspector('),b=source.indexOf('let modeDisposers:',a),trace:string[]=[];
  const inspectorTabs={select:(name:string)=>trace.push('select:'+name),restore:(name:string)=>trace.push('restore:'+name)},openReview=()=>trace.push('review');
  const show=new Function('inspectorTabs','openReview',new Bun.Transpiler({loader:'ts'}).transformSync(source.slice(a,b))+';return showInspector;')(inspectorTabs,openReview);
  show('rig',false);show('playback',false);show('feedback',false);expect(trace).toEqual(['restore:rig','restore:playback']);
